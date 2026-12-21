@@ -1,0 +1,9 @@
+.logo {
+	--box: var(--provider-mark-size, var(--semantic-dimension-size-icon));
+	display: block;
+	flex: none;
+	box-sizing: border-box;
+	inline-size: var(--box);
+	block-size: var(--box);
+	padding: calc(var(--box) * 0.1);
+}
