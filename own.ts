@@ -1,0 +1,31 @@
+// Internal contracts shared only between this plugin's server and worker facets (never exported).
+
+import { int, method, obj, opt, Server, type Static, str, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { CubicleBoxId } from "./contract.ts";
+import { boxesPlugin } from "./plugin.ts";
+
+/** Prepared SSH connection parameters for reaching a Cubicle Box over Cubicle's SSH Gateway. */
+export const CubicleTarget = obj({
+	host: str({ min: 1 }),
+	user: str({ min: 1 }),
+	port: opt(int({ min: 1, max: 65_535 })),
+	identityFile: opt(str({ min: 1 })),
+	knownHostsFile: str({ min: 1 }),
+	hostKeyAlias: str({ min: 1 }),
+	revision: int({ min: 0 }),
+});
+export type CubicleTarget = Static<typeof CubicleTarget>;
+
+/**
+ * Worker-to-server contract: prepares the SSH target for a Cubicle Box that the session's agent
+ * is authorized to Work on in `workspace`. Never exposes the Cubicle API key.
+ */
+export const CubicleTargets = boxesPlugin.remote("targets", {
+	version: 1,
+	params: { workspace: WorkspaceId, machine: CubicleBoxId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	methods: {
+		target: method(undefined, CubicleTarget),
+	},
+});

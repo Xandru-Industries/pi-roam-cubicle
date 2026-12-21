@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "cubicle.boxes",
+	"version": "0.1.0",
+	"title": "Cubicle",
+	"description": "Cubicle Boxes as Pi Roam machines over SSH, with Box lifecycle management and preview port forwards.",
+	"icon": "cloud",
+	"requires": ["pi.secrets"]
+}

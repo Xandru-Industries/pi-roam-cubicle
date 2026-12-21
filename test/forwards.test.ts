@@ -1,0 +1,66 @@
+// Tests for `cubicleForwardsCarrier` (Pi Roam Port forwards backed by Cubicle Previews).
+
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { BACKGROUND_CONTEXT as ctx, type PersonId } from "@earendil-works/pi-roam/v1";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import type { CubicleAccessRef, PreviewRecord } from "../access.ts";
+import { cubicleForwardsCarrier, forwardIdForPort, portFromForwardId } from "../forwards.ts";
+
+function fakeAccess() {
+	const previews = new Map<number, PreviewRecord>();
+	const ref = {
+		listPreviews: async () => [...previews.values()],
+		openPreview: async ({ port }: { port: number }) => {
+			const record: PreviewRecord = {
+				port,
+				url: `https://p${port}.preview.cubicle.sh`,
+				browserUrl: `https://p${port}.preview.cubicle.sh/?token=tok-${port}`,
+			};
+			previews.set(port, record);
+			return record;
+		},
+		closePreview: async ({ port }: { port: number }) => {
+			previews.delete(port);
+			return null;
+		},
+	} as unknown as CubicleAccessRef;
+	return { ref, previews };
+}
+
+describe("cubicleForwardsCarrier", () => {
+	it("maps ForwardId to and from port numbers", () => {
+		const id = forwardIdForPort(5173);
+		assert.equal(id, "p5173");
+		assert.equal(portFromForwardId(id), 5173);
+		assert.equal(portFromForwardId("invalid" as never), undefined);
+	});
+
+	it("opens, lists, toggles public, and closes previews", async () => {
+		const { ref } = fakeAccess();
+		const carrier = cubicleForwardsCarrier(ref);
+		const machine = "box-thing-1" as MachineId;
+		const opened = { kind: "person" as const, person: "person-1" as PersonId };
+
+		const created = await carrier.open(machine, { port: 3000, name: "Web app", public: false, opened }, ctx);
+		assert.equal(created.forward, "p3000");
+		assert.equal(created.port, 3000);
+		assert.equal(created.name, "Web app");
+		assert.equal(created.public, false);
+		assert.equal(created.url, "https://p3000.preview.cubicle.sh/?token=tok-3000");
+		assert.equal(created.publicUrl, null);
+
+		const listed = await carrier.read(machine, ctx);
+		assert.equal(listed.status.kind, "ready");
+		assert.equal(listed.forwards.length, 1);
+		assert.equal(listed.forwards[0]?.name, "Web app");
+
+		const pub = await carrier.setPublic(machine, { forward: created.forward, public: true }, ctx);
+		assert.equal(pub.public, true);
+		assert.equal(pub.publicUrl, "https://p3000.preview.cubicle.sh/?token=tok-3000");
+
+		await carrier.close(machine, created.forward, ctx);
+		const after = await carrier.read(machine, ctx);
+		assert.equal(after.forwards.length, 0);
+	});
+});
