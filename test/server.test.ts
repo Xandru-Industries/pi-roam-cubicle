@@ -24,6 +24,7 @@ async function startFakeCubicleApi() {
 	let boxState = "running";
 	let boxName = "dev-box";
 	let deleted = false;
+	let labels: Record<string, string> = { team: "dev" };
 	const previews = new Map<number, { port: number; url: string; browserUrl: string; token: string }>();
 
 	const boxPayload = () => ({
@@ -34,7 +35,7 @@ async function startFakeCubicleApi() {
 		size: "small",
 		baseImage: "debian-cloud",
 		environment: null,
-		labels: {},
+		labels,
 		state: boxState,
 		memorySaved: boxState === "paused",
 		failure: null,
@@ -80,16 +81,25 @@ async function startFakeCubicleApi() {
 		}
 
 		if (method === "GET" && url.pathname === "/v1/boxes") {
-			return json(200, { items: deleted ? [] : [boxPayload()], next: null });
+			const matches = url.searchParams.getAll("label").every((filter) => {
+				const [key, value] = filter.split(":");
+				return key !== undefined && labels[key] === value;
+			});
+			return json(200, { items: deleted || !matches ? [] : [boxPayload()], next: null });
 		}
 
 		if (method === "POST" && url.pathname === "/v1/boxes") {
+			labels = body.labels ?? {};
 			boxName = body.name ?? "dev-box";
 			boxState = "running";
 			deleted = false;
 			return json(201, boxPayload());
 		}
 
+		if (method === "PATCH" && url.pathname === `/v1/boxes/${BOX_ID}`) {
+			Object.assign(labels, body.labels);
+			return json(200, boxPayload());
+		}
 		if (method === "GET" && url.pathname === `/v1/boxes/${BOX_ID}`) {
 			if (deleted) return json(404, { error: { code: "not_found", message: "Box deleted" } });
 			return json(200, boxPayload());
@@ -156,6 +166,9 @@ async function startFakeCubicleApi() {
 	const { port } = server.address() as AddressInfo;
 	return {
 		apiUrl: `http://127.0.0.1:${port}`,
+		get labels() {
+			return labels;
+		},
 		get deleted() {
 			return deleted;
 		},
@@ -169,7 +182,7 @@ async function startFakeCubicleApi() {
 async function stagePluginDir(): Promise<string> {
 	const dir = await mkdtemp(join(tmpdir(), "cubicle-plugin-test-"));
 	for (const entry of await readdir(ROOT)) {
-		if (entry === "node_modules" || entry === ".git" || entry === "test") continue;
+		if (entry === "node_modules" || entry.startsWith(".") || entry === "test") continue;
 		await cp(join(ROOT, entry), join(dir, entry), { recursive: true });
 	}
 	// Expose runtime dependency `@cubicle-hq/sdk` without `@earendil-works/pi-roam` (which the server provides).
@@ -195,7 +208,7 @@ describe("cubicle.boxes integration", () => {
 		if (stagedDir) await rm(stagedDir, { recursive: true, force: true });
 	});
 
-	it("configures account in pi.secrets, creates and manages a Box, and disconnects", async () => {
+	async function configureAccount() {
 		const me = await owner(server, ctx);
 		const pi = await server.host.root(async (c) => (await c.get(Things, {})).pi({}, c), ctx);
 		// Wait for the built-in secrets file vault to finish seeding.
@@ -228,16 +241,36 @@ describe("cubicle.boxes integration", () => {
 				assert.equal(res.org, "acme");
 				await until(account.configured!, (v) => v === true, within("configured", c));
 				await until(account.org!, (v) => v === "acme", within("org", c));
+			},
+			ctx,
+			{ principal: me },
+		);
+		return { me, pi, accountId };
+	}
 
+	it("protects the saved key and lists only labeled Boxes after attachment", async () => {
+		const { me, pi, accountId } = await configureAccount();
+		await server.host.root(
+			async (c) => {
+				const account = await c.get(CubicleAccount.contract, { workspace: pi, thing: accountId });
+				await assert.rejects(account.configure!({ apiUrl: "https://example.invalid" }, c));
+				assert.deepEqual(await account.listRemoteBoxes!({}, c), []);
+				const ws = await c.get(Workspace, { workspace: pi });
+				await ws.makeThing!(
+					{ kind: CubicleBox.name, name: "Attached", input: { mode: "attach", boxRef: BOX_ID } },
+					c,
+				);
 				const remote = await account.listRemoteBoxes!({}, c);
+				assert.deepEqual(api.labels, { team: "dev", "pi-roam": "true" });
 				assert.equal(remote.length, 1);
 				assert.equal(remote[0]?.name, "dev-box");
 			},
 			ctx,
 			{ principal: me },
 		);
-
-		// Create a CubicleBox in Global.
+	});
+	it("creates a labeled Box, manages its lifecycle, and disconnects", async () => {
+		const { me, pi, accountId } = await configureAccount();
 		const { thing: boxThingId } = await server.host.root(
 			async (c) => {
 				const ws = await c.get(Workspace, { workspace: pi });
@@ -262,6 +295,10 @@ describe("cubicle.boxes integration", () => {
 				await until(box.boxState!, (v) => v === "running", within("running", c));
 				await until(box.sshHost!, (v) => v === "ssh.cubicle.sh", within("sshHost", c));
 
+				assert.deepEqual(api.labels, { "pi-roam": "true" });
+				const account = await c.get(CubicleAccount.contract, { workspace: pi, thing: accountId });
+				const listed = await account.listRemoteBoxes!({}, c);
+				assert.equal(listed[0]?.name, "my-dev");
 				await box.pause!({ includeMemory: true }, c);
 				await until(box.boxState!, (v) => v === "paused", within("paused", c));
 

@@ -28,11 +28,13 @@ import { boxesPlugin } from "./plugin.ts";
 export { messages } from "./messages.ts";
 
 /** Supported Cubicle Box sizes. */
-export const BoxSize = oneOf("small", "default", "large", "xlarge");
+export const SIZES = ["small", "default", "large", "xlarge"] as const;
+export const BoxSize = oneOf(...SIZES);
 export type BoxSize = Static<typeof BoxSize>;
 
 /** Supported Cubicle base images (empty string means Cubicle's default). */
-export const BaseImage = oneOf("", "debian-desktop", "debian-cloud", "omarchy-desktop", "ubuntu-ci");
+export const IMAGES = ["", "debian-desktop", "debian-cloud", "omarchy-desktop", "ubuntu-ci"] as const;
+export const BaseImage = oneOf(...IMAGES);
 export type BaseImage = Static<typeof BaseImage>;
 
 /** A remote Cubicle Box returned by listing the organization's Boxes. */

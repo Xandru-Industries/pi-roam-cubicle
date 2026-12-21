@@ -1,1 +1,5 @@
 node_modules/
+.pi-roam-tarballs
+.env
+.env.*
+.DS_Store

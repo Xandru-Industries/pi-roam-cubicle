@@ -138,7 +138,7 @@ export function cubicleForwardsCarrier(access: CubicleAccessRef): ForwardCarrier
 				name: request.name ?? existing?.name ?? "",
 				public: request.public ?? existing?.public ?? false,
 				opened: existing?.opened ?? request.opened,
-				browserUrl: created.browserUrl ?? existing?.browserUrl ?? null,
+				browserUrl: created.browserUrl ?? null,
 			});
 			const forward = toForward(machine, created);
 			publish(machine, await read(machine, context));
@@ -160,10 +160,23 @@ export function cubicleForwardsCarrier(access: CubicleAccessRef): ForwardCarrier
 			}
 			const key = metaKey(machine, port);
 			const existing = metadata.get(key);
-			if (existing !== undefined) {
-				metadata.set(key, { ...existing, public: isPublic });
+			if (!existing?.browserUrl) {
+				if (!isPublic) return toForward(machine, found);
+				throw invalid("args", "cubicle: reopen this preview to get a browser link", {
+					message: messages.message("reopenPreview"),
+				});
 			}
-			const updated = toForward(machine, found);
+			if (existing.public === isPublic) return toForward(machine, found);
+			// Rotate the shared token when withdrawing a public link.
+			const preview = isPublic
+				? found
+				: await access.openPreview({ machine: machine as CubicleBoxId, port }, context);
+			metadata.set(key, {
+				...existing,
+				public: isPublic,
+				browserUrl: isPublic ? existing.browserUrl : (preview.browserUrl ?? null),
+			});
+			const updated = toForward(machine, preview);
 			publish(machine, await read(machine, context));
 			return updated;
 		},

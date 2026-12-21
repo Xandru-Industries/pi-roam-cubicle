@@ -3,17 +3,14 @@
 import { Button, Field, Input, Stack } from "@earendil-works/elanor-react";
 import { type MakeProps, type MakeState, useMakeState, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
-import type { BaseImage, BoxSize, CubicleBoxInput } from "./contract.ts";
+import { type BaseImage, type BoxSize, type CubicleBoxInput, IMAGES, SIZES } from "./contract.ts";
 import { messages } from "./messages.ts";
-
-const SIZES: readonly BoxSize[] = ["small", "default", "large", "xlarge"];
-const IMAGES: readonly BaseImage[] = ["", "debian-desktop", "debian-cloud", "omarchy-desktop", "ubuntu-ci"];
 
 export function BoxMake({ onState, blocked }: MakeProps<CubicleBoxInput>) {
 	const { t } = useMessages(messages);
 	const [mode, setMode] = useState<"create" | "attach">("create");
 	const [boxName, setBoxName] = useState("");
-	const [size, setSize] = useState<BoxSize>("default");
+	const [size, setSize] = useState<BoxSize | "">("");
 	const [baseImage, setBaseImage] = useState<BaseImage>("");
 	const [pauseOnIdle, setPauseOnIdle] = useState("");
 	const [environment, setEnvironment] = useState("");
@@ -42,7 +39,7 @@ export function BoxMake({ onState, blocked }: MakeProps<CubicleBoxInput>) {
 			input: {
 				mode: "create",
 				...(trimmedName === "" ? {} : { boxName: trimmedName }),
-				size,
+				...(size === "" ? {} : { size }),
 				...(baseImage === "" ? {} : { baseImage }),
 				...(idleNum === undefined ? {} : { pauseOnIdleSeconds: idleNum }),
 				...(trimmedEnv === "" ? {} : { environment: trimmedEnv }),
@@ -94,9 +91,10 @@ export function BoxMake({ onState, blocked }: MakeProps<CubicleBoxInput>) {
 						<select
 							data-cubicle-box-size
 							disabled={blocked}
-							onChange={(event) => setSize(event.target.value as BoxSize)}
+							onChange={(event) => setSize(event.target.value as BoxSize | "")}
 							value={size}
 						>
+							<option value="">{t("accountDefault")}</option>
 							{SIZES.map((s) => (
 								<option key={s} value={s}>
 									{s}
@@ -115,7 +113,7 @@ export function BoxMake({ onState, blocked }: MakeProps<CubicleBoxInput>) {
 						>
 							{IMAGES.map((img) => (
 								<option key={img || "default"} value={img}>
-									{img || "(Account default)"}
+									{img || t("accountDefault")}
 								</option>
 							))}
 						</select>

@@ -64,7 +64,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 						}
 					/>
 
-					{readOnly ? null : (
+					{readOnly || boxState === "deleted" ? null : (
 						<Stack align="stretch" gap="small">
 							<Stack direction="row" gap="small">
 								<Button disabled={busy} onClick={() => refreshing.run((ctx) => edit.refresh({}, ctx))}>
@@ -128,7 +128,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 											{t("deleteRemoteBox")}
 										</Button>
 										<Button disabled={busy} onClick={() => setConfirmDelete(false)}>
-											Cancel
+											{t("cancel")}
 										</Button>
 									</Stack>
 								</Stack>

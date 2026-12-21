@@ -15,11 +15,8 @@ import {
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
-import type { BaseImage, BoxSize, CubicleAccount, ListedRemoteBox } from "./contract.ts";
+import { type BaseImage, type BoxSize, type CubicleAccount, IMAGES, type ListedRemoteBox, SIZES } from "./contract.ts";
 import { messages } from "./messages.ts";
-
-const SIZES: readonly BoxSize[] = ["small", "default", "large", "xlarge"];
-const IMAGES: readonly BaseImage[] = ["", "debian-desktop", "debian-cloud", "omarchy-desktop", "ubuntu-ci"];
 
 export function AccountSettings({ held, readOnly }: ThingSettingsProps<typeof CubicleAccount>) {
 	const { t } = useMessages(messages);
@@ -57,7 +54,7 @@ export function AccountSettings({ held, readOnly }: ThingSettingsProps<typeof Cu
 	const effectiveSize = sizeDraft ?? defaultSize ?? "default";
 	const effectiveImage = imageDraft ?? defaultBaseImage ?? "";
 
-	const busy = saving.pending || disconnecting.pending || clearing.pending;
+	const busy = saving.pending || disconnecting.pending || clearing.pending || listing.pending;
 
 	const onSave = () => {
 		setSaved(false);
@@ -79,6 +76,7 @@ export function AccountSettings({ held, readOnly }: ThingSettingsProps<typeof Cu
 			setSshIdentityDraft(undefined);
 			setSizeDraft(undefined);
 			setImageDraft(undefined);
+			setRemoteBoxes(undefined);
 			setSaved(true);
 		});
 	};
@@ -198,7 +196,7 @@ export function AccountSettings({ held, readOnly }: ThingSettingsProps<typeof Cu
 						>
 							{IMAGES.map((img) => (
 								<option key={img || "default"} value={img}>
-									{img || "(Cubicle default)"}
+									{img || t("cubicleDefault")}
 								</option>
 							))}
 						</select>
@@ -230,7 +228,7 @@ export function AccountSettings({ held, readOnly }: ThingSettingsProps<typeof Cu
 			{configured ? (
 				<Stack align="stretch" gap="small">
 					<RowHeading>{t("remoteBoxesHeading")}</RowHeading>
-					<Button disabled={listing.pending} onClick={onLoadRemote}>
+					<Button disabled={busy} onClick={onLoadRemote}>
 						{t("loadRemoteBoxes")}
 					</Button>
 					<ErrorLine text={listing.error} />

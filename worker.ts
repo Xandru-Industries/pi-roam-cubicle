@@ -125,7 +125,7 @@ function attachBoxTool(here: Parameters<NonNullable<Parameters<typeof thingTools
 	return defineTool({
 		name: "attach",
 		description:
-			"Attaches an existing Cubicle Box (by UUID, ORG/NAME, or NAME) as a machine in this workspace. Answers `{ box }`.",
+			"Attaches an existing Cubicle Box (by UUID, ORG/NAME, or NAME) as a machine and sets its pi-roam=true label. Answers `{ box }`.",
 		parameters: obj({
 			name: str({ min: 1, max: 128 }),
 			boxRef: str({ min: 1, max: 256 }),

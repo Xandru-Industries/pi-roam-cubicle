@@ -9,13 +9,14 @@ import { cubicleForwardsCarrier, forwardIdForPort, portFromForwardId } from "../
 
 function fakeAccess() {
 	const previews = new Map<number, PreviewRecord>();
+	let generation = 0;
 	const ref = {
-		listPreviews: async () => [...previews.values()],
+		listPreviews: async () => [...previews.values()].map(({ port, url }) => ({ port, url })),
 		openPreview: async ({ port }: { port: number }) => {
 			const record: PreviewRecord = {
 				port,
 				url: `https://p${port}.preview.cubicle.sh`,
-				browserUrl: `https://p${port}.preview.cubicle.sh/?token=tok-${port}`,
+				browserUrl: `https://p${port}.preview.cubicle.sh/?token=tok-${port}-${++generation}`,
 			};
 			previews.set(port, record);
 			return record;
@@ -47,7 +48,7 @@ describe("cubicleForwardsCarrier", () => {
 		assert.equal(created.port, 3000);
 		assert.equal(created.name, "Web app");
 		assert.equal(created.public, false);
-		assert.equal(created.url, "https://p3000.preview.cubicle.sh/?token=tok-3000");
+		assert.equal(created.url, "https://p3000.preview.cubicle.sh/?token=tok-3000-1");
 		assert.equal(created.publicUrl, null);
 
 		const listed = await carrier.read(machine, ctx);
@@ -57,8 +58,14 @@ describe("cubicleForwardsCarrier", () => {
 
 		const pub = await carrier.setPublic(machine, { forward: created.forward, public: true }, ctx);
 		assert.equal(pub.public, true);
-		assert.equal(pub.publicUrl, "https://p3000.preview.cubicle.sh/?token=tok-3000");
+		assert.equal(pub.publicUrl, "https://p3000.preview.cubicle.sh/?token=tok-3000-1");
 
+		const unshared = await carrier.setPublic(machine, { forward: created.forward, public: false }, ctx);
+		assert.equal(unshared.publicUrl, null);
+		assert.notEqual(unshared.url, pub.publicUrl);
+		assert.deepEqual((await carrier.read(machine, ctx)).forwards, [unshared]);
+		const restarted = cubicleForwardsCarrier(ref);
+		await assert.rejects(restarted.setPublic(machine, { forward: created.forward, public: true }, ctx));
 		await carrier.close(machine, created.forward, ctx);
 		const after = await carrier.read(machine, ctx);
 		assert.equal(after.forwards.length, 0);

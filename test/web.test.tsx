@@ -49,7 +49,7 @@ describe("BoxMake", () => {
 		await waitFor(() => assert.equal(states.at(-1)?.kind, "ready"));
 		const initial = states.at(-1);
 		if (initial?.kind === "ready") {
-			assert.equal(initial.input.mode, "create");
+			assert.deepEqual(initial.input, { mode: "create" });
 		}
 
 		await page.user.click(await page.screen.findByRole("button", { name: "Attach existing Box" }));

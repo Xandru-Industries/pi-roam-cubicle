@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { BaseImageId, BoxInfo, BoxSize as SdkBoxSize } from "@cubicle-hq/sdk";
+import type { BoxInfo } from "@cubicle-hq/sdk";
 import {
 	arr,
 	bool,
@@ -131,6 +131,7 @@ export const CubicleAccess = boxesPlugin.local("access", {
 	},
 });
 
+const ROAM_LABEL = { "pi-roam": "true" };
 const ENCODER = new TextEncoder();
 const DECODER = new TextDecoder();
 
@@ -271,7 +272,12 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				let token = current.apiKeyToken;
 				const providedKey = args.apiKey?.trim();
 
-				if (providedKey !== undefined && providedKey !== "") {
+				if (token && !providedKey && nextUrl !== current.apiUrl) {
+					throw invalid("args", "cubicle: changing the API URL requires a new API key", {
+						message: messages.message("apiKeyRequired"),
+					});
+				}
+				if (providedKey) {
 					try {
 						const client = createClient({
 							apiKey: providedKey,
@@ -336,7 +342,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 						knownHostsFile: knownHostsPath(),
 						hostKeyAlias: hostKeyAliasFor(current.gatewayHost),
 					};
-					await doForget(target).catch(() => {});
+					await doForget(target);
 				}
 				await store.setAccount(
 					{
@@ -354,7 +360,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 						accountId,
 						async (client) => {
 							const listed: Static<typeof ListedRemoteBox>[] = [];
-							for await (const box of client.boxes.list()) {
+							for await (const box of client.boxes.list({ labels: ROAM_LABEL, signal: ctx.abortSignal })) {
 								listed.push({
 									id: box.id,
 									name: box.name,
@@ -382,13 +388,14 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 					async (client, account) => {
 						let info: BoxInfo;
 						if (input.mode === "create") {
-							const size = (input.size ?? account.defaultSize) as SdkBoxSize;
+							const size = input.size ?? account.defaultSize;
 							const chosenImage = input.baseImage ?? account.defaultBaseImage;
 							const created = await client.boxes.create(
 								{
 									...(input.boxName && input.boxName.trim() !== "" ? { name: input.boxName.trim() } : {}),
 									size,
-									...(chosenImage !== "" ? { baseImage: chosenImage as BaseImageId } : {}),
+									labels: ROAM_LABEL,
+									...(chosenImage !== "" ? { baseImage: chosenImage } : {}),
 									...(input.pauseOnIdleSeconds !== undefined
 										? { pauseOnIdleSeconds: input.pauseOnIdleSeconds }
 										: {}),
@@ -400,7 +407,11 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 							);
 							info = await created.info();
 						} else {
-							info = await client.boxes.get(input.boxRef.trim());
+							const options = { signal: ctx.abortSignal };
+							info = await client.boxes.get(input.boxRef.trim(), options);
+							if (info.labels["pi-roam"] !== ROAM_LABEL["pi-roam"]) {
+								info = await client.boxes.update(info.id, { labels: ROAM_LABEL }, options);
+							}
 						}
 						await saveBoxFromInfo(machine, info, 0, ctx);
 					},
@@ -508,10 +519,12 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				const accountId = await findAccountId(ctx);
 				let account = await readAccount(accountId, ctx);
 
+				let revision = box.revision;
 				let sshHost = box.sshHost;
 				if (sshHost === "") {
 					const info = await withClient(accountId, (client) => client.boxes.get(box.boxId), ctx);
 					sshHost = info.ssh.host ?? "";
+					revision++;
 					await saveBoxFromInfo(machine, info, box.revision, ctx);
 				}
 				if (sshHost === "") {
@@ -554,7 +567,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 					...(account.sshIdentityFile === "" ? {} : { identityFile: account.sshIdentityFile }),
 					knownHostsFile,
 					hostKeyAlias,
-					revision: box.revision + account.revision,
+					revision: revision + account.revision,
 				};
 			},
 
