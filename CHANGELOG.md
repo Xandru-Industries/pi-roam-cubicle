@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.1] - 2026-12-22
+
+- Expand the installation and first-preview walkthrough. Add rounded light and dark screenshots for the README and guide.
+
 ## [1.1.0] - 2026-12-22
 
 - Create or select a Box from the chat location picker. The prompt shows the active Box and new Boxes can take their name from the thread.
