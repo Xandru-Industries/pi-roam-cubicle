@@ -2,14 +2,16 @@
 // serves the store, coordinator, CubicleAccount & CubicleBox kinds, worker targets,
 // `MachineHosts` connector (SSH Gateway + pi-env), and `ForwardCarriers` (Cubicle Previews).
 
+import { join } from "node:path";
 import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
-import { Http } from "@earendil-works/pi-roam/v1/server";
+import { Http, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { MachineHosts } from "@earendil-works/pi-roam/v1/server/environments";
 import manifest from "../plugin.json" with { type: "json" };
 import { boxesPlugin } from "./plugin.ts";
 import { type AccessHooks, CubicleAccess, serveAccess } from "./server/access.ts";
 import { serveAccount } from "./server/account.ts";
 import { serveBox } from "./server/box.ts";
+import { apiEndpoint } from "./server/client.ts";
 import { cubicleConnector } from "./server/connector.ts";
 import { serveCubicleForwards } from "./server/forwards.ts";
 import { servePreview } from "./server/preview.ts";
@@ -35,7 +37,11 @@ export function cubicleServer(hooks?: AccessHooks) {
 		servePreview(host);
 		serveTargets(host);
 		contribute(host, boxesPlugin.id("preview-csp"), (self) => {
-			self.contribute(Http, { csp: CUBICLE_CSP, routes: {} });
+			const endpoint = apiEndpoint(join(self.registry(ServerRuntime).value.dataDir, "cubicle"));
+			const csp = endpoint.startsWith("https://")
+				? { ...CUBICLE_CSP, "connect-src": [`${endpoint.replace(/^https:/, "wss:")}/private/desktop/`] }
+				: CUBICLE_CSP;
+			self.contribute(Http, { csp, routes: {} });
 		});
 		contribute(host, boxesPlugin.id("connector"), (self) => {
 			self.contribute(MachineHosts, cubicleConnector(self.get(CubicleAccess, {})));
