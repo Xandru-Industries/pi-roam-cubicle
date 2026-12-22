@@ -11,7 +11,15 @@ Give your Pi Roam agent a Linux sandbox and try the app it builds right beside y
 
 ## Install
 
-With Pi Roam 1.10.0 or later running, open **Settings → Plugins → Add plugin** and enter `npm:@cubicle-hq/pi-roam-cubicle`. Or use the CLI.
+In Pi Roam 1.10.0 or later, open **Settings → Plugins → Add plugin**. Paste this into **Source**, then choose **Look up → Install**.
+
+```text
+git:github.com/cubicle-hq/pi-roam-cubicle@desktop
+```
+
+This branch includes the Cubicle SDK. It needs Git on the machine running Pi and works even if Pi reports “npm isn't available to this Pi”. Keep the `@desktop` suffix.
+
+If your Pi runtime includes npm, you can instead enter `npm:@cubicle-hq/pi-roam-cubicle` in **Source** or run the following command. Choose one source per Pi.
 
 ```sh
 pi-roam plugin install npm:@cubicle-hq/pi-roam-cubicle
