@@ -1,4 +1,4 @@
-import { CubicleApiError, type Environment } from "@cubicle-hq/sdk";
+import { CubicleApiError, type Environment } from "./sdk/index.js";
 import { invalid } from "@earendil-works/pi-roam/v1";
 import type { ProxyEnvironment } from "../contract.ts";
 import { messages } from "../messages.ts";

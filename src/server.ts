@@ -19,7 +19,7 @@ import { serveStore } from "./server/store.ts";
 import { serveTargets } from "./server/targets.ts";
 
 // Pi Roam renders the npm README in its own page. Allow only the screenshots for this release.
-const docs = `https://raw.githubusercontent.com/cubicle-hq/pi-roam-cubicle/v${manifest.version}/docs`;
+const docs = `https://raw.githubusercontent.com/cubicle-hq/pi-roam-cubicle/868a51b42f7bcda153505fe232e5354fb0ceeab2/docs`;
 const CUBICLE_CSP: Readonly<Record<string, readonly string[]>> = {
 	"img-src": ["live-preview", "auth", "account", "box", "ports", "actions", "projects"].flatMap((name) => [
 		`${docs}/${name}.webp`,

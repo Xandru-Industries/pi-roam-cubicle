@@ -14,7 +14,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import noVNC from "@novnc/novnc/lib/rfb.js";
+import noVNC from "./novnc/lib/rfb.js";
 import { useEffect, useRef, useState } from "react";
 import { CubicleBox, type CubicleBoxId, type DesktopInfo } from "../contract.ts";
 import { messages } from "../messages.ts";

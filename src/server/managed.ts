@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { CubicleApiError } from "@cubicle-hq/sdk";
+import { CubicleApiError } from "./sdk/index.js";
 import type { CubicleClient } from "./client.ts";
 import type { ManagedIdentity } from "./store.ts";
 

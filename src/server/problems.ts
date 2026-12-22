@@ -1,6 +1,6 @@
 // Maps Cubicle SDK errors and SSH / pi-env errors into user-readable `Problem` values.
 
-import { CubicleApiError, CubicleConnectionError, CubicleError, CubicleTimeoutError } from "@cubicle-hq/sdk";
+import { CubicleApiError, CubicleConnectionError, CubicleError, CubicleTimeoutError } from "./sdk/index.js";
 import { isChordError, type MessageData, type Problem } from "@earendil-works/pi-roam/v1";
 import { messages } from "../messages.ts";
 

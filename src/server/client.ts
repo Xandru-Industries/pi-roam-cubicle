@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Cubicle, type CubicleOptions } from "@cubicle-hq/sdk";
+import { Cubicle, type CubicleOptions } from "./sdk/index.js";
 import { PROD_API_URL } from "../shared/controller.ts";
 
 /** Minimal subset of the Cubicle SDK used by this plugin (makes unit testing straightforward). */
