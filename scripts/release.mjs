@@ -9,8 +9,10 @@ import pkg from "../package.json" with { type: "json" };
 import manifest from "../plugin.json" with { type: "json" };
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
-if (git("branch", "--show-current") !== "develop" || git("status", "--porcelain")) {
-	throw new Error("Run from a clean develop checkout");
+const branch = git("branch", "--show-current");
+const candidate = process.argv.includes("--candidate") && branch && !["main", "desktop"].includes(branch);
+if ((branch !== "develop" && !candidate) || git("status", "--porcelain")) {
+	throw new Error("Run from clean develop or use --candidate on a clean feature branch");
 }
 if (pkg.version !== manifest.version || sdk.version !== pkg.dependencies["@cubicle-hq/sdk"]) {
 	throw new Error("Check plugin version and installed SDK against package.json");
@@ -41,6 +43,27 @@ try {
 		const file = join(server, name);
 		writeFileSync(file, readFileSync(file, "utf8").replaceAll('"@cubicle-hq/sdk"', '"./sdk/index.js"'));
 	}
+
+	// Direct Git installs have no npm step. Keep noVNC's CommonJS modules and notices together.
+	const client = "node_modules/@novnc/novnc";
+	const { version } = JSON.parse(readFileSync(join(client, "package.json"), "utf8"));
+	if (version !== pkg.dependencies["@novnc/novnc"]) throw new Error("Check installed noVNC version");
+	const web = join(root, "src/web");
+	const novnc = join(web, "novnc");
+	mkdirSync(novnc);
+	for (const name of ["lib", "AUTHORS", "LICENSE.txt"]) {
+		cpSync(join(client, name), join(novnc, name), { recursive: true });
+	}
+	for (const name of readdirSync(join(client, "docs")).filter((name) => name.startsWith("LICENSE."))) {
+		cpSync(join(client, "docs", name), join(novnc, name));
+	}
+	writeFileSync(
+		join(novnc, "README.md"),
+		`noVNC ${version} from @novnc/novnc. Source https://github.com/novnc/noVNC/tree/v${version}\n`,
+	);
+	const viewer = join(web, "desktop.tsx");
+	writeFileSync(viewer, readFileSync(viewer, "utf8").replace('"@novnc/novnc/lib/rfb.js"', '"./novnc/lib/rfb.js"'));
+	rmSync(join(web, "novnc.d.ts"));
 
 	const base = `https://raw.githubusercontent.com/cubicle-hq/pi-roam-cubicle/v${pkg.version}/docs/`;
 	writeFileSync(join(root, "README.md"), readFileSync("README.md", "utf8").replaceAll("](docs/", `](${base}`));
