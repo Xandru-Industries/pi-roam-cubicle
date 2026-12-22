@@ -1,6 +1,12 @@
 name: Stage npm release
 on:
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Test packaging and installation without staging on npm
+        type: boolean
+        default: true
+        required: true
 permissions:
   contents: read
   id-token: write
@@ -27,4 +33,5 @@ jobs:
           npm install --omit=dev --legacy-peer-deps --ignore-scripts --no-audit --no-fund
           node --input-type=module -e 'import { Cubicle } from "@cubicle-hq/sdk"; new Cubicle({apiKey:"fixture"})'
       - name: Stage for maintainer approval
+        if: github.event.inputs.dry_run == 'false'
         run: npm stage publish ./cubicle-hq-pi-roam-cubicle-*.tgz --access public
