@@ -2,7 +2,7 @@
 
 Give your Pi Roam agent a Linux sandbox and try the app it builds right beside your chat.
 
-![Pi Roam showing a live Next.js app on port 3000 beside the conversation](docs/live-preview.webp)
+![Pi Roam showing a live Next.js app on port 3000 beside the conversation](https://raw.githubusercontent.com/cubicle-hq/pi-roam-cubicle/v1.0.1/docs/live-preview.webp)
 
 - **Create a sandbox.** Start a new [Cubicle](https://cubicle.sh) Box or attach an existing one.
 - **Connect with your browser.** Approve access and Pi sets up a dedicated SSH key.
@@ -14,16 +14,16 @@ Give your Pi Roam agent a Linux sandbox and try the app it builds right beside y
 In Pi Roam 1.10.0 or later, open **Settings → Plugins → Add plugin**. Paste this into **Source**, then choose **Look up → Install**.
 
 ```text
-git:github.com/cubicle-hq/pi-roam-cubicle@desktop
+https://github.com/cubicle-hq/pi-roam-cubicle
 ```
 
-This branch includes the Cubicle SDK. It needs Git on the machine running Pi and works even if Pi reports “npm isn't available to this Pi”. Keep the `@desktop` suffix.
-
-If your Pi runtime includes npm, you can instead enter `npm:@cubicle-hq/pi-roam-cubicle` in **Source** or run the following command. Choose one source per Pi.
+The machine running Pi needs Git. The plugin includes the Cubicle SDK and works without npm. From the command line, run
 
 ```sh
-pi-roam plugin install npm:@cubicle-hq/pi-roam-cubicle
+pi-roam plugin install https://github.com/cubicle-hq/pi-roam-cubicle
 ```
+
+Already installed from npm or the desktop branch? Keep your existing source and use Pi Roam’s update button.
 
 ## Setup
 
@@ -47,11 +47,11 @@ Keep the preview link private. Anyone with the link can open your app.
 
 Run commands in a remote terminal, edit files and upload assets to the same folder Pi uses. Take a snapshot before a big change, pause a Box when you finish, or set it to pause automatically when idle.
 
-![Remote project files and terminal in Pi Roam](docs/remote.webp)
+![Remote project files and terminal in Pi Roam](https://raw.githubusercontent.com/cubicle-hq/pi-roam-cubicle/v1.0.1/docs/remote.webp)
 
 ## Account and access
 
-![Approve an organization and permissions for Pi Roam in Cubicle](docs/auth.webp)
+![Approve an organization and permissions for Pi Roam in Cubicle](https://raw.githubusercontent.com/cubicle-hq/pi-roam-cubicle/v1.0.1/docs/auth.webp)
 
 By default Pi Roam can read, change and connect to Boxes. Permanent deletion requires explicit approval. Approvals for the same administrator, application and organization share permissions across installations. Renewing a connection updates those permissions for all of them. Use a dedicated organization for shared Pis. Anyone who can work on a Box has shell access to it.
 
@@ -70,17 +70,17 @@ The Cubicle deployment supplies the Controller with the environment’s verified
 
 Choose **Use an API key instead** to connect, or **API key and SSH identity** to edit a manual connection. Enter a Cubicle API key with write scope and a registered SSH identity file, or leave the identity blank to use the Pi host’s SSH defaults. Manual setup trusts the first gateway key it sees. Check the displayed fingerprint with the operator. Manual credentials remain your responsibility when you disconnect.
 
-![Connected Cubicle account with SSH settings and defaults for new Boxes](docs/account.png)
+![Connected Cubicle account with SSH settings and defaults for new Boxes](https://raw.githubusercontent.com/cubicle-hq/pi-roam-cubicle/v1.0.1/docs/account.png)
 
 ## Box list
 
-![Create a Box with a base image, size and idle timeout](docs/box.png)
+![Create a Box with a base image, size and idle timeout](https://raw.githubusercontent.com/cubicle-hq/pi-roam-cubicle/v1.0.1/docs/box.png)
 
 Workspace editors can attach any Box accessible to this account. Global → Cubicle lists only Boxes labeled `pi-roam=true`. Creating a Box sets this label. Attaching by ID or name also sets it and preserves other labels. Existing Boxes are unchanged until you attach them or set the label yourself. Removing the label hides a Box from this list without removing an existing workspace machine.
 
 ## Port forwards
 
-![Forward port 3000 from dev-workspace to a protected HTTPS preview in Pi Roam](docs/preview.webp)
+![Forward port 3000 from dev-workspace to a protected HTTPS preview in Pi Roam](https://raw.githubusercontent.com/cubicle-hq/pi-roam-cubicle/v1.0.1/docs/preview.webp)
 
 1. Start a server in the Box. Bind it to `0.0.0.0` so Cubicle can reach it.
 2. Go to **Global Settings → Agent tools → Port forwards**. Under your Box, select **Forward a port** and enter the port your server listens on.
@@ -96,7 +96,7 @@ Treat the browser link as a credential. Anyone who has it can access the preview
 
 ## Development
 
-Use Node.js 26.15.1 and the Pi Roam 1.10.0 release tarballs. That release is unavailable on the public npm registry. Link the directory containing the nine Earendil tarballs before installing dependencies.
+The default branch is the installable release. For changes, check out [develop](https://github.com/cubicle-hq/pi-roam-cubicle/tree/develop) with `git switch develop`. Use Node.js 26.15.1 and the Pi Roam 1.10.0 release tarballs. That release is unavailable on the public npm registry. Link the directory containing the nine Earendil tarballs before installing dependencies.
 
 ```sh
 ln -s "$HOME/pi-roam-release/tarballs" .pi-roam-tarballs
@@ -110,4 +110,13 @@ The integration tests use a local Cubicle API fixture and require no live creden
 
 ## Releases
 
-Run the checks above, then use `npm run pack:release` to prepare the npm archive. This removes local development dependencies from the published manifest. The **Stage npm release** workflow runs manually on main, tests the archive and stages it for npm approval through trusted publishing.
+On a clean, committed `develop`, run the checks above and fetch the latest branches. Build the release commit locally, then test it in a clean Pi without npm before pushing. The same commit serves the default URL and the original desktop branch.
+
+```sh
+git fetch origin
+release=$(node scripts/release.mjs)
+# After testing the candidate, publish both refs together.
+git push --atomic origin develop "${release}:refs/heads/main" "${release}:refs/heads/desktop"
+```
+
+Tag the tested release commit for versioned screenshots. Run **Stage npm release** on main for a new npm version. It packs the exact development revision recorded in the release workflow and stages it for npm approval.

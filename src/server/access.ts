@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { type BoxInfo, CubicleApiError } from "@cubicle-hq/sdk";
+import { type BoxInfo, CubicleApiError } from "./sdk/index.js";
 import {
 	arr,
 	bool,

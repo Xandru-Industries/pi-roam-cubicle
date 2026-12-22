@@ -1,6 +1,6 @@
 // Cubicle SDK client factory (injectable for tests).
 
-import { Cubicle, type CubicleOptions } from "@cubicle-hq/sdk";
+import { Cubicle, type CubicleOptions } from "./sdk/index.js";
 
 /** Minimal subset of the Cubicle SDK used by this plugin (makes unit testing straightforward). */
 export type CubicleClient = Pick<Cubicle, "me" | "boxes" | "sshKeys">;
