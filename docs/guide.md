@@ -125,13 +125,14 @@ Use a separate Pi for staging. Before connecting, set `CUBICLE_API_URL` on the P
 
 ## Releases
 
-On a clean, committed `develop`, run the checks above and fetch the latest branches. Build the release commit locally, then test it in a clean Pi without npm before pushing. The same commit serves the default URL and the original desktop branch.
+Run the checks above on a clean source branch, then build and test the installable commit in a clean Pi.
 
 ```sh
 git fetch origin
-release=$(node scripts/release.mjs)
-# After testing the candidate, publish both refs together.
-git push --atomic origin develop "${release}:refs/heads/main" "${release}:refs/heads/desktop"
+release=$(node scripts/release.mjs --candidate)
+git push origin "$release:refs/heads/release/$(node -p "require('./package.json').version")"
 ```
 
-Tag the tested release commit for versioned screenshots. Run **Stage npm release** on main. The default dry run tests packaging, installation and npm authentication without staging. Uncheck **dry_run** to stage a new npm version. It packs the exact development revision recorded in the release workflow and stages it for npm approval.
+Open a PR to main and merge with a merge commit to retain the pinned source. A change to the generated `.github/release-version` starts **Stage npm release**. It tests the archive, stages it for npm approval, creates the GitHub release and fast-forwards `desktop`. Verify the tagged screenshots before approving the package on npm.
+
+Manual runs on main default to a dry run. Uncheck **dry_run** to stage the pinned package without creating another GitHub release.
