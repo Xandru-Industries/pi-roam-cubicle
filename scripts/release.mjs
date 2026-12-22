@@ -71,7 +71,12 @@ try {
 	const policy = readFileSync(facet, "utf8").replace(`v\${manifest.version}/docs`, `${source}/docs`);
 	if (!policy.includes(base.slice(0, -1))) throw new Error("Check Git screenshot policy");
 	writeFileSync(facet, policy);
-	writeFileSync(join(root, "README.md"), readFileSync("README.md", "utf8").replaceAll("](docs/", `](${base}`));
+	writeFileSync(
+		join(root, "README.md"),
+		readFileSync("README.md", "utf8")
+			.replaceAll("](docs/guide.md", `](https://github.com/cubicle-hq/pi-roam-cubicle/blob/${source}/docs/guide.md`)
+			.replaceAll("](docs/", `](${base}`),
+	);
 	const workflow = ".github/workflows/publish.yml";
 	mkdirSync(join(root, ".github/workflows"), { recursive: true });
 	const yaml = readFileSync(workflow, "utf8");
