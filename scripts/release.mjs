@@ -75,6 +75,7 @@ try {
 		join(root, "README.md"),
 		readFileSync("README.md", "utf8")
 			.replaceAll("](docs/guide.md", `](https://github.com/cubicle-hq/pi-roam-cubicle/blob/${source}/docs/guide.md`)
+			.replaceAll('srcset="docs/', `srcset="${base}`)
 			.replaceAll("](docs/", `](${base}`),
 	);
 	const workflow = ".github/workflows/publish.yml";
