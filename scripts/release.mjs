@@ -65,7 +65,12 @@ try {
 	writeFileSync(viewer, readFileSync(viewer, "utf8").replace('"@novnc/novnc/lib/rfb.js"', '"./novnc/lib/rfb.js"'));
 	rmSync(join(web, "novnc.d.ts"));
 
-	const base = `https://raw.githubusercontent.com/cubicle-hq/pi-roam-cubicle/v${pkg.version}/docs/`;
+	// Pin Git installs to the same screenshots before the npm release tag exists.
+	const base = `https://raw.githubusercontent.com/cubicle-hq/pi-roam-cubicle/${source}/docs/`;
+	const facet = join(root, "src/server.ts");
+	const policy = readFileSync(facet, "utf8").replace(`v\${manifest.version}/docs`, `${source}/docs`);
+	if (!policy.includes(base.slice(0, -1))) throw new Error("Check Git screenshot policy");
+	writeFileSync(facet, policy);
 	writeFileSync(join(root, "README.md"), readFileSync("README.md", "utf8").replaceAll("](docs/", `](${base}`));
 	const workflow = ".github/workflows/publish.yml";
 	mkdirSync(join(root, ".github/workflows"), { recursive: true });
