@@ -119,4 +119,4 @@ release=$(node scripts/release.mjs)
 git push --atomic origin develop "${release}:refs/heads/main" "${release}:refs/heads/desktop"
 ```
 
-Tag the tested release commit for versioned screenshots. Run **Stage npm release** on main. The default dry run tests packaging and installation only. Uncheck **dry_run** to stage a new npm version. It packs the exact development revision recorded in the release workflow and stages it for npm approval.
+Tag the tested release commit for versioned screenshots. Run **Stage npm release** on main. The default dry run tests packaging, installation and npm authentication without staging. Uncheck **dry_run** to stage a new npm version. It packs the exact development revision recorded in the release workflow and stages it for npm approval.

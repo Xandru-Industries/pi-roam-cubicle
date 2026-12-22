@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Test packaging and installation without staging on npm
+        description: Test packaging, installation and npm authentication without staging
         type: boolean
         default: true
         required: true
@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          ref: d485bba97905a6785695fea9999a06c735a3fdf3
+          ref: bad432f8692e18fbd0d209d9843224f8fecf2b13
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '26.15.1'
@@ -33,6 +33,21 @@ jobs:
           cd "$RUNNER_TEMP/package"
           npm install --omit=dev --legacy-peer-deps --ignore-scripts --no-audit --no-fund
           node --input-type=module -e 'import { Cubicle } from "@cubicle-hq/sdk"; new Cubicle({apiKey:"fixture"})'
+      - name: Verify npm trusted publishing
+        if: inputs.dry_run
+        shell: bash
+        run: |
+          # npm only warns about missing credentials in dry runs. Require positive
+          # confirmation of OIDC exchange. Skip the duplicate-version check only here.
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          npm stage publish ./cubicle-hq-pi-roam-cubicle-*.tgz --access public \
+            --dry-run --force --loglevel=verbose >"$log" 2>&1
+          if ! grep -Fq 'oidc Successfully retrieved and set token' "$log"; then
+            echo "::error::npm did not confirm OIDC authentication. Check the trusted publisher and CLI version."
+            exit 1
+          fi
+          echo "npm accepted the GitHub Actions identity for staging."
       - name: Stage for maintainer approval
         if: github.event.inputs.dry_run == 'false'
         run: npm stage publish ./cubicle-hq-pi-roam-cubicle-*.tgz --access public
