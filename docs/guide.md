@@ -18,7 +18,7 @@ Run commands in a remote terminal, edit files and upload assets to the same fold
 
 In **Global → Cubicle → Pi Roam Boxes**, open the **…** menu on a row to rename, pause or start a Box. Choose **Open in Cubicle** to see it in the dashboard.
 
-![Actions for website-dev with status, name, resources and project](actions.webp)
+<picture><source media="(prefers-color-scheme: dark)" srcset="actions-dark.webp">![Actions for website-dev with status, name, resources and project](actions.webp)</picture>
 
 ### Box list
 
@@ -28,7 +28,7 @@ Workspace editors can attach any Box accessible to this account. Global → Cubi
 
 Start your app on the Box and bind it to `0.0.0.0`. Choose a detected port from **Add a view (+)**. To enter a port manually, choose **New… → Cubicle preview**, select your Box and port, then click **Make**.
 
-![The preview picker with port 3000 selected on website-dev](ports.webp)
+<picture><source media="(prefers-color-scheme: dark)" srcset="ports-dark.webp">![The preview picker with port 3000 selected on website-dev](ports.webp)</picture>
 
 Click the magnifier to zoom. Click the percentage to reset. Back and Forward remember paths entered in the toolbar. Links clicked inside the website do not update this history yet.
 
@@ -46,7 +46,9 @@ Choose a running Debian Desktop or Omarchy Box as the chat location, then select
 
 ## Account and access
 
-![Connected Cubicle account with running and paused Boxes and default Box settings](account.webp)
+<picture><source media="(prefers-color-scheme: dark)" srcset="auth-dark.webp">![Cubicle sign-in with the verified Pi Roam app and an example organization](auth.webp)</picture>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="account-dark.webp">![Connected Cubicle account with running and paused Boxes and default Box settings](account.webp)</picture>
 
 Pi Roam requests access to read, change and connect to Boxes and to read and attach Environments. It does not request permanent deletion. Use Pause to stop compute and keep the Box. Approvals for the same administrator, application and organization share permissions across installations. Renewing a connection updates those permissions for all of them. Use a dedicated organization for shared Pis. Anyone who can work on a Box has shell access to it.
 
@@ -70,7 +72,7 @@ Choose **Use an API key instead** to connect, or **API key and SSH identity** to
 2. To create keys from Pi, the Pi owner turns on **Manage keys** under **Proxied secrets** and approves **Pi Roam Secrets** for the same organization. Choose **New project** and enter a short name. Pi prefixes it with `pi-`. Choose **Add key** or **Import .env**, select the keys to send, verify the HTTPS hosts and header, and select **Create project**. Known provider names suggest defaults. If you already have a proxy Environment in Cubicle, skip this step.
 3. When creating a Box, click **Browse Environments** and review the rules. For an existing Box, refresh its settings, open **Proxied secrets**, choose an Environment and click **Apply Environment**. This replaces the whole Environment. **Detach Environment** removes the binding. Start a fresh login shell or restart affected processes after changes.
 
-![Project keys and their allowed hosts in Proxied secrets](projects.webp)
+<picture><source media="(prefers-color-scheme: dark)" srcset="projects-dark.webp">![Project keys and their allowed hosts in Proxied secrets](projects.webp)</picture>
 
 **Rotation and removal.** Find the project under **Proxied secrets** and choose **Edit** or **Remove**. Replacement requires a new value. Check the project column in the Box list before confirming. Cubicle distributes changes to every attached Box. A project is one shared Environment. Use separate projects for different sets of keys. Turning off **Manage keys** revokes this Pi’s writer token while leaving existing bindings and credentials in Cubicle intact.
 
