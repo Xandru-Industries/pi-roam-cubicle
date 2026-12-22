@@ -14,16 +14,16 @@ Give your Pi Roam agent a Linux sandbox and try the app it builds right beside y
 In Pi Roam 1.10.0 or later, open **Settings → Plugins → Add plugin**. Paste this into **Source**, then choose **Look up → Install**.
 
 ```text
-git:github.com/cubicle-hq/pi-roam-cubicle@desktop
+https://github.com/cubicle-hq/pi-roam-cubicle
 ```
 
-This branch includes the Cubicle SDK. It needs Git on the machine running Pi and works even if Pi reports “npm isn't available to this Pi”. Keep the `@desktop` suffix.
-
-If your Pi runtime includes npm, you can instead enter `npm:@cubicle-hq/pi-roam-cubicle` in **Source** or run the following command. Choose one source per Pi.
+The machine running Pi needs Git. The plugin includes the Cubicle SDK and works without npm. From the command line, run
 
 ```sh
-pi-roam plugin install npm:@cubicle-hq/pi-roam-cubicle
+pi-roam plugin install https://github.com/cubicle-hq/pi-roam-cubicle
 ```
+
+Already installed from npm or the desktop branch? Keep your existing source and use Pi Roam’s update button.
 
 ## Setup
 
@@ -96,7 +96,7 @@ Treat the browser link as a credential. Anyone who has it can access the preview
 
 ## Development
 
-Use Node.js 26.15.1 and the Pi Roam 1.10.0 release tarballs. That release is unavailable on the public npm registry. Link the directory containing the nine Earendil tarballs before installing dependencies.
+The default branch is the installable release. For changes, check out [develop](https://github.com/cubicle-hq/pi-roam-cubicle/tree/develop) with `git switch develop`. Use Node.js 26.15.1 and the Pi Roam 1.10.0 release tarballs. That release is unavailable on the public npm registry. Link the directory containing the nine Earendil tarballs before installing dependencies.
 
 ```sh
 ln -s "$HOME/pi-roam-release/tarballs" .pi-roam-tarballs
@@ -110,4 +110,13 @@ The integration tests use a local Cubicle API fixture and require no live creden
 
 ## Releases
 
-Run the checks above, then use `npm run pack:release` to prepare the npm archive. This removes local development dependencies from the published manifest. The **Stage npm release** workflow runs manually on main, tests the archive and stages it for npm approval through trusted publishing.
+On a clean, committed `develop`, run the checks above and fetch the latest branches. Build the release commit locally, then test it in a clean Pi without npm before pushing. The same commit serves the default URL and the original desktop branch.
+
+```sh
+git fetch origin
+release=$(node scripts/release.mjs)
+# After testing the candidate, publish both refs together.
+git push --atomic origin develop "$release:refs/heads/main" "$release:refs/heads/desktop"
+```
+
+Tag the tested release commit for versioned screenshots. Run **Stage npm release** on main for a new npm version. It packs the exact development revision recorded in the release workflow and stages it for npm approval.
