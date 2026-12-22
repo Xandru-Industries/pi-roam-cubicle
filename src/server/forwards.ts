@@ -12,9 +12,9 @@ import {
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import type { Forward, ForwardId, MachineForwards, Opened } from "@earendil-works/pi-roam/v1/ports";
 import { type ForwardCarrier, ForwardCarriers, type ForwardOpen } from "@earendil-works/pi-roam/v1/server/ports";
+import { CubicleBox, type CubicleBoxId } from "../contract.ts";
+import { messages } from "../messages.ts";
 import { CubicleAccess, type CubicleAccessRef, type PreviewRecord } from "./access.ts";
-import { CubicleBox, type CubicleBoxId } from "./contract.ts";
-import { messages } from "./messages.ts";
 import { problemOf } from "./problems.ts";
 
 /** Metadata Pi Roam tracks locally for a Cubicle Preview opened through this Pi. */

@@ -9,6 +9,8 @@ export const CubicleTarget = obj({
 	host: str({ min: 1 }),
 	user: str({ min: 1 }),
 	port: opt(int({ min: 1, max: 65_535 })),
+	configFile: opt(str()),
+	identityAgent: opt(str()),
 	identityFile: opt(str({ min: 1 })),
 	knownHostsFile: str({ min: 1 }),
 	hostKeyAlias: str({ min: 1 }),

@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as ctx, type PersonId } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
-import type { CubicleAccessRef, PreviewRecord } from "../access.ts";
-import { cubicleForwardsCarrier, forwardIdForPort, portFromForwardId } from "../forwards.ts";
+import type { CubicleAccessRef, PreviewRecord } from "../src/server/access.ts";
+import { cubicleForwardsCarrier, forwardIdForPort, portFromForwardId } from "../src/server/forwards.ts";
 
 function fakeAccess() {
 	const previews = new Map<number, PreviewRecord>();

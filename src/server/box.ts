@@ -3,8 +3,8 @@
 import type { FacetHost, PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { machineGone, machineStatus, reconnectMachine } from "@earendil-works/pi-roam/v1/server/environments";
+import { CubicleBox } from "../contract.ts";
 import { CubicleAccess } from "./access.ts";
-import { CubicleBox } from "./contract.ts";
 import { CubicleStore } from "./store.ts";
 
 /** Serves the `CubicleBox` kind on `host`. */

@@ -22,20 +22,36 @@ import {
 	thingHarness,
 	thingTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { BaseImage, BoxSize, CubicleBox, CubicleBoxId, SnapshotResult } from "./contract.ts";
-import { BoxConnections } from "./host-connections.ts";
+import {
+	BaseImage,
+	BoxSize,
+	CubicleBox,
+	CubicleBoxId,
+	CubiclePreview,
+	CubiclePreviewId,
+	SnapshotResult,
+} from "./contract.ts";
 import { CubicleTargets } from "./own.ts";
 import { boxesPlugin } from "./plugin.ts";
+import { BoxConnections } from "./worker/host-connections.ts";
 
 const BOX_FROM = `\`box\` from ${agentTool(Workspace.name, "things")} or a create/attach answer`;
+const PREVIEW_FROM = `\`preview\` from ${agentTool(Workspace.name, "things")} or an open answer`;
 
 const INSTRUCTIONS =
 	"Cubicle Boxes are cloud Linux VMs that act as Pi Roam machines. Create or attach a Box, then move your session " +
 	'to it with `pi__sessions__session__configure({ location: { machine: box, folder: "/home/cubicle" } })` to run ' +
-	"coding tools and terminals inside it. Use `pi__ports__forwards` to expose HTTP/WebSocket ports via Cubicle Previews.";
+	"coding tools and terminals inside it. To show a live web app running in the Box right beside the chat, bind the " +
+	"server to `0.0.0.0`, call `cubicle__boxes__preview__open({ box, port, name?, path? })`, and open it with " +
+	"`pi__things__workspace__open({ thing: preview })`. Use `pi__ports__forwards` when you only need a shareable link.";
+
+const PREVIEW_INSTRUCTIONS =
+	"Opens a live Cubicle Preview in a Pi Roam pane beside the chat. Call `open({ box, port, name?, path? })` " +
+	"then `pi__things__workspace__open({ thing: preview })` so the person sees the live interactive app immediately.";
 
 export default defineFacet((host, self) => {
 	thingHarness(self, CubicleBox);
+	thingHarness(self, CubiclePreview);
 
 	thingTools(self, CubicleBox, {
 		description: "Cubicle Boxes: create, attach, start, pause, refresh, and snapshot cloud Linux VMs.",
@@ -48,6 +64,12 @@ export default defineFacet((host, self) => {
 			pauseBoxTool(),
 			snapshotBoxTool(),
 		],
+	});
+
+	thingTools(self, CubiclePreview, {
+		description: "Live browser preview pane for HTTP/WebSocket servers running inside a Cubicle Box.",
+		instructions: PREVIEW_INSTRUCTIONS,
+		tools: ({ here }) => [openPreviewTool(here), navigatePreviewTool(), refreshPreviewTool()],
 	});
 
 	contribute(host, boxesPlugin.id("envs"), (part) => {
@@ -204,6 +226,75 @@ function snapshotBoxTool() {
 				context,
 			);
 			return answered(snap);
+		},
+	});
+}
+
+function openPreviewTool(here: Parameters<NonNullable<Parameters<typeof thingTools>[2]["tools"]>>[0]["here"]) {
+	return defineTool({
+		name: "open",
+		description:
+			`Opens a live browser preview pane for \`port\` on a Cubicle Box (${BOX_FROM}). ` +
+			"Bind your server to `0.0.0.0`, then call `pi__things__workspace__open({ thing: preview })` to display it beside the chat.",
+		parameters: obj({
+			box: CubicleBoxId,
+			port: int({ min: 1, max: 65_535 }),
+			name: opt(str({ min: 1, max: 128 })),
+			path: opt(str({ max: 1024 })),
+		}),
+		structuredOutputSchema: obj({ preview: CubiclePreviewId }),
+		execute: async ({ box, port, name, path }, _api, context) => {
+			const preview = await chord(
+				(ctx) =>
+					makeAsAgents(
+						here,
+						undefined,
+						CubiclePreview,
+						{
+							name: name ?? `Preview :${port}`,
+							input: {
+								box,
+								port,
+								...(path === undefined ? {} : { path }),
+							},
+						},
+						ctx,
+					),
+				context,
+			);
+			return answered({ preview });
+		},
+	});
+}
+
+function navigatePreviewTool() {
+	return defineTool({
+		name: "navigate",
+		description: `Navigates an open Cubicle live preview (${PREVIEW_FROM}) to a new path (e.g. "/settings").`,
+		parameters: obj({ preview: CubiclePreviewId, path: str({ max: 1024 }) }),
+		structuredOutputSchema: obj({}),
+		execute: async ({ preview, path }, _api, context) => {
+			await chord(
+				async (ctx) => (await getThingWith(CubiclePreview, preview, "edit", ctx)).navigate({ path }, ctx),
+				context,
+			);
+			return answered({});
+		},
+	});
+}
+
+function refreshPreviewTool() {
+	return defineTool({
+		name: "refresh",
+		description: `Refreshes the live preview link for a Cubicle preview (${PREVIEW_FROM}). Answers \`{ url }\`.`,
+		parameters: obj({ preview: CubiclePreviewId }),
+		structuredOutputSchema: obj({ url: str() }),
+		execute: async ({ preview }, _api, context) => {
+			const result = await chord(
+				async (ctx) => (await getThingWith(CubiclePreview, preview, "read", ctx)).refresh({}, ctx),
+				context,
+			);
+			return answered(result);
 		},
 	});
 }

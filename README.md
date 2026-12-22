@@ -1,40 +1,86 @@
 # Cubicle
 
-Use [Cubicle](https://cubicle.sh) Boxes as first-class Pi Roam machines over Cubicle's SSH Gateway (`ssh <box-id>@ssh.cubicle.sh`), with Box lifecycle management and native port forwards backed by Cubicle Previews.
+![Pi Roam in dark mode with a Cubicle Box health check in chat and the live Ridgeline Next.js app on port 3000 beside it](docs/live-preview.webp)
+
+*Live preview lets you interact with the app running on your Cubicle Box right beside the chat, so you can test changes as Pi makes them.*
+
+Create a [Cubicle](https://cubicle.sh) Box or attach one you already use. Select it as your Pi Roam session’s machine to work in the same remote folder from your editor, terminal and coding agent.
 
 ## Install
 
-With Pi Roam 1.10.0 running, open **Settings → Plugins → Add plugin** and enter `git:github.com/cubicle-hq/pi-roam-cubicle@v0.1.0`. Or use the CLI.
+With Pi Roam 1.10.0 or later running, open **Settings → Plugins → Add plugin** and enter `npm:@cubicle-hq/pi-roam-cubicle`. Or use the CLI.
 
 ```sh
-pi-roam plugin install git:github.com/cubicle-hq/pi-roam-cubicle@v0.1.0
+pi-roam plugin install npm:@cubicle-hq/pi-roam-cubicle
 ```
 
 ## What it adds
 
-- **Cubicle account (`cubicle.boxes.account`)**: seeded at Global. Stores your Cubicle API key in Pi Secrets, configures your optional SSH identity file, default Box size/base image, and pins the SSH Gateway host key.
+![Cubicle for Pi Roam. Run commands and edit files over SSH, take snapshots and pause a remote Linux Box.](docs/remote.webp)
+
+- **Cubicle account (`cubicle.boxes.account`)**: seeded at Global. Stores the Cubicle token in Pi Secrets, manages an SSH key for this Pi, pins the gateway host key and sets Box defaults.
 - **Cubicle Box (`cubicle.boxes.box`, implements `pi.environments.machine`)**: create a new Box or attach an existing one from Settings or from an agent tool (`cubicle__boxes__box__create`, `attach`, `start`, `pause`, `refresh`, `snapshot`). Coding tools (`read`, `write`, `edit`, `bash`), Files, persistent Terminals, stdio MCP servers, and uploads all run inside the Box through `pi-env` over SSH.
 - **Port forwards (`pi.ports` carrier)**: maps Pi Roam's Port forwards directly onto Cubicle Previews (`box.previews`).
 
 ## Setup
 
-1. Open **Global → Cubicle** and enter a Cubicle API key with `write` scope (`cubicle api-keys create`).
-2. Ensure the SSH key used by this Pi host (either your default `~/.ssh` / `ssh-agent` key or the path set in **SSH identity file**) is registered on your Cubicle account.
+Use managed sign-in or [connect with an API key](#manual-setup).
+
+1. In **Global → Cubicle**, choose **Connect Cubicle**. If you already use manual credentials, disconnect them first.
+2. Open Cubicle, match the code and approve an organization you administer. Pi Roam verifies the SSH gateway, creates a key on this Pi and registers its public key.
 3. In workspace settings, choose **New here → Machines → Cubicle Box**. Create a Box or attach an existing one, then select it as your session’s machine.
 
-| Global account settings | Creating a Box |
+| Authorize Pi Roam | Create or attach a Box |
 | --- | --- |
-| <img src="https://raw.githubusercontent.com/cubicle-hq/pi-roam-cubicle/main/docs/account.png" width="330" alt="Cubicle account settings in Pi Roam"> | <img src="https://raw.githubusercontent.com/cubicle-hq/pi-roam-cubicle/main/docs/box.png" width="460" alt="Creating a Next.js development Box with auto-pause"> |
+| <img src="docs/auth.webp" width="300" alt="Cubicle approval page showing the selected organization, Box permissions and confirmation code"> | <img src="docs/box.png" width="490" alt="Create dev-workspace with auto-pause after 1,800 idle seconds"> |
 
-Use a dedicated Cubicle organization for shared Pis. Workspace editors can create and attach Boxes accessible to the configured key and can permanently delete a remote Box. The list filter below is for discovery only.
+By default Pi Roam can read, change and connect to Boxes. Permanent deletion requires explicit approval. Approvals for the same administrator, application and organization share permissions across installations. Renewing a connection updates those permissions for all of them. Use a dedicated organization for shared Pis. Anyone who can work on a Box has shell access to it.
+
+### Managing access
+
+The Pi host needs OpenSSH and `ssh-keygen`. Keep its data directory private. Managed SSH uses only the generated key, bypassing personal SSH configuration and agents. The private key is unencrypted for unattended use and stored under `cubicle/identities` with owner-only permissions (0600).
+
+- **Check connection** verifies API access, gateway identity and key registration without starting a Box.
+- **Rotate SSH key** registers and verifies a replacement before retiring the old key.
+- **Renew connection** issues a fresh 90-day API token and replaces the SSH key. Renew before the displayed expiry date.
+- **Disconnect** removes this installation’s key and token. If the token has already expired, review the connection in Cubicle for remaining keys. Revoking the shared connection in Cubicle affects all its installations.
+
+The Cubicle deployment supplies the Controller with the environment’s verified gateway public key. Self-hosted operators can set `CB_CONTROLLER_SSH_GATEWAY_PUBLIC_KEY` to the Ed25519 host public key. Managed setup stops if the key is absent or mismatched.
+
+### Manual setup
+
+Choose **Use an API key instead** to connect, or **API key and SSH identity** to edit a manual connection. Enter a Cubicle API key with write scope and a registered SSH identity file, or leave the identity blank to use the Pi host’s SSH defaults. Manual setup trusts the first gateway key it sees. Check the displayed fingerprint with the operator. Manual credentials remain your responsibility when you disconnect.
+
+<details>
+<summary>Show connected account settings</summary>
+
+<img src="docs/account.png" width="704" alt="Connected Cubicle account with Check connection and Disconnect together, collapsed credentials and SSH keys, and defaults for new Boxes">
+
+</details>
 
 ## Box list
 
-Global → Cubicle lists only Boxes labeled `pi-roam=true`. Creating a Box sets this label. Attaching by ID or name also sets it and preserves other labels. Existing Boxes are unchanged until you attach them or set the label yourself. Removing the label hides a Box from this list without removing an existing workspace machine.
+Workspace editors can attach any Box accessible to this account. Global → Cubicle lists only Boxes labeled `pi-roam=true`. Creating a Box sets this label. Attaching by ID or name also sets it and preserves other labels. Existing Boxes are unchanged until you attach them or set the label yourself. Removing the label hides a Box from this list without removing an existing workspace machine.
 
 ## Previews
 
-Bind the app to `0.0.0.0` and forward its port in Pi Roam. Anyone with the browser link can access the preview. Pi Roam keeps that link in memory. Reopening the port after a restart generates a fresh link. Switching a shared forward back to private rotates its token. Close the forward to end existing browser sessions as well.
+### Live preview beside chat
+
+Start your app on the Box and ask Pi to open it beside the conversation.
+
+> Check that my app is running on port 3000 of the Cubicle Box and open the live preview beside this chat.
+
+You can also choose **Add a view (+) → New… → Cubicle preview**, select the Box, enter the port and click **Make**. Opening a new preview replaces the existing link for that port. If your dev server checks origins, allow the exact preview hostname.
+
+### Port forwards
+
+![Forward port 3000 from dev-workspace to a protected HTTPS preview in Pi Roam](docs/preview.webp)
+
+1. Start a server in the Box. Bind it to `0.0.0.0` so Cubicle can reach it.
+2. Go to **Global Settings → Agent tools → Port forwards**. Under your Box, select **Forward a port** and enter the port your server listens on.
+3. Select the forward and click **Open**. If your server checks browser origins, add the exact preview hostname to its allowed origins.
+
+Treat the browser link as a credential. Anyone who has it can access the preview. Pi Roam keeps it in memory. Reopening the port after a restart generates a fresh link. Switching a shared forward back to private rotates its token. Close the forward to end existing browser sessions as well.
 
 ## Development
 

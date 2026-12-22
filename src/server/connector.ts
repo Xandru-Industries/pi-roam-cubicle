@@ -16,10 +16,10 @@ import {
 	type MachineConnection,
 	type MachineConnector,
 } from "@earendil-works/pi-roam/v1/server/environments";
+import { CubicleBox, type CubicleBoxId } from "../contract.ts";
+import { connectToBox, filesOf } from "../shared/ssh-connection.ts";
 import type { CubicleAccessRef } from "./access.ts";
-import { CubicleBox, type CubicleBoxId } from "./contract.ts";
 import { problemOf } from "./problems.ts";
-import { connectToBox, filesOf } from "./ssh-connection.ts";
 
 /** The `CubicleBox` kind's connector for `MachineHosts`. */
 export function cubicleConnector(access: CubicleAccessRef): MachineConnector {

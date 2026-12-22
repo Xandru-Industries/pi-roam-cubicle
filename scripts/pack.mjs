@@ -1,7 +1,7 @@
 // Pi Roam installs the extracted package as a project. npm resolves even omitted
 // dev dependencies there, so exclude the local Pi Roam release from the archive.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
@@ -15,11 +15,17 @@ try {
 	delete release.overrides;
 	delete release.scripts;
 	writeFileSync(join(dir, "package.json"), JSON.stringify(release, null, 2));
-	for (const file of readdirSync(".")) {
-		if (/\.(tsx?|css)$/.test(file) || ["plugin.json", "README.md", "CHANGELOG.md", "LICENSE"].includes(file)) {
-			copyFileSync(file, join(dir, file));
-		}
+	cpSync("src", join(dir, "src"), { recursive: true });
+	for (const file of ["plugin.json", "CHANGELOG.md", "LICENSE"]) {
+		copyFileSync(file, join(dir, file));
 	}
+	// npm renders README images outside the repository. Keep local copies in the tarball too.
+	mkdirSync(join(dir, "docs"));
+	const readme = readFileSync("README.md", "utf8").replace(/docs\/[\w-]+\.(?:png|webp)/g, (image) => {
+		copyFileSync(image, join(dir, image));
+		return `https://raw.githubusercontent.com/cubicle-hq/pi-roam-cubicle/v${pkg.version}/${image}`;
+	});
+	writeFileSync(join(dir, "README.md"), readme);
 	execFileSync("npm", ["pack", "--ignore-scripts", "--pack-destination", process.cwd()], {
 		cwd: dir,
 		stdio: "inherit",

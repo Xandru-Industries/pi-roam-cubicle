@@ -14,9 +14,9 @@ import type {
 } from "@earendil-works/pi-roam/v1/worker";
 import type { MachineProcess, MachineProcessOptions } from "@earendil-works/pi-roam/v1/worker/environments";
 import type { HarnessLocation } from "@earendil-works/pi-roam/v1/worker/harness";
-import type { CubicleBoxId } from "./contract.ts";
-import type { CubicleTarget } from "./own.ts";
-import { type CubicleSshConnecting, connectToBox, filesOf } from "./ssh-connection.ts";
+import type { CubicleBoxId } from "../contract.ts";
+import type { CubicleTarget } from "../own.ts";
+import { type CubicleSshConnecting, connectToBox, filesOf } from "../shared/ssh-connection.ts";
 
 /** Runtime dependencies for `BoxConnections`. */
 export type BoxConnecting = CubicleSshConnecting & {

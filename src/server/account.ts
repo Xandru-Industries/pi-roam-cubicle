@@ -2,8 +2,8 @@
 
 import type { FacetHost, PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import { CubicleAccount } from "../contract.ts";
 import { CubicleAccess, gatewayFingerprintOf } from "./access.ts";
-import { CubicleAccount } from "./contract.ts";
 import { CubicleStore } from "./store.ts";
 
 /** Serves the `CubicleAccount` kind on `host`. */
@@ -15,8 +15,13 @@ export function serveAccount(host: FacetHost<PiRoamPrincipal>): void {
 			const value = store.accounts.at(thing);
 			const problem = access.accountProblems.at(thing);
 			return {
+				managedFingerprint: () => self.derive([value], ([stored]) => stored.managed?.fingerprint ?? ""),
+				expiresAt: () => self.derive([value], ([stored]) => stored.managed?.expiresAt ?? ""),
+				beginConnect: (args, ctx) => access.beginConnect({ account: thing, args }, ctx),
+				pollConnect: (args, ctx) => access.pollConnect({ account: thing, args }, ctx),
+				rotateKey: (_args, ctx) => access.rotateKey({ account: thing }, ctx),
+				checkConnection: (_args, ctx) => access.checkConnection({ account: thing }, ctx),
 				configured: () => self.derive([value], ([stored]) => stored.apiKeyToken !== ""),
-				apiUrl: () => self.derive([value], ([stored]) => stored.apiUrl),
 				org: () => self.derive([value], ([stored]) => stored.org),
 				sshIdentityFile: () => self.derive([value], ([stored]) => stored.sshIdentityFile),
 				defaultSize: () => self.derive([value], ([stored]) => stored.defaultSize),
@@ -35,7 +40,7 @@ export function serveAccount(host: FacetHost<PiRoamPrincipal>): void {
 		},
 		deleted: async (thing, ctx) => {
 			const access = await ctx.get(CubicleAccess, {});
-			await access.disconnectAccount({ account: thing }, ctx).catch(() => {});
+			await access.disconnectAccount({ account: thing }, ctx);
 			const store = await ctx.get(CubicleStore, {});
 			await store.clearAccount({ thing }, ctx);
 		},

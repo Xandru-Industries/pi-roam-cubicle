@@ -3,15 +3,22 @@
 // `MachineHosts` connector (SSH Gateway + pi-env), and `ForwardCarriers` (Cubicle Previews).
 
 import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
+import { Http } from "@earendil-works/pi-roam/v1/server";
 import { MachineHosts } from "@earendil-works/pi-roam/v1/server/environments";
-import { type AccessHooks, CubicleAccess, serveAccess } from "./access.ts";
-import { serveAccount } from "./account.ts";
-import { serveBox } from "./box.ts";
-import { cubicleConnector } from "./connector.ts";
-import { serveCubicleForwards } from "./forwards.ts";
 import { boxesPlugin } from "./plugin.ts";
-import { serveStore } from "./store.ts";
-import { serveTargets } from "./targets.ts";
+import { type AccessHooks, CubicleAccess, serveAccess } from "./server/access.ts";
+import { serveAccount } from "./server/account.ts";
+import { serveBox } from "./server/box.ts";
+import { cubicleConnector } from "./server/connector.ts";
+import { serveCubicleForwards } from "./server/forwards.ts";
+import { servePreview } from "./server/preview.ts";
+import { serveStore } from "./server/store.ts";
+import { serveTargets } from "./server/targets.ts";
+
+/** Allows Pi Roam pages to embed live Cubicle Previews inside an iframe. */
+const PREVIEW_FRAME_CSP: Readonly<Record<string, readonly string[]>> = {
+	"frame-src": ["https://*.cubiclebox.sh"],
+};
 
 /** Builds the server facet (accepts injectable hooks for tests). */
 export function cubicleServer(hooks?: AccessHooks) {
@@ -20,7 +27,11 @@ export function cubicleServer(hooks?: AccessHooks) {
 		serveAccess(host, hooks);
 		serveAccount(host);
 		serveBox(host);
+		servePreview(host);
 		serveTargets(host);
+		contribute(host, boxesPlugin.id("preview-csp"), (self) => {
+			self.contribute(Http, { csp: PREVIEW_FRAME_CSP, routes: {} });
+		});
 		contribute(host, boxesPlugin.id("connector"), (self) => {
 			self.contribute(MachineHosts, cubicleConnector(self.get(CubicleAccess, {})));
 		});

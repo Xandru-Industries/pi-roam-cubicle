@@ -22,16 +22,16 @@
 		"access": "public"
 	},
 	"files": [
-		"*.ts",
-		"*.tsx",
-		"*.css",
+		"src/**",
 		"plugin.json",
-		"CHANGELOG.md"
+		"CHANGELOG.md",
+		"docs/*.png",
+		"docs/*.webp"
 	],
-	"version": "0.1.0",
+	"version": "1.0.0",
 	"type": "module",
 	"exports": {
-		"./contract": "./contract.ts"
+		"./contract": "./src/contract.ts"
 	},
 	"engines": {
 		"node": ">=26.15.1"

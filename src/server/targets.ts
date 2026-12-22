@@ -14,10 +14,10 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal, givesTo } from "@earendil-works/pi-roam/v1/server";
 import { machineAvailable } from "@earendil-works/pi-roam/v1/server/environments";
+import { CubicleBox, type CubicleBoxId } from "../contract.ts";
+import { messages } from "../messages.ts";
+import { CubicleTargets } from "../own.ts";
 import { CubicleAccess } from "./access.ts";
-import { CubicleBox, type CubicleBoxId } from "./contract.ts";
-import { messages } from "./messages.ts";
-import { CubicleTargets } from "./own.ts";
 
 /** Serves `CubicleTargets` on `host`. */
 export function serveTargets(host: FacetHost<PiRoamPrincipal>): void {

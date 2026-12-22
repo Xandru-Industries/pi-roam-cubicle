@@ -2,7 +2,7 @@
 
 import { CubicleApiError, CubicleConnectionError, CubicleError, CubicleTimeoutError } from "@cubicle-hq/sdk";
 import { isChordError, type MessageData, type Problem } from "@earendil-works/pi-roam/v1";
-import { messages } from "./messages.ts";
+import { messages } from "../messages.ts";
 
 /** Converts an error from Cubicle API or SSH into a `Problem` with plain text and details. */
 export function problemOf(error: unknown): Problem {

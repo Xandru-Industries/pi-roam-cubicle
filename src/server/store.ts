@@ -9,20 +9,30 @@ import {
 	method,
 	nul,
 	obj,
+	opt,
 	type PiRoamPrincipal,
 	type Static,
 	str,
 } from "@earendil-works/pi-roam/v1";
-import { BaseImage, BoxSize, CubicleAccountId, CubicleBoxId } from "./contract.ts";
-import { boxesPlugin } from "./plugin.ts";
+import { BaseImage, BoxSize, CubicleAccountId, CubicleBoxId, CubiclePreviewId } from "../contract.ts";
+import { boxesPlugin } from "../plugin.ts";
 
-/** Default production Cubicle API URL. */
-export const DEFAULT_API_URL = "https://api.cubicle.sh";
+export const ManagedIdentity = obj({
+	file: str(),
+	keyId: str(),
+	fingerprint: str(),
+	connectionId: str(),
+	expiresAt: str(),
+	endpoint: str(),
+	previous: opt(obj({ file: str(), keyId: str(), apiKeyToken: opt(str()) })),
+});
+export type ManagedIdentity = Static<typeof ManagedIdentity>;
 
 /** Persisted Cubicle account record (secret bytes live in `pi.secrets`, referenced by `apiKeyToken`). */
 export const StoredAccount = obj({
 	apiKeyToken: str(),
-	apiUrl: str(),
+	apiUrl: opt(str()),
+	managed: opt(ManagedIdentity),
 	org: str(),
 	sshIdentityFile: str(),
 	defaultSize: BoxSize,
@@ -45,11 +55,18 @@ export const StoredBox = obj({
 });
 export type StoredBox = Static<typeof StoredBox>;
 
+/** Persisted live preview metadata (never persists the bearer `browserUrl` token). */
+export const StoredPreview = obj({
+	box: CubicleBoxId,
+	port: int(),
+	path: str(),
+});
+export type StoredPreview = Static<typeof StoredPreview>;
+
 /** Default account document before configuration. */
 export function emptyAccount(): StoredAccount {
 	return {
 		apiKeyToken: "",
-		apiUrl: DEFAULT_API_URL,
 		org: "",
 		sshIdentityFile: "",
 		defaultSize: "default",
@@ -73,9 +90,23 @@ export function emptyBox(): StoredBox {
 	};
 }
 
+/** Default preview document before it is populated. */
+export function emptyPreview(): StoredPreview {
+	return {
+		box: "" as CubicleBoxId,
+		port: 0,
+		path: "/",
+	};
+}
+
 const Accounts = boxesPlugin.document("accounts", {
 	schema: StoredAccount,
-	version: 1,
+	version: 2,
+	// Keep the endpoint associated with v1 manual credentials. Chord validates the result.
+	migrate(old, from) {
+		if (from !== 1) throw new Error("Unsupported Cubicle account version");
+		return old as StoredAccount;
+	},
 	keyed: true,
 	persist: true,
 	initial: emptyAccount,
@@ -88,6 +119,15 @@ const Boxes = boxesPlugin.document("boxes", {
 	keyed: true,
 	persist: true,
 	initial: emptyBox,
+	checkpointWhen: () => true,
+});
+
+const Previews = boxesPlugin.document("previews", {
+	schema: StoredPreview,
+	version: 1,
+	keyed: true,
+	persist: true,
+	initial: emptyPreview,
 	checkpointWhen: () => true,
 });
 
@@ -108,11 +148,14 @@ export const CubicleStore = boxesPlugin.local("store", {
 		meta: keyed(obj({ activeAccount: str() })),
 		accounts: keyed(StoredAccount),
 		boxes: keyed(StoredBox),
+		previews: keyed(StoredPreview),
 		setActiveAccount: method(obj({ account: str() }), nul()),
 		setAccount: method(obj({ thing: CubicleAccountId, account: StoredAccount }), nul()),
 		clearAccount: method(obj({ thing: CubicleAccountId }), nul()),
 		setBox: method(obj({ thing: CubicleBoxId, box: StoredBox }), nul()),
 		clearBox: method(obj({ thing: CubicleBoxId }), nul()),
+		setPreview: method(obj({ thing: CubiclePreviewId, preview: StoredPreview }), nul()),
+		clearPreview: method(obj({ thing: CubiclePreviewId }), nul()),
 	},
 });
 
@@ -122,10 +165,12 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const meta = self.document(Meta);
 		const accounts = self.document(Accounts);
 		const boxes = self.document(Boxes);
+		const previews = self.document(Previews);
 		return {
 			meta,
 			accounts,
 			boxes,
+			previews,
 			setActiveAccount: async ({ account }, ctx) => {
 				await meta.change(
 					"default",
@@ -141,7 +186,10 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					thing,
 					(draft) => {
 						draft.apiKeyToken = account.apiKeyToken;
-						draft.apiUrl = account.apiUrl;
+						if (account.apiUrl) draft.apiUrl = account.apiUrl;
+						else delete draft.apiUrl;
+						if (account.managed) draft.managed = { ...account.managed };
+						else delete draft.managed;
 						draft.org = account.org;
 						draft.sshIdentityFile = account.sshIdentityFile;
 						draft.defaultSize = account.defaultSize;
@@ -176,6 +224,22 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			},
 			clearBox: async ({ thing }, ctx) => {
 				await boxes.retire(thing, ctx);
+				return null;
+			},
+			setPreview: async ({ thing, preview }, ctx) => {
+				await previews.change(
+					thing,
+					(draft) => {
+						draft.box = preview.box;
+						draft.port = preview.port;
+						draft.path = preview.path;
+					},
+					ctx,
+				);
+				return null;
+			},
+			clearPreview: async ({ thing }, ctx) => {
+				await previews.retire(thing, ctx);
 				return null;
 			},
 		};

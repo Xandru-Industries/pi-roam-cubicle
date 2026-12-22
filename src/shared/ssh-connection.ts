@@ -2,8 +2,8 @@
 // Imported by both `server.ts` and `worker.ts` (types-only API imports so each facet passes its own runtime).
 
 import type { PiEnvDaemons, RemotePlatform, SshConnectOptions, sshConnection } from "@earendil-works/pi-roam/v1/worker";
-import type { CubicleBoxId } from "./contract.ts";
-import type { CubicleTarget } from "./own.ts";
+import type { CubicleBoxId } from "../contract.ts";
+import type { CubicleTarget } from "../own.ts";
 
 /** Runtime helpers each facet supplies (`sshConnection` and `piEnvDaemons`). */
 export type CubicleSshConnecting = {
