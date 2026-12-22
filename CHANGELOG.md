@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.1] - 2026-12-22
+
+- Highlight live previews in the installer and put a first-preview walkthrough immediately after setup.
+- Render all six screenshots as Markdown in Pi Roam, npm and GitHub. Limit the new image policy to the release screenshots.
+
 ## [1.0.0] - 2026-12-22
 
 - Install Cubicle from npm with `pi-roam plugin install npm:@cubicle-hq/pi-roam-cubicle`.

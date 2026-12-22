@@ -1,10 +1,13 @@
 # Cubicle
 
-![Pi Roam in dark mode with a Cubicle Box health check in chat and the live Ridgeline Next.js app on port 3000 beside it](docs/live-preview.webp)
+Give your Pi Roam agent a Linux sandbox and try the app it builds right beside your chat.
 
-*Live preview lets you interact with the app running on your Cubicle Box right beside the chat, so you can test changes as Pi makes them.*
+![Pi Roam showing a live Next.js app on port 3000 beside the conversation](docs/live-preview.webp)
 
-Create a [Cubicle](https://cubicle.sh) Box or attach one you already use. Select it as your Pi Roam session’s machine to work in the same remote folder from your editor, terminal and coding agent.
+- **Create a sandbox.** Start a new [Cubicle](https://cubicle.sh) Box or attach an existing one.
+- **Connect with your browser.** Approve access and Pi sets up a dedicated SSH key.
+- **Work on the same files.** Pi, your editor and the terminal share a project folder on the Box.
+- **Test changes as you go.** Open your app in a live pane and use its controls without leaving Pi Roam.
 
 ## Install
 
@@ -14,14 +17,6 @@ With Pi Roam 1.10.0 or later running, open **Settings → Plugins → Add plugin
 pi-roam plugin install npm:@cubicle-hq/pi-roam-cubicle
 ```
 
-## What it adds
-
-![Cubicle for Pi Roam. Run commands and edit files over SSH, take snapshots and pause a remote Linux Box.](docs/remote.webp)
-
-- **Cubicle account (`cubicle.boxes.account`)**: seeded at Global. Stores the Cubicle token in Pi Secrets, manages an SSH key for this Pi, pins the gateway host key and sets Box defaults.
-- **Cubicle Box (`cubicle.boxes.box`, implements `pi.environments.machine`)**: create a new Box or attach an existing one from Settings or from an agent tool (`cubicle__boxes__box__create`, `attach`, `start`, `pause`, `refresh`, `snapshot`). Coding tools (`read`, `write`, `edit`, `bash`), Files, persistent Terminals, stdio MCP servers, and uploads all run inside the Box through `pi-env` over SSH.
-- **Port forwards (`pi.ports` carrier)**: maps Pi Roam's Port forwards directly onto Cubicle Previews (`box.previews`).
-
 ## Setup
 
 Use managed sign-in or [connect with an API key](#manual-setup).
@@ -30,9 +25,25 @@ Use managed sign-in or [connect with an API key](#manual-setup).
 2. Open Cubicle, match the code and approve an organization you administer. Pi Roam verifies the SSH gateway, creates a key on this Pi and registers its public key.
 3. In workspace settings, choose **New here → Machines → Cubicle Box**. Create a Box or attach an existing one, then select it as your session’s machine.
 
-| Authorize Pi Roam | Create or attach a Box |
-| --- | --- |
-| <img src="docs/auth.webp" width="300" alt="Cubicle approval page showing the selected organization, Box permissions and confirmation code"> | <img src="docs/box.png" width="490" alt="Create dev-workspace with auto-pause after 1,800 idle seconds"> |
+## Open your first live preview
+
+Start your app on the Box and bind the server to `0.0.0.0`. Then ask Pi to open the port your app uses.
+
+> Check that my app is running on port 3000 of the Cubicle Box and open the live preview beside this chat.
+
+You can also choose **Add a view (+) → New… → Cubicle preview**, select the Box, enter the port and click **Make**. Opening a new preview replaces the existing link for that port. If your dev server checks origins, allow the exact preview hostname.
+
+Keep the preview link private. Anyone with the link can open your app.
+
+## Work on a Box
+
+Run commands in a remote terminal, edit files and upload assets to the same folder Pi uses. Take a snapshot before a big change, pause a Box when you finish, or set it to pause automatically when idle.
+
+![Remote project files and terminal in Pi Roam](docs/remote.webp)
+
+## Account and access
+
+![Approve an organization and permissions for Pi Roam in Cubicle](docs/auth.webp)
 
 By default Pi Roam can read, change and connect to Boxes. Permanent deletion requires explicit approval. Approvals for the same administrator, application and organization share permissions across installations. Renewing a connection updates those permissions for all of them. Use a dedicated organization for shared Pis. Anyone who can work on a Box has shell access to it.
 
@@ -51,28 +62,15 @@ The Cubicle deployment supplies the Controller with the environment’s verified
 
 Choose **Use an API key instead** to connect, or **API key and SSH identity** to edit a manual connection. Enter a Cubicle API key with write scope and a registered SSH identity file, or leave the identity blank to use the Pi host’s SSH defaults. Manual setup trusts the first gateway key it sees. Check the displayed fingerprint with the operator. Manual credentials remain your responsibility when you disconnect.
 
-<details>
-<summary>Show connected account settings</summary>
-
-<img src="docs/account.png" width="704" alt="Connected Cubicle account with Check connection and Disconnect together, collapsed credentials and SSH keys, and defaults for new Boxes">
-
-</details>
+![Connected Cubicle account with SSH settings and defaults for new Boxes](docs/account.png)
 
 ## Box list
 
+![Create a Box with a base image, size and idle timeout](docs/box.png)
+
 Workspace editors can attach any Box accessible to this account. Global → Cubicle lists only Boxes labeled `pi-roam=true`. Creating a Box sets this label. Attaching by ID or name also sets it and preserves other labels. Existing Boxes are unchanged until you attach them or set the label yourself. Removing the label hides a Box from this list without removing an existing workspace machine.
 
-## Previews
-
-### Live preview beside chat
-
-Start your app on the Box and ask Pi to open it beside the conversation.
-
-> Check that my app is running on port 3000 of the Cubicle Box and open the live preview beside this chat.
-
-You can also choose **Add a view (+) → New… → Cubicle preview**, select the Box, enter the port and click **Make**. Opening a new preview replaces the existing link for that port. If your dev server checks origins, allow the exact preview hostname.
-
-### Port forwards
+## Port forwards
 
 ![Forward port 3000 from dev-workspace to a protected HTTPS preview in Pi Roam](docs/preview.webp)
 
@@ -81,6 +79,12 @@ You can also choose **Add a view (+) → New… → Cubicle preview**, select th
 3. Select the forward and click **Open**. If your server checks browser origins, add the exact preview hostname to its allowed origins.
 
 Treat the browser link as a credential. Anyone who has it can access the preview. Pi Roam keeps it in memory. Reopening the port after a restart generates a fresh link. Switching a shared forward back to private rotates its token. Close the forward to end existing browser sessions as well.
+
+## Plugin reference
+
+- `cubicle.boxes.account` stores the API token in Pi Secrets and manages SSH key registration and gateway trust.
+- `cubicle.boxes.box` implements `pi.environments.machine`. Coding tools, Files, Terminals, stdio MCP servers and uploads use `pi-env` over SSH.
+- `cubicle__boxes__box__create`, `attach`, `start`, `pause`, `refresh` and `snapshot` manage Boxes. Pi Roam port forwards use Cubicle Previews.
 
 ## Development
 

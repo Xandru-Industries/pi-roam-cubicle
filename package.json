@@ -1,6 +1,6 @@
 {
 	"name": "@cubicle-hq/pi-roam-cubicle",
-	"description": "Use Cubicle Boxes as Pi Roam machines over SSH with native port forwards through Cubicle Previews.",
+	"description": "Give your Pi Roam agent a Linux sandbox. Edit files, run commands over SSH, and try your live app beside the chat. Cubicle handles SSH key setup.",
 	"license": "MIT",
 	"author": "Cubicle",
 	"repository": {
@@ -16,6 +16,11 @@
 		"cubicle",
 		"ssh",
 		"remote-development",
+		"pi-roam-plugin",
+		"live-preview",
+		"coding-agents",
+		"linux",
+		"virtual-machines",
 		"sandbox"
 	],
 	"publishConfig": {
@@ -28,7 +33,7 @@
 		"docs/*.png",
 		"docs/*.webp"
 	],
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"type": "module",
 	"exports": {
 		"./contract": "./src/contract.ts"
