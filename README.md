@@ -116,7 +116,7 @@ On a clean, committed `develop`, run the checks above and fetch the latest branc
 git fetch origin
 release=$(node scripts/release.mjs)
 # After testing the candidate, publish both refs together.
-git push --atomic origin develop "$release:refs/heads/main" "$release:refs/heads/desktop"
+git push --atomic origin develop "${release}:refs/heads/main" "${release}:refs/heads/desktop"
 ```
 
 Tag the tested release commit for versioned screenshots. Run **Stage npm release** on main for a new npm version. It packs the exact development revision recorded in the release workflow and stages it for npm approval.
