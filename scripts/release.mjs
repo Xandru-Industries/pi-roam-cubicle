@@ -79,6 +79,7 @@ try {
 	);
 	const workflow = ".github/workflows/publish.yml";
 	mkdirSync(join(root, ".github/workflows"), { recursive: true });
+	writeFileSync(join(root, ".github/release-version"), `${pkg.version}\n`);
 	const yaml = readFileSync(workflow, "utf8");
 	const line = "          persist-credentials: false";
 	if (!yaml.includes(line)) throw new Error("Check release workflow checkout");
@@ -87,7 +88,7 @@ try {
 	// Keep both public histories fast-forwardable on the first shared release.
 	const parents = [...new Set([main, source, desktop])].flatMap((sha) => ["-p", sha]);
 	process.env.GIT_INDEX_FILE = join(dir, "index");
-	git("--work-tree", root, "add", "--", ...files, workflow, "README.md");
+	git("--work-tree", root, "add", "--", ...files, workflow, ".github/release-version", "README.md");
 	const tree = git("write-tree");
 	console.log(
 		git("commit-tree", tree, ...parents, "-m", `Ship Cubicle ${pkg.version} with the SDK for direct Git installs`),
