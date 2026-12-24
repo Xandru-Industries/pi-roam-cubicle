@@ -373,6 +373,9 @@ export const ProjectSettings = obj({
 	/** Give each chat its own Box. */
 	perChat: bool(),
 	environment: str({ max: 128 }),
+	/** The project snapshot every chat Box starts from; "" until a build is ready. */
+	snapshot: str(),
+	build: ProjectBuild,
 });
 export type ProjectSettings = Static<typeof ProjectSettings>;
 
@@ -393,11 +396,16 @@ export const CubicleProject = boxesPlugin.thing("project", {
 	override: true,
 	make: { atLeast: editor, for: "people" },
 	state: { settings: ProjectSettings },
-	methods: { change: method(ProjectChange, nul()) },
+	methods: { change: method(ProjectChange, nul()), build: method(obj({}), nul()) },
 	ticks: {
 		chat: { label: messages.message("tickProjectChat"), for: "agents", atLeast: participant, gives: ["settings"] },
 		read: { label: messages.message("tickProjectRead"), for: "people", atLeast: viewer, gives: ["settings"] },
-		edit: { label: messages.message("tickProjectEdit"), for: "people", atLeast: editor, gives: ["read", "change"] },
+		edit: {
+			label: messages.message("tickProjectEdit"),
+			for: "people",
+			atLeast: editor,
+			gives: ["read", "change", "build"],
+		},
 	},
 });
 

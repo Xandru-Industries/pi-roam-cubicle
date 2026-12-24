@@ -112,6 +112,9 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		snapshots,
 		made,
 		commands,
+		refuseDeletes(count: number) {
+			deletesToRefuse = count;
+		},
 		close() {
 			server.closeAllConnections();
 			return new Promise<void>((resolve) => server.close(() => resolve()));

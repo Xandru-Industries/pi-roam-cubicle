@@ -1,29 +1,105 @@
 // `CubicleProject` kind on the server: a Box-per-chat project's settings, kept in the store so they survive a restart,
 // and the build of its project snapshot (TDD D10). Not the Environments that `projects.ts` publishes.
 
+import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import { CubicleApiError } from "@cubicle-hq/sdk";
-import type { FacetHost, PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+import {
+	contribute,
+	type FacetHost,
+	invalid,
+	method,
+	nul,
+	obj,
+	type PiRoamPrincipal,
+	str,
+} from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
-import { CubicleProject, type ProjectBuild, type ProjectSettings } from "../contract.ts";
+import { CubicleProject, CubicleProjectId, type ProjectBuild, type ProjectSettings } from "../contract.ts";
+import { boxesPlugin } from "../plugin.ts";
+import { cubicleApi } from "./api.ts";
 import type { CubicleClient } from "./client.ts";
 import { run } from "./on-box.ts";
 import { CubicleStore } from "./store.ts";
 
-/** Serves the `CubicleProject` kind on `host`. */
+const BuildArgs = obj({ thing: CubicleProjectId, id: str() });
+
+/** One build of a project. Pi Roam keeps it across a restart and runs it again, so it carries on at its saved phase. */
+const BuildRun = boxesPlugin.job("build", { version: 1, args: BuildArgs, result: nul(), persist: { resume: "rerun" } });
+
+/** Runs builds outside the call that asked; the server holds it from its start, so cut-off builds resume. */
+const ProjectBuilds = boxesPlugin.local("builds", {
+	version: 1,
+	params: {},
+	members: { start: method(BuildArgs, nul()) },
+});
+
+/** Serves the `CubicleProject` kind on `host`, and the builds it starts. */
 export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 	thingServer(host, CubicleProject, {
 		implement: ({ thing, self }) => {
 			const store = self.get(CubicleStore, {});
+			const builds = self.get(ProjectBuilds, {});
 			const value = store.projects.at(thing);
 			return {
 				settings: () => value,
 				change: (change, ctx) => store.setProject({ thing, change }, ctx),
+				build: async (_args, ctx) => {
+					if (!(await store.projects.get(thing, ctx))?.repo)
+						throw invalid("args", "cubicle: set the project's repository first");
+					return builds.start({ thing, id: randomUUID() }, ctx);
+				},
 			};
 		},
 		deleted: async (thing, ctx) => {
 			await (await ctx.get(CubicleStore, {})).clearProject({ thing }, ctx);
 		},
 	});
+
+	host.serve(ProjectBuilds, (_params, self) => {
+		const store = self.get(CubicleStore, {});
+		const api = cubicleApi(self);
+		const job = self.job(BuildRun, {
+			run: async ({ thing, id }, ctx) => {
+				const saved = await store.projects.get(thing, ctx);
+				if (!saved) return null;
+				const save = async (build: ProjectBuild, snapshot?: string) => {
+					await store.setBuild({ thing, build, snapshot }, ctx);
+				};
+				// A rerun carries on with its own build; a new run starts one.
+				const rerun = saved.build.id === id;
+				const build: ProjectBuild = rerun
+					? saved.build
+					: { phase: "making", id, builder: "", snapshot: "", log: "" };
+				if (!rerun) await save(build);
+				const installId = await store.installId({}, ctx);
+				const labels = { "pi-roam": "true", "pi-roam-made": installId, "pi-roam-project": thing };
+				const name = `pi-roam-${thing}`;
+
+				const signal = ctx.abortSignal;
+				await api
+					.withCubicle(ctx, (client) =>
+						buildProject({ client, project: saved, build, snapshot: saved.snapshot, save, labels, name, signal }),
+					)
+					.catch(async (error: Error) => {
+						// The server stopping cuts the build off; the rerun after its start carries on.
+						if (signal?.aborted) throw error;
+						await save({ ...build, phase: "failed", log: error.message });
+					});
+				return null;
+			},
+		});
+
+		// A start for a project whose build still runs joins that build.
+		return {
+			start: async (args, ctx) => {
+				await job.start(args, ctx, { key: args.thing });
+				return null;
+			},
+		};
+	});
+	// Holds the builds from the server's start, so a cut-off build resumes before anyone opens its project.
+	contribute(host, boxesPlugin.id("resume-builds"), (self) => void self.get(ProjectBuilds, {}));
 }
 
 const repoFolder = "/home/cubicle/repo";
@@ -51,11 +127,13 @@ export type BuildJob = {
 	name: string;
 	/** How long to wait between tries to delete the builder while Cubicle still uploads its snapshot (R1.18). */
 	retryMs?: number;
+	/** Stops the build where it is, cleaning nothing up, so that a rerun carries on. */
+	signal?: AbortSignal | undefined;
 };
 
 /** Runs `build` from its saved phase until it is ready or failed, so a build a restart cut off carries on. */
 export async function buildProject(job: BuildJob) {
-	const { client, project, snapshot, save, labels, name, retryMs = 4000 } = job;
+	const { client, project, snapshot, save, labels, name, retryMs = 4000, signal } = job;
 	let { build } = job;
 	const step = (change: Partial<ProjectBuild>, newSnapshot?: string) => {
 		build = { ...build, ...change };
@@ -79,13 +157,14 @@ export async function buildProject(job: BuildJob) {
 				const made = await client.boxes.snapshot(build.builder, name, options);
 				await step({ phase: "deleting", snapshot: made.id });
 			} else if (build.phase === "deleting") {
-				await deleteBuilder(client, build.builder, retryMs);
+				await deleteBuilder(client, build.builder, retryMs, signal);
 				await step({ phase: "ready", builder: "", snapshot }, build.snapshot);
 			} else {
 				break;
 			}
 		}
 	} catch (error) {
+		if (signal?.aborted) throw error;
 		// Leave nothing behind but the snapshot chat Boxes use now.
 		if (build.builder !== "") await client.boxes.delete(build.builder).catch(unlessNotFound);
 		if (build.phase === "deleting") await client.snapshots.delete(build.snapshot).catch(unlessNotFound);
@@ -101,13 +180,13 @@ export async function buildProject(job: BuildJob) {
 }
 
 /** Deletes the builder, trying again every `retryMs` for up to 2 minutes while Cubicle refuses. */
-async function deleteBuilder(client: CubicleClient, builder: string, retryMs: number) {
+async function deleteBuilder(client: CubicleClient, builder: string, retryMs: number, signal?: AbortSignal) {
 	for (let waited = 0; ; waited += retryMs) {
 		try {
 			return await client.boxes.delete(builder);
 		} catch (error) {
 			if (waited >= builderDeleteLimitMs) throw error;
-			await new Promise((resolve) => setTimeout(resolve, retryMs));
+			await sleep(retryMs, undefined, { signal });
 		}
 	}
 }
