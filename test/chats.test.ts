@@ -1,0 +1,125 @@
+// A chat's first request in a Box-per-chat project makes its Box from the project snapshot, through the project's part
+// in the chat's worker, CubicleChats and the Box thing's making hook, against a fake Cubicle.
+
+import assert from "node:assert/strict";
+import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { BACKGROUND_CONTEXT as ctx, until, Workspace } from "@earendil-works/pi-roam/v1";
+import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
+import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import {
+	owner,
+	TEST_MODEL_PROVIDER,
+	type TestHarness,
+	type TestServer,
+	testHarness,
+	testServer,
+} from "@earendil-works/pi-roam/v1/testing";
+import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-roam/v1/worker";
+import { CubicleAccount, type CubicleAccountId, CubicleProject, type CubicleProjectId } from "../src/contract.ts";
+import { CubicleStore } from "../src/server/store.ts";
+import { fakeCubicle } from "./fake-cubicle.ts";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: "acme" }, permissions: [] };
+const projectSnapshot = "snapshot-of-hello-world";
+const projectEnvironment = "hello-world";
+const readyBuild = { phase: "ready", id: "build-1", builder: "", snapshot: "", log: "" } as const;
+
+/** What a test opened, closed after it. */
+const opened: { server?: TestServer; chat?: TestHarness; staged?: string; cubicle?: { close(): Promise<void> } } = {};
+
+afterEach(async () => {
+	await opened.chat?.close(ctx);
+	await opened.server?.close(ctx);
+	await opened.cubicle?.close();
+	await rm(opened.staged ?? "", { recursive: true, force: true });
+	delete process.env.CUBICLE_API_URL;
+});
+
+/** The plugin as a Pi loads it: its files and the Cubicle SDK, without the test's own Pi Roam. */
+async function stagePlugin() {
+	const dir = await mkdtemp(join(tmpdir(), "cubicle-chats-plugin-"));
+	for (const entry of await readdir(ROOT)) {
+		if (entry === "node_modules" || entry === "test" || entry.startsWith(".")) continue;
+		await cp(join(ROOT, entry), join(dir, entry), { recursive: true });
+	}
+	await cp(join(ROOT, "node_modules/@cubicle-hq"), join(dir, "node_modules/@cubicle-hq"), { recursive: true });
+	return dir;
+}
+
+/** A chat below Pi whose project at Pi gives each chat a Box, from a built snapshot with Environment `projectEnvironment`. */
+async function chatInProject({ environmentsAtCubicle }: { environmentsAtCubicle: string[] }) {
+	const fake = await fakeCubicle({ connection, environments: environmentsAtCubicle });
+	opened.cubicle = fake;
+	process.env.CUBICLE_API_URL = fake.url;
+	opened.staged = await stagePlugin();
+	const server = await testServer({ plugins: [opened.staged, TEST_MODEL_PROVIDER] }, ctx);
+	opened.server = server;
+	const root = <T>(use: Parameters<typeof server.host.root<T>>[0]) => server.host.root(use, ctx);
+	const pi = await root(async (c) => (await c.get(Things, {})).pi({}, c));
+	// The API key goes into Pi's file vault, which seeds after the server starts.
+	await root(async (c) => until((await c.get(OneThing, { kind: FileVaultKind.name })).thing, (v) => v !== "", c));
+	const project = await server.host.root(
+		async (c) => {
+			const store = await c.get(CubicleStore, {});
+			// SAFETY: the store seeds the active account with the CubicleAccount thing's id.
+			const account = (await store.meta.get("default", c))?.activeAccount as CubicleAccountId;
+			const cubicleAccount = await c.get(CubicleAccount.contract, { workspace: pi, thing: account });
+			await cubicleAccount.configure!({ apiKey: fake.apiKey }, c);
+			const input = { kind: CubicleProject.name, name: "Hello World", input: {} };
+			// SAFETY: makeThing made a thing of the CubicleProject kind.
+			const thing = (await (await c.get(Workspace, { workspace: pi })).makeThing!(input, c))
+				.thing as CubicleProjectId;
+			const settings = await c.get(CubicleProject.contract, { workspace: pi, thing });
+			await settings.change!({ perChat: true, environment: projectEnvironment }, c);
+			await store.setBuild({ thing, build: readyBuild, snapshot: projectSnapshot }, c);
+			return thing;
+		},
+		ctx,
+		{ principal: await owner(server, ctx) },
+	);
+	const chat = await testHarness(server, { plugins: [opened.staged] }, ctx);
+	opened.chat = chat;
+	await chat.held(project, (held) => held.granted.has("chat"), ctx);
+	const sendMessage = () => {
+		chat.respond([fauxAssistantMessage([fauxText("Done.")])]);
+		return chat.ask("What runs here?", ctx);
+	};
+	const madeRecord = (key: string) => root(async (c) => (await c.get(CubicleStore, {})).made.get(key, c));
+	return { fake, chat, project, sendMessage, madeRecord };
+}
+
+test("given a chat's first two requests, Cubicle holds one Box from the project snapshot under the chat's first key", async () => {
+	const { fake, chat, sendMessage, madeRecord } = await chatInProject({ environmentsAtCubicle: [projectEnvironment] });
+	const firstKey = `chat-${chat.session}-1`;
+
+	await sendMessage();
+	await sendMessage();
+
+	assert.deepEqual(
+		fake.made.map((box) => ({ snapshot: box.snapshotId, key: box.labels?.["pi-roam-key"] })),
+		[{ snapshot: projectSnapshot, key: firstKey }],
+	);
+	const record = await madeRecord(firstKey);
+	assert.equal(record?.boxId, fake.made[0]?.id);
+	assert.notEqual(record?.thing, "");
+});
+
+test("given a make that failed on a missing Environment, the next request makes the chat's Box under its second key", async () => {
+	const environmentsAtCubicle: string[] = [];
+	const { fake, chat, project, sendMessage, madeRecord } = await chatInProject({ environmentsAtCubicle });
+
+	await sendMessage();
+	environmentsAtCubicle.push(projectEnvironment);
+	await sendMessage();
+
+	assert.deepEqual(
+		fake.boxes.map((box) => box.labels?.["pi-roam-key"]),
+		[`chat-${chat.session}-2`],
+	);
+	assert.deepEqual(await madeRecord(`chat-${chat.session}-1`), { boxId: "", org: "", project, thing: "" });
+});

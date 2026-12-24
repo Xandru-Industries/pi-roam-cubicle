@@ -21,3 +21,7 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 1. On the Box-per-chat project's Settings, turn on **Give each chat its own Box**, pick **Small** and **Debian server**, and type a repository and branch, leaving each field. **Project snapshot** says **Not built yet**.
 2. Reload the page, then restart the Pi. Every value, the switch included, is as you left it.
 3. As a person with Viewer in that place, open the same Settings. The values show with no fields, and the switch doesn't turn.
+
+## Slice 8: the first message lands the chat on its Box
+
+1. In a place whose Box-per-chat project has **Give each chat its own Box** on and a ready snapshot of `octocat/Hello-World` (slice 6), start a new chat and ask it to run `hostname && pwd`. The answer is the new Box's name and `/home/cubicle/repo`, **Global → Cubicle** lists that Box, and the Pi has no new folder. After a second message, Cubicle still lists one Box for the chat.

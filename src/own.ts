@@ -1,7 +1,7 @@
 // Internal contracts shared only between this plugin's server and worker facets (never exported).
 
 import { int, method, obj, opt, Server, type Static, str, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { CubicleBoxId } from "./contract.ts";
+import { CubicleBoxId, CubicleProjectId } from "./contract.ts";
 import { boxesPlugin } from "./plugin.ts";
 
 /** Prepared SSH connection parameters for reaching a Cubicle Box over Cubicle's SSH Gateway. */
@@ -30,4 +30,13 @@ export const CubicleTargets = boxesPlugin.remote("targets", {
 	methods: {
 		target: method(undefined, CubicleTarget),
 	},
+});
+
+/** For a chat of a Box-per-chat project, in its `workspace` (TDD D1): `ensure` answers where its awake Box works. */
+export const CubicleChats = boxesPlugin.remote("chats", {
+	version: 1,
+	params: { workspace: WorkspaceId, project: CubicleProjectId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	methods: { ensure: method(obj({}), obj({ machine: CubicleBoxId, folder: str() })) },
 });

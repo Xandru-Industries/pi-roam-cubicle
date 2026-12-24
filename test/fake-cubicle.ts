@@ -72,7 +72,8 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		if (route === "POST /v1/boxes") {
 			const { size, labels, snapshotId, pauseOnIdleSeconds } = JSON.parse(await text(req));
 			const name = `box-${made.length + 1}`;
-			const box = { id: randomUUID(), name, size, state: "running", labels, snapshotId, pauseOnIdleSeconds };
+			const ssh = { host: null }; // so no test reaches a gateway
+			const box = { id: randomUUID(), name, size, state: "running", labels, snapshotId, pauseOnIdleSeconds, ssh };
 			createsByIdempotencyKey.set(String(req.headers["idempotency-key"]), box);
 			boxes.push(box);
 			made.push(box);
