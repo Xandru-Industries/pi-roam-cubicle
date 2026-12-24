@@ -70,6 +70,7 @@ it("gates desktop connections and completes an RFB handshake before showing Live
 					start: unexpected,
 					pause: unexpected,
 					snapshot: unexpected,
+					resize: unexpected,
 					deleteRemote: unexpected,
 				})),
 			],

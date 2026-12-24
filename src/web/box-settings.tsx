@@ -20,9 +20,9 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { MachineSettingsExtras } from "@earendil-works/pi-roam/v1/web/environments";
 import { useState } from "react";
-import type { CubicleBox } from "../contract.ts";
+import { type BoxSize, type CubicleBox, SIZES } from "../contract.ts";
 import { messages } from "../messages.ts";
-import { CopyField, Resources } from "./box-components.tsx";
+import { CopyField, Resources, specs } from "./box-components.tsx";
 import styles from "./cubicle.module.css";
 import { EnvironmentPicker } from "./environment-picker.tsx";
 
@@ -48,11 +48,13 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 	const starting = useAction(edit);
 	const pausing = useAction(edit);
 	const snapshotting = useAction(edit);
+	const resizing = useAction(edit);
+	const [nextSize, setNextSize] = useState<BoxSize>();
 
 	const [snapshotName, setSnapshotName] = useState("");
 	const [snapshotNote, setSnapshotNote] = useState("");
 
-	const busy = changing.pending || refreshing.pending || starting.pending || pausing.pending || snapshotting.pending;
+	const busy = [changing, refreshing, starting, pausing, snapshotting, resizing].some((action) => action.pending);
 	const resolvedState = boxState ?? "unknown";
 
 	const sshCommand = sshHost && boxId ? `ssh ${boxId}@${sshHost}` : undefined;
@@ -183,6 +185,32 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 									</Button>
 								</div>
 							</Field.Root>
+							<Field.Root>
+								<Field.Label>{t("sizeLabel")}</Field.Label>
+								<div className={styles.snapshotRow}>
+									<select
+										className={styles.select}
+										disabled={busy}
+										onChange={(event) => setNextSize(event.target.value as BoxSize)}
+										value={nextSize ?? size}
+									>
+										{SIZES.map((id) => (
+											<option key={id} value={id}>
+												{specs[id].name}
+											</option>
+										))}
+									</select>
+									<Button
+										disabled={busy || nextSize === undefined || nextSize === size}
+										hierarchy="secondary"
+										onClick={() => nextSize && resizing.run((ctx) => edit.resize({ size: nextSize }, ctx))}
+										pending={resizing.pending}
+									>
+										{t("changeSize")}
+									</Button>
+								</div>
+								<Text>{t("changeSizeHint")}</Text>
+							</Field.Root>
 							{snapshotNote ? (
 								<div className={styles.statusNotice}>
 									<CheckIcon />
@@ -194,6 +222,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 							<ErrorLine text={starting.error} />
 							<ErrorLine text={pausing.error} />
 							<ErrorLine text={snapshotting.error} />
+							<ErrorLine text={resizing.error} />
 						</Stack>
 					)}
 				</Stack>

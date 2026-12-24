@@ -2,6 +2,7 @@
 
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { text } from "node:stream/consumers";
 
 /** The connection an application key carries on `GET /v1/me`. */
 export type FakeConnection = { id: string; applicationId: string; org: { name: string }; permissions: string[] };
@@ -11,11 +12,14 @@ const apiKey = "cbk_fake_application_key";
 /** A gateway key the plugin's format check accepts. */
 export const fakeGatewayKey = `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${"A".repeat(43)}`;
 
+/** A Box the fake holds, with the fields the plugin reads. */
+export type FakeBox = { id: string; name: string; size: string; state: string };
+
 /** Starts the fake on a free local port, answering for one application key with `connection`. */
-export async function fakeCubicle({ connection }: { connection: FakeConnection }) {
+export async function fakeCubicle({ connection, boxes = [] }: { connection: FakeConnection; boxes?: FakeBox[] }) {
 	const org = connection.org.name;
 
-	const server = createServer((req, res) => {
+	const server = createServer(async (req, res) => {
 		const route = `${req.method} ${new URL(req.url ?? "/", "http://127.0.0.1").pathname}`;
 		const json = (status: number, data: unknown) => {
 			res.writeHead(status, { "content-type": "application/json" });
@@ -33,6 +37,21 @@ export async function fakeCubicle({ connection }: { connection: FakeConnection }
 				apiKey: { id: "key-1", orgId: "org-1", scope: "application", connection },
 				sshGateway: { host: "ssh.cubicle.sh", publicKey: fakeGatewayKey },
 			});
+
+		const [, method, id, action] = /^(GET|POST) \/v1\/boxes\/([^/]+)\/?(\w*)$/.exec(route) ?? [];
+		const box = boxes.find((each) => each.id === id);
+		if (box && method === "GET") {
+			json(200, { ...box, org: { name: org }, memorySaved: false, failure: null, labels: {} });
+			// A Box that was starting has booted by the next read.
+			if (box.state === "starting") box.state = "running";
+			return;
+		}
+		if (box && method === "POST" && action === "resize") {
+			const { size } = JSON.parse(await text(req));
+			box.size = size;
+			if (box.state === "running") box.state = "starting";
+			return json(202, { size, state: box.state, memorySaved: false });
+		}
 
 		json(404, { error: { code: "not_found", message: `Unhandled ${route}` } });
 	});

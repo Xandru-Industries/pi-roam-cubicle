@@ -58,7 +58,8 @@ import {
 import { messages } from "../messages.ts";
 import { CubicleTarget } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
-import { apiEndpoint, type CubicleClient, type CubicleClientFactory, defaultClientFactory } from "./client.ts";
+import { cubicleApi, type UseCubicle } from "./api.ts";
+import type { CubicleClient, CubicleClientFactory } from "./client.ts";
 import { desktopSocket } from "./desktop.ts";
 import { checkProxyEnvironment, describeEnvironment, readEnvironments } from "./environments.ts";
 import {
@@ -196,7 +197,6 @@ export function gatewayFingerprintOf(keys: readonly string[]): string {
 
 /** Serves `CubicleAccess` on `host`. */
 export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks = {}): void {
-	const factory = hooks.createClient ?? defaultClientFactory;
 	const doScan = hooks.scanHostKey ?? scanHostKey;
 	const doAccept = hooks.acceptHostKey ?? acceptHostKey;
 	const doForget = hooks.forgetHostKey ?? forgetHostKey;
@@ -240,9 +240,9 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			);
 
 		const dataDir = () => join(runtime.value.dataDir, "cubicle");
-		// Keep the Controller fixed for the lifetime of pending approvals and token operations.
-		const controllerUrl = constant(apiEndpoint(dataDir()));
-		const createClient: CubicleClientFactory = (options) => factory({ ...options, apiUrl: controllerUrl.value });
+		const api = cubicleApi(self, hooks.createClient);
+		const { createClient, findAccountId, readAccount } = api;
+		const controllerUrl = constant(api.controllerUrl);
 		const pending = new Map<CubicleAccountId, Approval>();
 		const machines = new Set<CubicleBoxId>();
 		async function resetConnections(ctx: Ctx<PiRoamPrincipal>) {
@@ -261,20 +261,6 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 		const knownHostsPath = (managed: boolean) => join(dataDir(), managed ? "verified_hosts" : "known_hosts");
 		const hostKeyAliasFor = (sshHost: string) => `cubicle-gateway-${sshHost.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
 
-		async function findAccountId(ctx: Ctx): Promise<CubicleAccountId> {
-			const meta = await store.meta.get("default", ctx);
-			if (meta === undefined || meta.activeAccount === "") {
-				throw invalid("args", "cubicle: no Cubicle account configured", {
-					message: messages.message("notConfigured"),
-				});
-			}
-			return meta.activeAccount as CubicleAccountId;
-		}
-
-		async function readAccount(accountId: CubicleAccountId, ctx: Ctx): Promise<StoredAccount> {
-			return (await store.accounts.get(accountId, ctx)) ?? emptyAccount();
-		}
-
 		async function readBox(machine: CubicleBoxId, ctx: Ctx): Promise<StoredBox> {
 			const box = await store.boxes.get(machine, ctx);
 			if (box === undefined || box.boxId === "") {
@@ -285,35 +271,8 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			return box;
 		}
 
-		async function withClient<T>(
-			accountId: CubicleAccountId | undefined,
-			fn: (client: CubicleClient, account: StoredAccount, apiKey: string) => Promise<T>,
-			ctx: Ctx,
-		): Promise<T> {
-			const id = accountId ?? (await findAccountId(ctx));
-			const account = await readAccount(id, ctx);
-			const endpoint = account.managed?.endpoint ?? account.apiUrl;
-			if (account.apiKeyToken && endpoint && endpoint.replace(/\/+$/, "") !== controllerUrl.value)
-				throw new Error("Restore the original Cubicle endpoint before using this connection.");
-			if (account.apiKeyToken === "") {
-				throw invalid("args", "cubicle: API key not configured", {
-					message: messages.message("notConfigured"),
-				});
-			}
-			return withSecret(
-				secrets,
-				{ thing: id, token: account.apiKeyToken },
-				async (bytes) => {
-					const apiKey = DECODER.decode(bytes).trim();
-					const client = createClient({
-						apiKey,
-						...(account.org === "" ? {} : { org: account.org }),
-					});
-					return fn(client, account, apiKey);
-				},
-				ctx,
-			);
-		}
+		const withClient = <T>(accountId: CubicleAccountId | undefined, use: UseCubicle<T>, ctx: Ctx) =>
+			api.withCubicle(ctx, use, accountId);
 
 		async function describeDesktop(
 			client: CubicleClient,

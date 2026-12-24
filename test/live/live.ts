@@ -10,7 +10,8 @@ if (!apiKey) {
 	throw new Error("Set CUBICLE_LIVE_API_KEY to an org API key to run the live suite.");
 }
 
-export const cubicle = new Cubicle({ apiKey, apiUrl: apiEndpoint() });
+export const liveKey = { apiUrl: apiEndpoint(), apiKey };
+export const cubicle = new Cubicle(liveKey);
 
 /** Every Box the live suite makes carries this label key. */
 export const liveLabelKey = "pi-roam-live";

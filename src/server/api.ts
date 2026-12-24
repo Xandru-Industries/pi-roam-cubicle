@@ -1,0 +1,91 @@
+// How server modules reach Cubicle: the account's key and SDK client, and the calls SDK 0.5.1 lacks (TDD D18).
+
+import { join } from "node:path";
+import { CubicleApiError } from "@cubicle-hq/sdk";
+import { type Ctx, invalid, type PiRoamPrincipal, type Self } from "@earendil-works/pi-roam/v1";
+import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
+import type { BoxSize, CubicleAccountId } from "../contract.ts";
+import { messages } from "../messages.ts";
+import { apiEndpoint, type CubicleClient, type CubicleClientFactory, defaultClientFactory } from "./client.ts";
+import { CubicleStore, emptyAccount, type StoredAccount } from "./store.ts";
+
+export type CubicleKey = { apiUrl: string; apiKey: string };
+
+export type UseCubicle<T> = (client: CubicleClient, account: StoredAccount, apiKey: string) => Promise<T>;
+
+/** Builds the Cubicle client of a server object; call it in the object's factory. */
+export function cubicleApi(self: Self<PiRoamPrincipal>, factory: CubicleClientFactory = defaultClientFactory) {
+	const store = self.get(CubicleStore, {});
+	const secrets = self.get(Secrets, {});
+	// Fixed for the object's life, so pending approvals and tokens keep their Controller.
+	const controllerUrl = apiEndpoint(join(self.registry(ServerRuntime).value.dataDir, "cubicle"));
+	const createClient: CubicleClientFactory = (options) => factory({ ...options, apiUrl: controllerUrl });
+
+	async function findAccountId(ctx: Ctx): Promise<CubicleAccountId> {
+		const meta = await store.meta.get("default", ctx);
+		if (meta === undefined || meta.activeAccount === "") {
+			throw invalid("args", "cubicle: no Cubicle account configured", {
+				message: messages.message("notConfigured"),
+			});
+		}
+		return meta.activeAccount as CubicleAccountId;
+	}
+
+	async function readAccount(accountId: CubicleAccountId, ctx: Ctx): Promise<StoredAccount> {
+		return (await store.accounts.get(accountId, ctx)) ?? emptyAccount();
+	}
+
+	/** Runs `use` with a client for `accountId`, the active account by default. */
+	async function withCubicle<T>(ctx: Ctx, use: UseCubicle<T>, accountId?: CubicleAccountId): Promise<T> {
+		const id = accountId ?? (await findAccountId(ctx));
+		const account = await readAccount(id, ctx);
+		const endpoint = account.managed?.endpoint ?? account.apiUrl;
+		if (account.apiKeyToken && endpoint && endpoint.replace(/\/+$/, "") !== controllerUrl)
+			throw new Error("Restore the original Cubicle endpoint before using this connection.");
+		if (account.apiKeyToken === "") {
+			throw invalid("args", "cubicle: API key not configured", {
+				message: messages.message("notConfigured"),
+			});
+		}
+		return withSecret(
+			secrets,
+			{ thing: id, token: account.apiKeyToken },
+			async (bytes) => {
+				const apiKey = new TextDecoder().decode(bytes).trim();
+				const client = account.org === "" ? createClient({ apiKey }) : createClient({ apiKey, org: account.org });
+
+				return use(client, account, apiKey);
+			},
+			ctx,
+		);
+	}
+
+	return { controllerUrl, createClient, findAccountId, readAccount, withCubicle };
+}
+
+/** A JSON request the SDK has no method for; a refusal throws the SDK's `CubicleApiError`. */
+export async function raw<T>(key: CubicleKey, method: "GET" | "POST", path: string, body?: object): Promise<T> {
+	const response = await fetch(`${key.apiUrl}${path}`, {
+		method,
+		redirect: "error",
+		headers: { authorization: `Bearer ${key.apiKey}`, "content-type": "application/json" },
+		body: body ? JSON.stringify(body) : null,
+	});
+	const data = await response.json().catch(() => ({}));
+
+	// SAFETY: Cubicle answers each route with the JSON shape the caller names as T.
+	if (response.ok) return data as T;
+	const { code = "http_error", message = response.statusText, reason, ...detail } = data.error ?? {};
+	throw new CubicleApiError(response.status, code, message, reason, detail, undefined);
+}
+
+type Resize = { boxId: string; size: BoxSize; signal?: AbortSignal | undefined };
+
+/** Resizes a Box in place, losing its memory; a running Box boots again, a paused one stays paused. */
+export async function resize(client: CubicleClient, key: CubicleKey, { boxId, size, signal }: Resize) {
+	const path = `/v1/boxes/${encodeURIComponent(boxId)}/resize`;
+	const { state } = await raw<{ state: string }>(key, "POST", path, { size });
+
+	return state === "paused" ? client.boxes.get(boxId, { signal }) : client.boxes.waitUntilReady(boxId, { signal });
+}

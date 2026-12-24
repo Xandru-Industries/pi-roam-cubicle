@@ -214,6 +214,8 @@ export const messages = boxesPlugin.messages({
 		snapshotBox: "Take snapshot",
 		snapshotNamePlaceholder: "before-change",
 		snapshotCreated: "Snapshot created.",
+		changeSize: "Change size",
+		changeSizeHint: "The Box restarts at the new size and loses what was in memory. Its ID, disk and links stay.",
 		cancel: "Cancel",
 
 		// Live preview view

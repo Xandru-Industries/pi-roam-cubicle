@@ -10,6 +10,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server/environments";
 import { CubicleBox } from "../contract.ts";
 import { CubicleAccess } from "./access.ts";
+import { cubicleApi, resize } from "./api.ts";
 import { listeningPorts } from "./listening-ports.ts";
 import { CubicleStore } from "./store.ts";
 
@@ -21,6 +22,7 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 			const store = self.get(CubicleStore, {});
 			const access = self.get(CubicleAccess, {});
 			const connections = self.registry(MachineConnections);
+			const api = cubicleApi(self);
 			const value = store.boxes.at(thing);
 			const problem = access.boxProblems.at(thing);
 			return {
@@ -65,6 +67,15 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 						{ machine: thing, name, ...(includeMemory === undefined ? {} : { includeMemory }) },
 						ctx,
 					),
+				resize: async ({ size }, ctx) => {
+					const boxId = (await store.boxes.get(thing, ctx))?.boxId ?? "";
+					await api.withCubicle(ctx, (client, _account, apiKey) =>
+						resize(client, { apiUrl: api.controllerUrl, apiKey }, { boxId, size, signal: ctx.abortSignal }),
+					);
+					await access.refreshBox({ machine: thing }, ctx);
+					await reconnectMachine(thing, ctx);
+					return null;
+				},
 				deleteRemote: async (_args, ctx) => {
 					await access.deleteRemoteBox({ machine: thing }, ctx);
 					await machineGone(thing, ctx);
