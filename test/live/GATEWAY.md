@@ -13,4 +13,11 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 ## Slice 4: a Box-per-chat project survives a restart
 
 1. In a project's **Settings**, choose **+ New here → Box-per-chat project**. It shows under Things, and **+ New here** no longer offers a second one there.
-2. Restart the Pi (`pi-roam restart`). The project still has its Box-per-chat project. Its repo and branch get fields in slice 5; until then `test/store.test.ts` saves them and restarts.
+2. Open it and set **Repository** to `octocat/Hello-World` and **Branch** to `master` on its Settings page (slice 5).
+3. Restart the Pi (`pi-roam restart`). The project still has its Box-per-chat project, with that repository and branch.
+
+## Slice 5: the project settings page
+
+1. On the Box-per-chat project's Settings, turn on **Give each chat its own Box**, pick **Small** and **Debian server**, and type a repository and branch, leaving each field. **Project snapshot** says **Not built yet**.
+2. Reload the page, then restart the Pi. Every value, the switch included, is as you left it.
+3. As a person with Viewer in that place, open the same Settings. The values show with no fields, and the switch doesn't turn.

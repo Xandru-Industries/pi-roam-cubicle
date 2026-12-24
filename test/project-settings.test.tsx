@@ -1,0 +1,115 @@
+// Page tests for the Box-per-chat project's Settings part, on Pi Roam's page stand-ins.
+
+import assert from "node:assert/strict";
+import { afterEach, it } from "node:test";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { ids } from "@earendil-works/pi-roam/v1/testing";
+import { type PageStandIns, pageStandIns, standIn, standInValue } from "@earendil-works/pi-roam/v1/testing/page";
+import { useThing } from "@earendil-works/pi-roam/v1/web";
+import { waitFor } from "@testing-library/dom";
+import { CubicleProject, type ProjectChange, type ProjectSettings } from "../src/contract.ts";
+import { PROJECT_READ, ProjectSettingsPart } from "../src/web/project-settings.tsx";
+
+const pi = ids.workspace("pi");
+const project = ids.thing("project", CubicleProject);
+
+const helloWorldRepo = "octocat/Hello-World";
+const helloWorldBranch = "master";
+const perChatSwitch = { name: /Give each chat its own Box/ };
+const editorTicks = ["read", "edit"];
+const viewerTicks = ["read"];
+
+const newProject: ProjectSettings = {
+	repo: "",
+	branch: "",
+	size: "default",
+	image: "debian-cloud",
+	perChat: false,
+	environment: "",
+};
+
+let page: PageStandIns | undefined;
+afterEach(() => page?.close(context));
+
+/** The page with the project in Pi, held with `ticks`; every `change` is taken and applied to `settings`. */
+async function opened({ settings, ticks }: { settings: ProjectSettings; ticks: string[] }) {
+	const value = standInValue(settings);
+	page = await pageStandIns(
+		{
+			builtIns: ["things", "transcript", "mentions", "preferences"],
+			tree: {
+				workspace: pi,
+				kind: ids.kind("pi.things.pi"),
+				name: "Pi",
+				things: [{ thing: project, kind: CubicleProject.name, name: "Project", ticks }],
+			},
+			serve: [
+				standIn(CubicleProject, ({ self }) => ({
+					settings: () => value.watch(self),
+					change: async (change: ProjectChange) => {
+						value.set({ ...value.value, ...change });
+						return null;
+					},
+				})),
+			],
+		},
+		context,
+	);
+	page.render(<Settings />);
+
+	return page;
+}
+
+/** The Settings part, held as its host holds it. */
+function Settings() {
+	const hold = useThing(CubicleProject, pi, project, PROJECT_READ);
+
+	return hold.kind === "ready" ? (
+		<ProjectSettingsPart
+			held={hold.held}
+			readOnly={false}
+			kept={null}
+			route={noRoute}
+			thing={project}
+			workspace={pi}
+		/>
+	) : null;
+}
+
+/** A part's route: none. */
+const noRoute = { value: undefined, inner: [], go: () => {}, replace: () => {} };
+
+/** The changes the page sent, in order. */
+const changesSent = (on: PageStandIns) =>
+	on.log.calls.flatMap(({ method, args }) =>
+		// SAFETY: change takes a ProjectChange, and its contract refuses any other argument.
+		method === "change" ? [args as ProjectChange] : [],
+	);
+
+it("given an editor, typing a repo and a branch saves each field alone as it is left", async () => {
+	const on = await opened({ settings: newProject, ticks: editorTicks });
+	const repo = await on.screen.findByRole("textbox", { name: "Repository" });
+	await on.user.type(repo, helloWorldRepo);
+	await on.user.type(on.screen.getByRole("textbox", { name: "Branch" }), `${helloWorldBranch}{Enter}`);
+
+	await waitFor(() => assert.deepEqual(changesSent(on), [{ repo: helloWorldRepo }, { branch: helloWorldBranch }]));
+});
+
+it("given Give each chat its own Box off, turning it on saves perChat true and shows it on", async () => {
+	const on = await opened({ settings: newProject, ticks: editorTicks });
+	await on.user.click(await on.screen.findByRole("switch", perChatSwitch));
+
+	await waitFor(() => assert.deepEqual(changesSent(on), [{ perChat: true }]));
+	await waitFor(() => assert.equal(on.screen.getByRole("switch", perChatSwitch).getAttribute("aria-checked"), "true"));
+});
+
+it("given a viewer, the page shows the repo and snapshot status with no field or switch to change", async () => {
+	const helloWorld: ProjectSettings = { ...newProject, repo: helloWorldRepo, perChat: true };
+	const on = await opened({ settings: helloWorld, ticks: viewerTicks });
+
+	assert.ok(await on.screen.findByText(helloWorldRepo));
+	assert.ok(on.screen.getByText("Not built yet"));
+	assert.equal(on.screen.queryByRole("textbox"), null);
+	await on.user.click(on.screen.getByRole("switch", perChatSwitch));
+	assert.deepEqual(changesSent(on), []);
+});
