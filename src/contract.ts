@@ -93,7 +93,7 @@ export const SetEnvironment = obj({ environment: union([str({ min: 1, max: 63 })
 
 export const ApprovalLink = obj({ userCode: str(), url: str(), interval: int() });
 export type ApprovalLink = Static<typeof ApprovalLink>;
-export const BeginConnect = obj({ allowDelete: bool(), allowEnvironments: opt(bool()) });
+export const BeginConnect = obj({ allowEnvironments: opt(bool()) });
 export const PollConnect = obj({ userCode: str() });
 
 /** Result of configuring the Cubicle account. */

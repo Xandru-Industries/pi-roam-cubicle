@@ -10,6 +10,7 @@ import type { MakeState } from "@earendil-works/pi-roam/v1/web";
 import { waitFor, within } from "@testing-library/dom";
 import { createRef, useState } from "react";
 import { CubicleAccount, type CubicleBoxInput, CubiclePreview, type ProxyEnvironment } from "../src/contract.ts";
+import { messages } from "../src/messages.ts";
 import { AccountSettings } from "../src/web/account-settings.tsx";
 import { CopyField, Resources } from "../src/web/box-components.tsx";
 import { BoxMake } from "../src/web/box-make.tsx";
@@ -335,14 +336,13 @@ describe("AccountSettings", () => {
 		await waitFor(() => assert.ok(disconnected));
 	});
 
-	it("shows a short approval code, polls while pending without requesting deletion", async () => {
+	it("shows a short approval code and polls while pending, asking for Environments", async () => {
 		let polls = 0;
 		const manage = {
 			controllerUrl: constant("https://controller.example.com"),
 			configured: constant(false),
-			beginConnect: async (args: { allowDelete: boolean; allowEnvironments: boolean }) => {
-				assert.equal(args.allowDelete, false);
-				assert.equal(args.allowEnvironments, true);
+			beginConnect: async (args: { allowEnvironments: boolean }) => {
+				assert.deepEqual(args, { allowEnvironments: true });
 				return { userCode: "ABCD-1234", url: "https://example.test/approve", interval: 100 };
 			},
 			pollConnect: async ({ userCode }: { userCode: string }) => {
@@ -362,6 +362,38 @@ describe("AccountSettings", () => {
 		assert.ok(page.screen.getByText("ABCD-1234"));
 		await waitFor(() => assert.ok(!page.screen.queryByText("ABCD-1234")));
 		assert.equal(polls, 2);
+	});
+
+	it("given a grant without commands and deletion, shows Connected with a Reconnect banner that starts a new approval", async () => {
+		const missing = "boxes:exec and boxes:delete";
+		const reconnectProblem = { message: messages.message("reconnectForPermissions", missing), details: missing };
+		const approvalCode = "WXYZ-9876";
+		const pollLongerThanTheTest = 60_000;
+		const manage = {
+			controllerUrl: constant("https://controller.example.com"),
+			configured: constant(true),
+			managedFingerprint: constant("verified"),
+			problem: constant(reconnectProblem),
+			checkConnection: async () => null,
+			listRemoteBoxes: async () => [],
+			listEnvironments: async () => [],
+			sources: async () => [],
+			beginConnect: async () => ({
+				userCode: approvalCode,
+				url: "https://example.test/approve",
+				interval: pollLongerThanTheTest,
+			}),
+		};
+		// SAFETY: AccountSettings reads only the members this stand-in gives.
+		const props = { held: { can: { manage } }, readOnly: false } as unknown as Parameters<typeof AccountSettings>[0];
+		page.render(<AccountSettings {...props} />);
+
+		const banner =
+			"Reconnect to allow deleting Boxes and running commands. This connection lacks boxes:exec and boxes:delete.";
+		assert.ok(await page.screen.findByText(banner));
+		assert.ok(page.screen.getByText("Connected"));
+		await page.user.click(page.screen.getByRole("button", { name: "Reconnect" }));
+		assert.ok(await page.screen.findByText(approvalCode));
 	});
 });
 

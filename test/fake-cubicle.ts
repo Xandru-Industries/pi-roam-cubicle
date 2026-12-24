@@ -1,0 +1,52 @@
+// A fake Cubicle API for server tests (TDD D19). Each slice adds the routes its tests call; server.test.ts keeps its own.
+
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+
+/** The connection an application key carries on `GET /v1/me`. */
+export type FakeConnection = { id: string; applicationId: string; org: { name: string }; permissions: string[] };
+
+const apiKey = "cbk_fake_application_key";
+
+/** A gateway key the plugin's format check accepts. */
+export const fakeGatewayKey = `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${"A".repeat(43)}`;
+
+/** Starts the fake on a free local port, answering for one application key with `connection`. */
+export async function fakeCubicle({ connection }: { connection: FakeConnection }) {
+	const org = connection.org.name;
+
+	const server = createServer((req, res) => {
+		const route = `${req.method} ${new URL(req.url ?? "/", "http://127.0.0.1").pathname}`;
+		const json = (status: number, data: unknown) => {
+			res.writeHead(status, { "content-type": "application/json" });
+			res.end(JSON.stringify(data));
+		};
+
+		if (req.headers.authorization !== `Bearer ${apiKey}`)
+			return json(401, { error: { code: "unauthenticated", message: "Invalid API key" } });
+
+		if (route === "GET /v1/me")
+			return json(200, {
+				id: "key-1",
+				identity: `${org}/pi-roam`,
+				orgs: [{ id: "org-1", name: org }],
+				apiKey: { id: "key-1", orgId: "org-1", scope: "application", connection },
+				sshGateway: { host: "ssh.cubicle.sh", publicKey: fakeGatewayKey },
+			});
+
+		json(404, { error: { code: "not_found", message: `Unhandled ${route}` } });
+	});
+
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	// SAFETY: a server listening on a TCP port reports an AddressInfo.
+	const { port } = server.address() as AddressInfo;
+
+	return {
+		url: `http://127.0.0.1:${port}`,
+		apiKey,
+		close() {
+			server.closeAllConnections();
+			return new Promise<void>((resolve) => server.close(() => resolve()));
+		},
+	};
+}

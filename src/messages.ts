@@ -56,6 +56,9 @@ export const messages = boxesPlugin.messages({
 		accountConfigured: "Connected",
 		connect: "Connect Cubicle",
 		renew: "Renew connection",
+		reconnect: "Reconnect",
+		reconnectForPermissions: (missing: string) =>
+			`Reconnect to allow deleting Boxes and running commands. This connection lacks ${missing}.`,
 		awaitingApproval: "Awaiting approval",
 		approval: "Check that this code matches the one in Cubicle before you approve access.",
 		approve: "Open Cubicle",

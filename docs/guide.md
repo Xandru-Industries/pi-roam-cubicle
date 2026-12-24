@@ -50,7 +50,7 @@ Choose a running Debian Desktop or Omarchy Box as the chat location, then select
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="account-dark.webp">![Connected Cubicle account with running and paused Boxes and default Box settings](account.webp)</picture>
 
-Pi Roam requests access to read, change and connect to Boxes and to read and attach Environments. It does not request permanent deletion. Use Pause to stop compute and keep the Box. Approvals for the same administrator, application and organization share permissions across installations. Renewing a connection updates those permissions for all of them. Use a dedicated organization for shared Pis. Anyone who can work on a Box has shell access to it.
+Pi Roam requests access to read, change, connect to, run commands on and delete Boxes, and to read and attach Environments. A connection approved before this version keeps working and shows **Reconnect**, since Cubicle needs a person to approve added permissions. Approvals for the same administrator, application and organization share permissions across installations. Renewing a connection updates those permissions for all of them. Use a dedicated organization for shared Pis. Anyone who can work on a Box has shell access to it.
 
 ### Managing access
 
