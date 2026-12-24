@@ -1,0 +1,40 @@
+// Shared setup for the live suite: one Cubicle client from an org API key, and cleanup of the Boxes this run made.
+
+import { after } from "node:test";
+import { type BoxInfo, Cubicle } from "@cubicle-hq/sdk";
+import { apiEndpoint } from "../../src/server/client.ts";
+
+const apiKey = process.env.CUBICLE_LIVE_API_KEY;
+
+if (!apiKey) {
+	throw new Error("Set CUBICLE_LIVE_API_KEY to an org API key to run the live suite.");
+}
+
+export const cubicle = new Cubicle({ apiKey, apiUrl: apiEndpoint() });
+
+/** Every Box the live suite makes carries this label key. */
+export const liveLabelKey = "pi-roam-live";
+
+/** The label value for this run, so one run's cleanup never deletes another run's Boxes. */
+export const liveRun = `run-${Date.now().toString(36)}-${process.pid}`;
+
+export const liveLabels = { [liveLabelKey]: liveRun };
+
+/** Boxes this run made that Cubicle still lists and isn't already deleting. */
+export async function liveBoxes() {
+	const left: BoxInfo[] = [];
+
+	for await (const box of cubicle.boxes.list({ labels: liveLabels })) {
+		if (box.state !== "deleting") {
+			left.push(box);
+		}
+	}
+
+	return left;
+}
+
+after(async () => {
+	const left = await liveBoxes();
+
+	await Promise.all(left.map((box) => cubicle.boxes.delete(box.id)));
+});

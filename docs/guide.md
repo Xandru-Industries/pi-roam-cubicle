@@ -100,17 +100,16 @@ The picker requires at least one proxied secret and excludes Environments contai
 
 ## Development
 
-The default branch is the installable release. For changes, check out [develop](https://github.com/cubicle-hq/pi-roam-cubicle/tree/develop) with `git switch develop`. Use Node.js 26.15.1 and the Pi Roam 1.10.0 release tarballs. That release is unavailable on the public npm registry. Link the directory containing the nine Earendil tarballs before installing dependencies.
+The default branch is the installable release. For changes, check out [develop](https://github.com/cubicle-hq/pi-roam-cubicle/tree/develop) with `git switch develop`. Use Node.js 26.15.1; Pi Roam 1.11.0 installs from npm.
 
 ```sh
-ln -s "$HOME/pi-roam-release/tarballs" .pi-roam-tarballs
 npm ci
 npm run check
 npm test
 npm run test:page
 ```
 
-The integration tests use a local Cubicle API fixture and require no live credentials.
+The integration tests use a local Cubicle API fixture and require no live credentials. `npm run test:live` makes and deletes real Boxes with an org API key in `CUBICLE_LIVE_API_KEY`, labelled `pi-roam-live`. Steps an API key can't reach are in `test/live/GATEWAY.md`.
 
 ### Local development and staging
 
