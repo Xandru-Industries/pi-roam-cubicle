@@ -1,9 +1,12 @@
-// `CubicleProject` kind on the server: a Box-per-chat project's settings, kept in the store so they survive a restart.
-// Not the Environments that `projects.ts` publishes.
+// `CubicleProject` kind on the server: a Box-per-chat project's settings, kept in the store so they survive a restart,
+// and the build of its project snapshot (TDD D10). Not the Environments that `projects.ts` publishes.
 
+import { CubicleApiError } from "@cubicle-hq/sdk";
 import type { FacetHost, PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
-import { CubicleProject } from "../contract.ts";
+import { CubicleProject, type ProjectBuild, type ProjectSettings } from "../contract.ts";
+import type { CubicleClient } from "./client.ts";
+import { run } from "./on-box.ts";
 import { CubicleStore } from "./store.ts";
 
 /** Serves the `CubicleProject` kind on `host`. */
@@ -22,3 +25,94 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 		},
 	});
 }
+
+const repoFolder = "/home/cubicle/repo";
+const setupLimitSeconds = 30 * 60;
+const builderDeleteLimitMs = 2 * 60_000;
+const logLimit = 8000;
+
+// Clones github.com/$1 at branch $2, or its default branch when $2 is "", then runs .agents/setup if the repo has one.
+const cloneAndSetup = `set -e
+rm -rf ${repoFolder}
+git clone --depth 1 \${2:+--branch "$2"} "https://github.com/$1.git" ${repoFolder}
+cd ${repoFolder}
+if [ -e .agents/setup ]; then chmod +x .agents/setup; ./.agents/setup; fi`;
+
+/** What a build needs: what to build, the build so far, where to save each phase, and how to label and name. */
+export type BuildJob = {
+	client: CubicleClient;
+	project: Pick<ProjectSettings, "repo" | "branch" | "size" | "image">;
+	build: ProjectBuild;
+	/** The project snapshot chat Boxes start from now; a ready build deletes it. */
+	snapshot: string;
+	/** Saves the build, and the new project snapshot once the build is ready. */
+	save: (build: ProjectBuild, snapshot?: string) => Promise<void>;
+	labels: Record<string, string>;
+	name: string;
+	/** How long to wait between tries to delete the builder while Cubicle still uploads its snapshot (R1.18). */
+	retryMs?: number;
+};
+
+/** Runs `build` from its saved phase until it is ready or failed, so a build a restart cut off carries on. */
+export async function buildProject(job: BuildJob) {
+	const { client, project, snapshot, save, labels, name, retryMs = 4000 } = job;
+	let { build } = job;
+	const step = (change: Partial<ProjectBuild>, newSnapshot?: string) => {
+		build = { ...build, ...change };
+		return save(build, newSnapshot);
+	};
+
+	try {
+		for (;;) {
+			if (build.phase === "making") {
+				const params = { size: project.size, labels, baseImage: project.image || undefined };
+				const builder = await client.boxes.create(params, { idempotencyKey: `pi-roam-build-${build.id}` });
+				await step({ phase: "setup", builder: builder.id });
+			} else if (build.phase === "setup") {
+				const setup = ["sh", "-c", cloneAndSetup, "sh", project.repo, project.branch];
+				const { exitCode, log } = await run(client, build.builder, setup, setupLimitSeconds);
+				await step({ log: log.slice(-logLimit) });
+				if (exitCode !== 0) throw new Error(`Setup exited with code ${exitCode}.`);
+				await step({ phase: "snapshotting" });
+			} else if (build.phase === "snapshotting") {
+				const options = { includeMemory: false, idempotencyKey: `pi-roam-snapshot-${build.id}` };
+				const made = await client.boxes.snapshot(build.builder, name, options);
+				await step({ phase: "deleting", snapshot: made.id });
+			} else if (build.phase === "deleting") {
+				await deleteBuilder(client, build.builder, retryMs);
+				await step({ phase: "ready", builder: "", snapshot }, build.snapshot);
+			} else {
+				break;
+			}
+		}
+	} catch (error) {
+		// Leave nothing behind but the snapshot chat Boxes use now.
+		if (build.builder !== "") await client.boxes.delete(build.builder).catch(unlessNotFound);
+		if (build.phase === "deleting") await client.snapshots.delete(build.snapshot).catch(unlessNotFound);
+		const log = `${build.log}${error instanceof Error ? error.message : String(error)}`;
+		return step({ phase: "failed", builder: "", log: log.slice(-logLimit) });
+	}
+
+	// The build is ready; a throw here leaves it ready, and a rerun deletes the replaced snapshot again.
+	if (build.phase === "ready" && build.snapshot !== "") {
+		await client.snapshots.delete(build.snapshot).catch(unlessNotFound);
+		await step({ snapshot: "" });
+	}
+}
+
+/** Deletes the builder, trying again every `retryMs` for up to 2 minutes while Cubicle refuses. */
+async function deleteBuilder(client: CubicleClient, builder: string, retryMs: number) {
+	for (let waited = 0; ; waited += retryMs) {
+		try {
+			return await client.boxes.delete(builder);
+		} catch (error) {
+			if (waited >= builderDeleteLimitMs) throw error;
+			await new Promise((resolve) => setTimeout(resolve, retryMs));
+		}
+	}
+}
+
+/** A `catch` that lets a 404 pass: what it deleted is gone already. */
+const unlessNotFound = (error: unknown) => {
+	if (!(error instanceof CubicleApiError && error.status === 404)) throw error;
+};

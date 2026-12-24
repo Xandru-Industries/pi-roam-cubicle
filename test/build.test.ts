@@ -1,0 +1,69 @@
+// The project build: a builder Box clones and sets up the repo, its disk becomes the snapshot, and the builder goes.
+
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+import { Cubicle } from "@cubicle-hq/sdk";
+import type { ProjectBuild } from "../src/contract.ts";
+import { buildProject } from "../src/server/project.ts";
+import { type FakeBox, type FakeSnapshot, fakeCubicle } from "./fake-cubicle.ts";
+
+const org = "acme";
+const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: org }, permissions: ["boxes:exec"] };
+const helloWorld = { repo: "octocat/Hello-World", branch: "master", size: "small", image: "debian-cloud" } as const;
+const snapshotName = "pi-roam-hello-world";
+const buildId = "build-1";
+const notBuilt: ProjectBuild = { phase: "idle", id: "", builder: "", snapshot: "", log: "" };
+// Polls and retries every 10 ms, so a refused delete doesn't wait the build's 4 s.
+const fastMs = 10;
+
+let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
+afterEach(() => cubicle?.close());
+
+type BuildSetup = { build: ProjectBuild; snapshot?: string } & Omit<Parameters<typeof fakeCubicle>[0], "connection">;
+
+/** Runs Hello World's `build` against a fake holding the rest of the setup; returns the fake and what was saved. */
+async function built({ build, snapshot = "", ...fake }: BuildSetup) {
+	cubicle = await fakeCubicle({ connection, ...fake });
+	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org, pollIntervalMs: fastMs });
+	const saved = { build, snapshot };
+	const save = async (next: ProjectBuild, newSnapshot = saved.snapshot) => {
+		Object.assign(saved, { build: next, snapshot: newSnapshot });
+	};
+
+	const project = helloWorld;
+	await buildProject({ client, project, build, snapshot, save, labels: {}, name: snapshotName, retryMs: fastMs });
+	return { fake: cubicle, saved };
+}
+
+test("given a new build whose builder delete is refused twice while uploading, it ends ready on a new disk-only snapshot with the builder and old snapshot gone", async () => {
+	const previous: FakeSnapshot = { id: "snapshot-before", name: snapshotName, includeMemory: false };
+	const { fake, saved } = await built({
+		build: { ...notBuilt, phase: "making", id: buildId },
+		snapshot: previous.id,
+		snapshots: [previous],
+		deletesRefusedWhileUploading: 2,
+	});
+
+	assert.equal(fake.made.length, 1);
+	assert.deepEqual(fake.commands[0]?.slice(-2), [helloWorld.repo, helloWorld.branch]);
+	assert.deepEqual(fake.boxes, []);
+	assert.deepEqual(fake.snapshots, [{ id: saved.snapshot, name: snapshotName, includeMemory: false }]);
+	assert.equal(saved.build.phase, "ready");
+});
+
+test("given a build cut off after setup, the rerun makes no Box, runs nothing and snapshots the same builder", async () => {
+	// A UUID, since the SDK reads any other reference as a Box name in the org.
+	const builder: FakeBox = {
+		id: "11111111-1111-4111-8111-111111111111",
+		name: "builder",
+		size: "small",
+		state: "running",
+	};
+	const cutOffAfterSetup: ProjectBuild = { ...notBuilt, phase: "snapshotting", id: buildId, builder: builder.id };
+	const { fake, saved } = await built({ build: cutOffAfterSetup, boxes: [builder] });
+
+	assert.deepEqual({ made: fake.made, commands: fake.commands }, { made: [], commands: [] });
+	assert.deepEqual(fake.boxes, []);
+	assert.deepEqual(fake.snapshots, [{ id: saved.snapshot, name: snapshotName, includeMemory: false }]);
+	assert.equal(saved.build.phase, "ready");
+});
