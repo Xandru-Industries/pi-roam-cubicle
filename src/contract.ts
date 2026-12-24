@@ -349,6 +349,46 @@ export const CubiclePreview = boxesPlugin.thing("preview", {
 export type CubiclePreviewId = IdOf<typeof CubiclePreview>;
 export const CubiclePreviewId = str<CubiclePreviewId>();
 
+/** How a Box-per-chat project makes its chats' Boxes: the repo and branch they check out, and the Box's settings. */
+export const ProjectSettings = obj({
+	repo: str({ max: 256 }),
+	branch: str({ max: 256 }),
+	size: BoxSize,
+	image: BaseImage,
+	/** Give each chat its own Box. */
+	perChat: bool(),
+	environment: str({ max: 128 }),
+});
+export type ProjectSettings = Static<typeof ProjectSettings>;
+
+/** The settings a save changes; the ones left out keep their value. */
+export const ProjectChange = obj({
+	repo: opt(str({ max: 256 })),
+	branch: opt(str({ max: 256 })),
+	size: opt(BoxSize),
+	image: opt(BaseImage),
+	perChat: opt(bool()),
+	environment: opt(str({ max: 128 })),
+});
+export type ProjectChange = Static<typeof ProjectChange>;
+
+/** A Box-per-chat project: one per place, the nearest applying; every chat below holds it for its agents. */
+export const CubicleProject = boxesPlugin.thing("project", {
+	version: 1,
+	override: true,
+	make: { atLeast: editor, for: "people" },
+	state: { settings: ProjectSettings },
+	methods: { change: method(ProjectChange, nul()) },
+	ticks: {
+		chat: { label: messages.message("tickProjectChat"), for: "agents", atLeast: participant, gives: ["settings"] },
+		read: { label: messages.message("tickProjectRead"), for: "people", atLeast: viewer, gives: ["settings"] },
+		edit: { label: messages.message("tickProjectEdit"), for: "people", atLeast: editor, gives: ["read", "change"] },
+	},
+});
+
+export type CubicleProjectId = IdOf<typeof CubicleProject>;
+export const CubicleProjectId = str<CubicleProjectId>();
+
 // Server contributions only. The source owns consent and can only publish to its fixed policy.
 export type ProxySource = {
 	rule: ProxyRule;

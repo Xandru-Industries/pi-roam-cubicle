@@ -1,6 +1,7 @@
-// Durable Chord document store for Cubicle account settings and registered Cubicle Boxes.
+// Durable Chord document store for Cubicle account settings, registered Cubicle Boxes and Box-per-chat projects.
 // Never stores the Cubicle API key itself—only its opaque `pi.secrets` token.
 
+import { randomUUID } from "node:crypto";
 import {
 	arr,
 	type FacetHost,
@@ -14,7 +15,16 @@ import {
 	type Static,
 	str,
 } from "@earendil-works/pi-roam/v1";
-import { BaseImage, BoxSize, CubicleAccountId, CubicleBoxId, CubiclePreviewId } from "../contract.ts";
+import {
+	BaseImage,
+	BoxSize,
+	CubicleAccountId,
+	CubicleBoxId,
+	CubiclePreviewId,
+	CubicleProjectId,
+	ProjectChange,
+	ProjectSettings,
+} from "../contract.ts";
 import { boxesPlugin } from "../plugin.ts";
 
 export const ManagedIdentity = obj({
@@ -138,24 +148,51 @@ const Previews = boxesPlugin.document("previews", {
 	checkpointWhen: () => true,
 });
 
-const Meta = boxesPlugin.document("meta", {
-	schema: obj({ activeAccount: str() }),
+const Projects = boxesPlugin.document("projects", {
+	schema: ProjectSettings,
 	version: 1,
 	keyed: true,
 	persist: true,
-	initial: () => ({ activeAccount: "" }),
+	initial: (): ProjectSettings => ({
+		repo: "",
+		branch: "",
+		size: "default",
+		image: "debian-cloud",
+		perChat: false,
+		environment: "",
+	}),
+	checkpointWhen: () => true,
+});
+
+/** `installId` names this Pi on the Boxes it makes; "" until `CubicleStore.installId` first reads it. */
+const StoredMeta = obj({ activeAccount: str(), installId: str() });
+
+const Meta = boxesPlugin.document("meta", {
+	schema: StoredMeta,
+	version: 2,
+	migrate(old, from) {
+		if (from !== 1) throw new Error("Unsupported Cubicle meta version");
+
+		// SAFETY: meta v1 held only activeAccount; Chord checks the result against v2.
+		return { ...(old as { activeAccount: string }), installId: "" };
+	},
+	keyed: true,
+	persist: true,
+	initial: () => ({ activeAccount: "", installId: "" }),
 	checkpointWhen: () => true,
 });
 
 /** Local store contract served on the Pi Roam server. */
 export const CubicleStore = boxesPlugin.local("store", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
-		meta: keyed(obj({ activeAccount: str() })),
+		meta: keyed(StoredMeta),
 		accounts: keyed(StoredAccount),
 		boxes: keyed(StoredBox),
 		previews: keyed(StoredPreview),
+		projects: keyed(ProjectSettings),
+		installId: method(obj({}), str()),
 		setActiveAccount: method(obj({ account: str() }), nul()),
 		setAccount: method(obj({ thing: CubicleAccountId, account: StoredAccount }), nul()),
 		clearAccount: method(obj({ thing: CubicleAccountId }), nul()),
@@ -164,6 +201,8 @@ export const CubicleStore = boxesPlugin.local("store", {
 		clearBox: method(obj({ thing: CubicleBoxId }), nul()),
 		setPreview: method(obj({ thing: CubiclePreviewId, preview: StoredPreview }), nul()),
 		clearPreview: method(obj({ thing: CubiclePreviewId }), nul()),
+		setProject: method(obj({ thing: CubicleProjectId, change: ProjectChange }), nul()),
+		clearProject: method(obj({ thing: CubicleProjectId }), nul()),
 	},
 });
 
@@ -174,11 +213,22 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const accounts = self.document(Accounts);
 		const boxes = self.document(Boxes);
 		const previews = self.document(Previews);
+		const projects = self.document(Projects);
 		return {
 			meta,
 			accounts,
 			boxes,
 			previews,
+			projects,
+			installId: (_args, ctx) =>
+				meta.change(
+					"default",
+					(draft) => {
+						if (draft.installId === "") draft.installId = randomUUID();
+						return draft.installId;
+					},
+					ctx,
+				),
 			setActiveAccount: async ({ account }, ctx) => {
 				await meta.change(
 					"default",
@@ -267,6 +317,14 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			},
 			clearPreview: async ({ thing }, ctx) => {
 				await previews.retire(thing, ctx);
+				return null;
+			},
+			setProject: async ({ thing, change }, ctx) => {
+				await projects.change(thing, (draft) => Object.assign(draft, change), ctx);
+				return null;
+			},
+			clearProject: async ({ thing }, ctx) => {
+				await projects.retire(thing, ctx);
 				return null;
 			},
 		};

@@ -9,3 +9,8 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 1. On a Pi signed in with the 761511e build, install this build and open **Global → Cubicle**. See **Connected** and **Reconnect to allow deleting Boxes and running commands. This connection lacks boxes:exec and boxes:delete.** A chat on an existing Box still runs `hostname` there.
 2. Choose **Reconnect** and approve in Cubicle. The banner goes away.
 3. With the new token, `GET https://api.cubicle.sh/v1/me` lists `boxes:exec` and `boxes:delete` under `apiKey.connection.permissions`.
+
+## Slice 4: a Box-per-chat project survives a restart
+
+1. In a project's **Settings**, choose **+ New here → Box-per-chat project**. It shows under Things, and **+ New here** no longer offers a second one there.
+2. Restart the Pi (`pi-roam restart`). The project still has its Box-per-chat project. Its repo and branch get fields in slice 5; until then `test/store.test.ts` saves them and restarts.
