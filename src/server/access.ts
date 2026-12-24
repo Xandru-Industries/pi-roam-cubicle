@@ -59,6 +59,7 @@ import { messages } from "../messages.ts";
 import { CubicleTarget } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
 import { cubicleApi, type UseCubicle } from "./api.ts";
+import { make } from "./boxes.ts";
 import type { CubicleClient, CubicleClientFactory } from "./client.ts";
 import { desktopSocket } from "./desktop.ts";
 import { checkProxyEnvironment, describeEnvironment, readEnvironments } from "./environments.ts";
@@ -77,7 +78,7 @@ import {
 } from "./managed.ts";
 import { problemOf } from "./problems.ts";
 import { projectError, publishProject } from "./projects.ts";
-import { CubicleStore, emptyAccount, type StoredAccount, type StoredBox } from "./store.ts";
+import { CubicleStore, emptyAccount, type StoredAccount, type StoredBox, type StoredMade } from "./store.ts";
 
 /** Injectable hooks for `serveAccess` (used by unit tests). */
 export type AccessHooks = {
@@ -848,6 +849,25 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 								{ signal: ctx.abortSignal },
 							);
 							info = await created.info();
+						} else if (input.mode === "snapshot") {
+							const project = await store.projects.get(input.project, ctx);
+							if (!project?.snapshot) throw invalid("args", "cubicle: build the project snapshot first");
+							const { snapshot, size, environment } = project;
+							if (environment && account.managed)
+								await checkProxyEnvironment(client, environment, ctx.abortSignal);
+							const installId = await store.installId({}, ctx);
+							const labels = { ...ROAM_LABEL, "pi-roam-made": installId, "pi-roam-project": input.project };
+							const records = {
+								set: async (key: string, made: StoredMade) => {
+									await store.setMade({ key, made }, ctx);
+								},
+								retire: async (key: string) => {
+									await store.clearMade({ key }, ctx);
+								},
+							};
+							const record = { project: input.project, thing: machine };
+							const spec = { key: input.key, snapshot, size, environment, labels };
+							info = await make({ client, records, record, spec, signal: ctx.abortSignal });
 						} else {
 							const options = { signal: ctx.abortSignal };
 							info = await client.boxes.get(input.boxRef.trim(), options);

@@ -209,6 +209,8 @@ export const CubicleBoxInput = union([
 		mode: lit("attach"),
 		boxRef: str({ min: 1, max: 256 }),
 	}),
+	/** From the project's snapshot; making again with the same `key` gives the same Box. */
+	obj({ mode: lit("snapshot"), project: str<CubicleProjectId>(), key: str({ min: 1, max: 200 }) }),
 ]);
 export type CubicleBoxInput = Static<typeof CubicleBoxInput>;
 
