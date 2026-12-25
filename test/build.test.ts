@@ -4,8 +4,10 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { Cubicle } from "@cubicle-hq/sdk";
 import type { ProjectBuild } from "../src/contract.ts";
-import { type BuildJob, buildProject } from "../src/server/project.ts";
+import { branchHead } from "../src/server/github.ts";
+import { type BuildJob, buildProject, checkBranch } from "../src/server/project.ts";
 import { type FakeBox, type FakeSnapshot, fakeCubicle } from "./fake-cubicle.ts";
+import { fakeGithub } from "./fake-github.ts";
 
 const org = "acme";
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: org }, permissions: ["boxes:exec"] };
@@ -18,8 +20,18 @@ const fastMs = 10;
 
 const previous: FakeSnapshot = { id: "snapshot-before", name: snapshotName, includeMemory: false };
 
+const masterHead = "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d";
+const olderHead = "553c2077f0edc3d5dc5d17262f6aa498e69d6f8e";
+/** The fake's clone prints the commit it got, as the build's clone script does. */
+const cloneOfMaster = (argv: string[]) => (argv.includes(helloWorld.repo) ? `Head: ${masterHead}\n` : "");
+
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
-afterEach(() => cubicle?.close());
+let github: Awaited<ReturnType<typeof fakeGithub>> | undefined;
+afterEach(async () => {
+	await cubicle?.close();
+	await github?.close();
+	delete process.env.GITHUB_API_URL;
+});
 
 type FakeSetup = Omit<Parameters<typeof fakeCubicle>[0], "connection">;
 type BuildSetup = { build: ProjectBuild; snapshot?: string } & Pick<BuildJob, "prepare"> & FakeSetup;
@@ -134,4 +146,31 @@ test("given Cubicle refuses to delete the replaced snapshot, the build stays rea
 		fake.snapshots.map(({ id }) => id),
 		[previous.id, saved.snapshot],
 	);
+});
+
+test("given a clone of master, the build records master's head as the commit it cloned", async () => {
+	const { saved } = await built({ build: { ...notBuilt, phase: "making", id: buildId }, stdoutOf: cloneOfMaster });
+
+	assert.equal(saved.build.head, masterHead);
+});
+
+/** Check branch for Hello World at master against a fake GitHub where master points at `masterHead`. */
+async function checkedAgainst({ lastBuildHead }: { lastBuildHead: string }) {
+	github = await fakeGithub({ token: "", heads: { [`/repos/${helloWorld.repo}/commits/master`]: masterHead } });
+	process.env.GITHUB_API_URL = github.url;
+	const lastBuild: ProjectBuild = { ...notBuilt, phase: "ready", id: buildId, head: lastBuildHead };
+	let buildsStarted = 0;
+	const start = async () => {
+		buildsStarted++;
+	};
+	const { moved } = await checkBranch({ build: lastBuild, readHead: () => branchHead(helloWorld), start });
+	return { moved, buildsStarted };
+}
+
+test("given master still at the head the last build cloned, Check branch starts no build", async () => {
+	assert.deepEqual(await checkedAgainst({ lastBuildHead: masterHead }), { moved: false, buildsStarted: 0 });
+});
+
+test("given master moved past the head the last build cloned, Check branch starts one build", async () => {
+	assert.deepEqual(await checkedAgainst({ lastBuildHead: olderHead }), { moved: true, buildsStarted: 1 });
 });

@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { CubicleApiError } from "@cubicle-hq/sdk";
 import {
+	type Ctx,
 	contribute,
 	type FacetHost,
 	invalid,
@@ -20,7 +21,7 @@ import { CubicleProject, CubicleProjectId, type ProjectBuild, type ProjectSettin
 import { boxesPlugin } from "../plugin.ts";
 import { cubicleApi } from "./api.ts";
 import type { CubicleClient } from "./client.ts";
-import { handProjectToken, pemOf } from "./github.ts";
+import { handProjectToken, pemOf, projectHead } from "./github.ts";
 import { installResume, installServices, run } from "./on-box.ts";
 import { parseServices, readServicesFile } from "./services.ts";
 import { CubicleStore } from "./store.ts";
@@ -45,6 +46,12 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 			const builds = self.get(ProjectBuilds, {});
 			const secrets = self.get(Secrets, {});
 			const value = store.projects.at(thing);
+			const withRepo = async (ctx: Ctx) => {
+				const project = await store.projects.get(thing, ctx);
+				if (!project?.repo) throw invalid("args", "cubicle: set the project's repository first");
+				return project;
+			};
+			const startBuild = (ctx: Ctx) => builds.start({ thing, id: randomUUID() }, ctx);
 			return {
 				settings: () => value,
 				change: (change, ctx) => store.setProject({ thing, change }, ctx),
@@ -56,9 +63,16 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 					return null;
 				},
 				build: async (_args, ctx) => {
-					if (!(await store.projects.get(thing, ctx))?.repo)
-						throw invalid("args", "cubicle: set the project's repository first");
-					return builds.start({ thing, id: randomUUID() }, ctx);
+					await withRepo(ctx);
+					return startBuild(ctx);
+				},
+				checkBranch: async (_args, ctx) => {
+					const project = await withRepo(ctx);
+					const readHead = () => projectHead({ secrets, thing, project }, ctx);
+					const start = async () => {
+						await startBuild(ctx);
+					};
+					return checkBranch({ build: project.build, readHead, start });
 				},
 			};
 		},
@@ -122,11 +136,13 @@ const setupLimitSeconds = 30 * 60;
 const builderDeleteLimitMs = 2 * 60_000;
 const logLimit = 8000;
 
-// Clones github.com/$1 at branch $2, or its default branch when $2 is "", then runs .agents/setup if the repo has one.
+// Clones github.com/$1 at branch $2, or its default branch when $2 is "", prints the commit it got, then runs
+// .agents/setup if the repo has one.
 const cloneAndSetup = `set -e
 rm -rf ${repoFolder}
 git clone --depth 1 \${2:+--branch "$2"} "https://github.com/$1.git" ${repoFolder}
 cd ${repoFolder}
+echo "Head: $(git rev-parse HEAD)"
 if [ -e .agents/setup ]; then chmod +x .agents/setup; ./.agents/setup; fi`;
 
 /** What a build needs: what to build, the build so far, where to save each phase, and how to label and name. */
@@ -169,7 +185,7 @@ export async function buildProject(job: BuildJob) {
 				await prepare?.(build.builder);
 				const setup = ["sh", "-c", cloneAndSetup, "sh", project.repo, project.branch];
 				const { exitCode, log } = await run(client, build.builder, setup, setupLimitSeconds);
-				await step({ log: log.slice(-logLimit) });
+				await step({ log: log.slice(-logLimit), head: /^Head: (\w+)$/m.exec(log)?.[1] ?? "" });
 				if (exitCode !== 0) {
 					failed = "setupFailed";
 					throw new Error(`Setup exited with code ${exitCode}.`);
@@ -215,6 +231,15 @@ export async function buildProject(job: BuildJob) {
 			await step({ log: `${build.log}${left}`.slice(-logLimit) });
 		}
 	}
+}
+
+type CheckBranch = { build: ProjectBuild; readHead: () => Promise<string>; start: () => Promise<void> };
+
+/** Starts a build if the branch head isn't the commit the last build cloned; answers whether it did. */
+export async function checkBranch({ build, readHead, start }: CheckBranch) {
+	const moved = (await readHead()) !== build.head;
+	if (moved) await start();
+	return { moved };
 }
 
 const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));

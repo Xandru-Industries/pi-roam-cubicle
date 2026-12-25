@@ -1,11 +1,13 @@
-// Live project build: octocat/Hello-World gives a disk-only snapshot, and the builder Box is gone. A later build whose
-// .agents/setup exits 1 ends Setup failed and keeps that snapshot.
+// Live project build: octocat/Hello-World gives a disk-only snapshot, and the builder Box is gone. Check branch, reading
+// GitHub without a token, rebuilds once the project's branch points at another commit. A later build whose
+// .agents/setup exits 1 ends Setup failed and keeps the last snapshot.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Cubicle } from "@cubicle-hq/sdk";
 import type { ProjectBuild } from "../../src/contract.ts";
-import { buildProject } from "../../src/server/project.ts";
+import { branchHead } from "../../src/server/github.ts";
+import { buildProject, checkBranch } from "../../src/server/project.ts";
 import { cubicle, liveLabels as labels, liveBoxes, liveKey, liveRun, liveSnapshots } from "./live.ts";
 
 const helloWorld = { repo: "octocat/Hello-World", branch: "master", size: "small", image: "debian-cloud" } as const;
@@ -34,8 +36,8 @@ failingClient.boxes.exec = (box, argv, options) =>
 		options,
 	);
 
-// The first build's snapshot, which the failing build must keep.
-let readySnapshot = "";
+// The last ready build, which Check branch compares with and the failing build must keep.
+let ready = newBuild({ id: "", snapshot: "" }).saved;
 
 test("given octocat/Hello-World, a build ends ready with this run's snapshot, disk only, and no builder left", async () => {
 	const { saved, ...job } = newBuild({ id: liveRun, snapshot: "" });
@@ -43,7 +45,7 @@ test("given octocat/Hello-World, a build ends ready with this run's snapshot, di
 	// live.ts deletes this run's Boxes and snapshots when the file ends.
 	await buildProject({ client: cubicle, project: helloWorld, ...job, labels, name: liveRun });
 	const snapshots = await liveSnapshots();
-	readySnapshot = saved.snapshot;
+	ready = saved;
 
 	assert.equal(saved.build.phase, "ready", saved.build.log);
 	assert.deepEqual(
@@ -53,18 +55,38 @@ test("given octocat/Hello-World, a build ends ready with this run's snapshot, di
 	assert.deepEqual(await liveBoxes(), []);
 });
 
+test("given a build of master, Check branch starts none until the project's branch is test, then rebuilds from test", async () => {
+	const testBranch = { ...helloWorld, branch: "test" };
+	const testHead = "b3cbd5bbd7e81436d2eee04537ea2b4c0cad4cdf";
+	const rebuild = newBuild({ id: `${liveRun}-rebuild`, snapshot: ready.snapshot });
+	const start = () => buildProject({ client: cubicle, project: testBranch, ...rebuild, labels, name: liveRun });
+
+	const onMaster = await checkBranch({ build: ready.build, readHead: () => branchHead(helloWorld), start });
+	const onTest = await checkBranch({ build: ready.build, readHead: () => branchHead(testBranch), start });
+
+	assert.deepEqual({ onMaster, onTest }, { onMaster: { moved: false }, onTest: { moved: true } });
+	assert.equal(rebuild.saved.build.phase, "ready", rebuild.saved.build.log);
+	assert.equal(rebuild.saved.build.head, testHead);
+	assert.deepEqual(
+		(await liveSnapshots()).map(({ id }) => id),
+		[rebuild.saved.snapshot],
+	);
+	ready = rebuild.saved;
+});
+
 test("given a ready build, a build whose .agents/setup exits 1 ends Setup failed with its log and keeps the ready snapshot", async () => {
-	const { saved, ...job } = newBuild({ id: `${liveRun}-failing`, snapshot: readySnapshot });
+	const { saved, ...job } = newBuild({ id: `${liveRun}-failing`, snapshot: ready.snapshot });
 
 	await buildProject({ client: failingClient, project: helloWorld, ...job, labels, name: liveRun });
 
 	assert.equal(saved.build.phase, "setupFailed", saved.build.log);
-	// The log holds the setup's stdout, then its stderr (git's clone lines), then why the build stopped.
-	assert.match(saved.build.log, /^setup fails on purpose\n[\s\S]*Setup exited with code 1\.$/);
-	assert.equal(saved.snapshot, readySnapshot);
+	// The log holds the setup's stdout (the commit cloned, then the setup's line), then its stderr (git's clone lines),
+	// then why the build stopped.
+	assert.match(saved.build.log, /^Head: \w+\nsetup fails on purpose\n[\s\S]*Setup exited with code 1\.$/);
+	assert.equal(saved.snapshot, ready.snapshot);
 	assert.deepEqual(
 		(await liveSnapshots()).map(({ id }) => id),
-		[readySnapshot],
+		[ready.snapshot],
 	);
 	assert.deepEqual(await liveBoxes(), []);
 });

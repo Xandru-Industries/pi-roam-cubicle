@@ -49,26 +49,45 @@ export async function repoToken(app: GithubApp, repo: string) {
 	return answer.token;
 }
 
-type HandProject = {
-	client: CubicleClient;
-	secrets: Reference<typeof Secrets>;
-	thing: CubicleProjectId;
-	project: ProjectSettings;
-};
+type ProjectApp = { secrets: Reference<typeof Secrets>; thing: CubicleProjectId; project: ProjectSettings };
 
-/** Hands Box `boxId` a token for the project's repo, when the project has a GitHub App; otherwise does nothing. */
-export async function handProjectToken(
-	{ client, secrets, thing, project }: HandProject,
-	boxId: string,
-	ctx: Ctx,
-): Promise<void> {
+/** A one-hour token for the project's repo from its GitHub App, or undefined when the project has no App. */
+async function projectToken({ secrets, thing, project }: ProjectApp, ctx: Ctx) {
 	const { githubAppId: appId, githubInstallation: installationId, githubKey, repo } = project;
-	if (githubKey === "") return;
-	const token = await withSecret(
+	if (githubKey === "") return undefined;
+	return withSecret(
 		secrets,
 		{ thing, token: githubKey },
 		(key) => repoToken({ appId, installationId, privateKey: new TextDecoder().decode(key) }, repo),
 		ctx,
 	);
-	await handToken(client, boxId, token);
+}
+
+/** Hands Box `boxId` a token for the project's repo, when the project has a GitHub App; otherwise does nothing. */
+export async function handProjectToken(
+	{ client, ...app }: ProjectApp & { client: CubicleClient },
+	boxId: string,
+	ctx: Ctx,
+): Promise<void> {
+	const token = await projectToken(app, ctx);
+	if (token !== undefined) await handToken(client, boxId, token);
+}
+
+/** Each part of `path` URL-encoded, keeping its slashes. */
+const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
+
+/** The commit `branch` of `repo` points at, the default branch's when `branch` is ""; `token` reads a private repo. */
+export async function branchHead({ repo, branch }: Pick<ProjectSettings, "repo" | "branch">, token?: string) {
+	const headers: Record<string, string> = { accept: "application/vnd.github.sha" };
+	if (token !== undefined) headers.authorization = `Bearer ${token}`;
+	const path = `/repos/${encodePath(repo)}/commits/${encodePath(branch || "HEAD")}`;
+	const response = await fetch(`${githubApi()}${path}`, { redirect: "error", headers });
+	const head = (await response.text()).trim();
+	if (!response.ok) throw new Error(`GitHub gave no head for ${repo}: ${head || response.statusText}`);
+	return head;
+}
+
+/** The project's branch head, read with its GitHub App's token when it has one. */
+export async function projectHead(app: ProjectApp, ctx: Ctx) {
+	return branchHead(app.project, await projectToken(app, ctx));
 }

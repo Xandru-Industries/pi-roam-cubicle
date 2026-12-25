@@ -36,8 +36,10 @@ const newProject: ProjectSettings = {
 let page: PageStandIns | undefined;
 afterEach(() => page?.close(context));
 
+type Opened = { settings: ProjectSettings; ticks: string[]; branchMoved?: boolean };
+
 /** The page with the project in Pi, held with `ticks`; every `change` is taken and applied to `settings`. */
-async function opened({ settings, ticks }: { settings: ProjectSettings; ticks: string[] }) {
+async function opened({ settings, ticks, branchMoved = true }: Opened) {
 	const value = standInValue(settings);
 	page = await pageStandIns(
 		{
@@ -56,6 +58,7 @@ async function opened({ settings, ticks }: { settings: ProjectSettings; ticks: s
 						return null;
 					},
 					build: async () => null,
+					checkBranch: async () => ({ moved: branchMoved }),
 					setGithubKey: async () => null,
 				})),
 			],
@@ -171,4 +174,13 @@ it("given a build whose setup failed after an earlier one was ready, the page sa
 	assert.ok(await on.screen.findByText("Setup failed"));
 	assert.ok(on.screen.getByText(/New chat Boxes keep the last good snapshot/));
 	assert.equal(on.screen.getByRole("heading", { name: "Setup log" }).nextElementSibling?.textContent, setupLog);
+});
+
+it("given a branch that hasn't moved, choosing Check branch says so", async () => {
+	const readySnapshot = "snapshot-before";
+	const helloWorld: ProjectSettings = { ...newProject, repo: helloWorldRepo, snapshot: readySnapshot };
+	const on = await opened({ settings: helloWorld, ticks: editorTicks, branchMoved: false });
+	await on.user.click(await on.screen.findByRole("button", { name: "Check branch" }));
+
+	assert.ok(await on.screen.findByText("The branch hasn't moved since the last build."));
 });
