@@ -1,0 +1,43 @@
+// Live pause loop: an idle made Box pauses with memory at a tick past its window, and later ticks leave it paused.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { CubicleBoxId } from "../../src/contract.ts";
+import { wakeGate } from "../../src/server/gate.ts";
+import { idleClocks } from "../../src/server/leases.ts";
+import { pauseIdle } from "../../src/server/loop.ts";
+import { cubicle, liveLabels, liveRun } from "./live.ts";
+
+const minute = 60_000;
+const madeKey = `${liveRun}-chat`;
+// SAFETY: a CubicleBoxId is a thing ID string; the loop only passes it back to `saw`.
+const chatMachine = "chat-box-thing" as CubicleBoxId;
+
+// live.ts deletes this run's Boxes when the file ends.
+test("given a made Box idle past its window, a tick pauses it with memory, and two more ticks leave it paused", async () => {
+	// This run's ID stands in for the Pi's install ID, so the loop sees no other Box.
+	const labels = { ...liveLabels, "pi-roam-made": liveRun, "pi-roam-key": madeKey };
+	const box = await cubicle.boxes.create({ size: "small", baseImage: "debian-cloud", labels });
+	const clock = { now: 0 };
+	const clocks = idleClocks({ agentMs: 5 * minute }, () => clock.now);
+	const statesSeen: string[] = [];
+	const tick = () =>
+		pauseIdle({
+			client: cubicle,
+			installId: liveRun,
+			clocks,
+			gate: wakeGate(() => clock.now),
+			machineOf: async (key) => (key === madeKey ? chatMachine : undefined),
+			saw: async (_machine, seen) => void statesSeen.push(seen.state),
+		});
+
+	await tick();
+	clock.now += 6 * minute;
+	await tick();
+	await tick();
+	await tick();
+
+	assert.deepEqual(statesSeen, ["running", "paused", "paused", "paused"]);
+	const { state, memorySaved } = await cubicle.boxes.get(box.id);
+	assert.deepEqual({ state, memorySaved }, { state: "paused", memorySaved: true });
+});

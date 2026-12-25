@@ -64,6 +64,8 @@ import type { CubicleClient, CubicleClientFactory } from "./client.ts";
 import { desktopSocket } from "./desktop.ts";
 import { checkProxyEnvironment, describeEnvironment, readEnvironments } from "./environments.ts";
 import { wakeGate } from "./gate.ts";
+import { idleClocks, idleWindows } from "./leases.ts";
+import { pauseIdle } from "./loop.ts";
 import {
 	type Approval,
 	beginApproval,
@@ -153,6 +155,10 @@ export const CubicleAccess = boxesPlugin.local("access", {
 		refreshBox: method(obj({ machine: CubicleBoxId }), nul()),
 		/** Starts a Box and waits until running. */
 		startBox: method(obj({ machine: CubicleBoxId }), nul()),
+		/** The agent just used the Box (TDD D7). */
+		used: method(obj({ machine: CubicleBoxId }), nul()),
+		/** One tick of the pause loop (TDD D9). */
+		pauseIdle: method(obj({}), nul()),
 		/** Pauses a Box. */
 		pauseBox: method(obj({ machine: CubicleBoxId, includeMemory: opt(bool()) }), nul()),
 		/** Takes a snapshot of a Box. */
@@ -248,6 +254,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 		const pending = new Map<CubicleAccountId, Approval>();
 		const machines = new Set<CubicleBoxId>();
 		const gate = wakeGate();
+		const clocks = idleClocks(idleWindows());
 		async function resetConnections(ctx: Ctx<PiRoamPrincipal>) {
 			await Promise.all([...machines].map((machine) => reconnectMachine(machine, ctx)));
 		}
@@ -941,6 +948,31 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				return null;
 			},
 
+			used: async ({ machine }, ctx) => {
+				clocks.agentWorked((await readBox(machine, ctx)).boxId);
+				return null;
+			},
+			pauseIdle: async (_args, ctx) => {
+				// A Pi that never made a Box has nothing to pause.
+				const installId = (await store.meta.get("default", ctx))?.installId;
+				if (!installId) return null;
+				const machineOf = async (key: string) => {
+					const thing = (await store.made.get(key, ctx))?.thing;
+					// SAFETY: a made record names the CubicleBox thing its make made, or "" without one.
+					return thing ? (thing as CubicleBoxId) : undefined;
+				};
+				// The stored state drives the composer's Wake, so a pause from outside shows it too.
+				const saw = async (machine: CubicleBoxId, info: BoxInfo, paused: boolean) => {
+					const box = await store.boxes.get(machine, ctx);
+					if (box?.boxId === info.id && box.boxState !== info.state)
+						await saveBoxFromInfo(machine, info, box.revision, ctx);
+					// The keeper reconnects, and the gate refuses it.
+					if (paused && machines.has(machine)) await reconnectMachine(machine, ctx);
+				};
+				const tick = { installId, clocks, gate, machineOf, saw, signal: ctx.abortSignal };
+				await withClient(undefined, (client) => pauseIdle({ ...tick, client }), ctx);
+				return null;
+			},
 			pauseBox: async ({ machine, includeMemory }, ctx) => {
 				const box = await readBox(machine, ctx);
 				gate.paused(box.boxId);

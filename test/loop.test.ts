@@ -1,0 +1,80 @@
+// The pause loop: a made Box pauses 5 minutes after the agent's last work, counting its first sight as the agent's work,
+// and the loop never wakes it again.
+
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+import { Cubicle } from "@cubicle-hq/sdk";
+import type { CubicleBoxId } from "../src/contract.ts";
+import { wakeGate } from "../src/server/gate.ts";
+import { idleClocks } from "../src/server/leases.ts";
+import { type PauseTick, pauseIdle } from "../src/server/loop.ts";
+import { type FakeBox, fakeCubicle } from "./fake-cubicle.ts";
+
+const org = "acme";
+const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: org }, permissions: ["boxes:write"] };
+const installId = "this-pi";
+const madeKey = "chat-session-1-1";
+// SAFETY: a CubicleBoxId is a thing ID string; the loop only passes it back to `saw`.
+const chatMachine = "chat-box-thing" as CubicleBoxId;
+const minute = 60_000;
+
+let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
+
+afterEach(() => cubicle?.close());
+
+const thisPisLabels: Record<string, string> = { "pi-roam-made": installId, "pi-roam-key": madeKey };
+
+/** A Box in `state` with `labels`, by default this Pi's made Box under `madeKey`; its ID a UUID, as the SDK needs. */
+const box = ({ state = "running", labels = thisPisLabels } = {}): FakeBox => ({
+	id: crypto.randomUUID(),
+	name: "chat-box",
+	size: "small",
+	state,
+	labels,
+});
+
+/** A loop on a fake clock, with Amp's agent window, over `boxes`; only `madeKey`'s record names a thing. */
+async function loopOver({ boxes }: { boxes: FakeBox[] }) {
+	cubicle = await fakeCubicle({ connection, boxes });
+	const clock = { now: 0 };
+	const clocks = idleClocks({ agentMs: 5 * minute }, () => clock.now);
+	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org, pollIntervalMs: 10 });
+	const pausedByLoop: CubicleBoxId[] = [];
+	const machineOf = async (key: string) => (key === madeKey ? chatMachine : undefined);
+	const saw: PauseTick["saw"] = async (machine, _box, paused) => {
+		if (paused) pausedByLoop.push(machine);
+	};
+	const gate = wakeGate(() => clock.now);
+	const tick = () => pauseIdle({ client, installId, clocks, gate, machineOf, saw });
+	return { fake: cubicle, clock, tick, pausedByLoop };
+}
+
+test("given a Box first seen at a tick, as after a server start or a make, it runs at 4 minutes and is paused at 6", async () => {
+	const chatBox = box();
+	const { fake, clock, tick, pausedByLoop } = await loopOver({ boxes: [chatBox] });
+	await tick();
+
+	clock.now += 4 * minute;
+	await tick();
+	assert.equal(chatBox.state, "running");
+
+	clock.now += 2 * minute;
+	await tick();
+	await tick();
+	assert.deepEqual(
+		{ state: chatBox.state, pausedByLoop, starts: fake.starts },
+		{ state: "paused", pausedByLoop: [chatMachine], starts: [] },
+	);
+});
+
+test("given a builder with no make key and another Pi's Box, both run an hour on", async () => {
+	const builder = box({ labels: { "pi-roam-made": installId } });
+	const otherPisBox = box({ labels: { "pi-roam-made": "another-pi", "pi-roam-key": madeKey } });
+	const { clock, tick } = await loopOver({ boxes: [builder, otherPisBox] });
+	await tick();
+
+	clock.now += 60 * minute;
+	await tick();
+
+	assert.deepEqual([builder.state, otherPisBox.state], ["running", "running"]);
+});
