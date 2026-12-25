@@ -22,8 +22,8 @@ export type FakeBox = { id: string; name: string; size: string; state: string; l
 	lastActivityAt?: string;
 };
 
-/** A snapshot the fake holds, with whether it kept the Box's memory. */
-export type FakeSnapshot = { id: string; name: string; includeMemory: boolean };
+/** A snapshot the fake holds, with whether it kept the Box's memory, and the Box it was taken from. */
+export type FakeSnapshot = { id: string; name: string; includeMemory: boolean; box?: { id: string; name: string } };
 
 type FakeOptions = {
 	connection: FakeConnection;
@@ -41,6 +41,8 @@ type FakeOptions = {
 	exitCodeOf?: (argv: string[]) => number;
 	/** Refuses every snapshot delete, as Cubicle might while it's busy. */
 	refuseSnapshotDeletes?: boolean;
+	/** How many snapshots the org may keep; unlimited by default. */
+	snapshotLimit?: number;
 };
 
 /** The plugin's made records in a map, by make key, as the store keeps them. */
@@ -85,7 +87,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			return json(200, {
 				id: "key-1",
 				identity: `${org}/pi-roam`,
-				orgs: [{ id: "org-1", name: org }],
+				orgs: [{ id: "org-1", name: org, quotas: { maxSavedSnapshots: options.snapshotLimit ?? null } }],
 				apiKey: { id: "key-1", orgId: "org-1", scope: "application", connection },
 				sshGateway: { host: "ssh.cubicle.sh", publicKey: fakeGatewayKey },
 			});
@@ -94,6 +96,10 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			const labels = url.searchParams.getAll("label").map((label) => label.split(":"));
 			const items = boxes.filter((box) => labels.every(([key = "", value]) => box.labels?.[key] === value));
 			return json(200, { items: items.map((box) => ({ ...box, org: { name: org } })), next: null });
+		}
+		if (route === "GET /v1/snapshots") {
+			const items = snapshots.map(({ box = { id: "", name: "" }, ...snapshot }) => ({ ...snapshot, box }));
+			return json(200, { items, next: null });
 		}
 		// Same Idempotency-Key, same Box, as Cubicle answers for 7 days.
 		const repeated = createsByIdempotencyKey.get(String(req.headers["idempotency-key"]));

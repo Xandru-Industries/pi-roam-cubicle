@@ -5,7 +5,7 @@ import { CubicleApiError } from "@cubicle-hq/sdk";
 import { type Ctx, invalid, type PiRoamPrincipal, type Self } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
-import type { BoxSize, CubicleAccountId } from "../contract.ts";
+import type { BoxSize, CubicleAccountId, SnapshotQuota } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { apiEndpoint, type CubicleClient, type CubicleClientFactory, defaultClientFactory } from "./client.ts";
 import { CubicleStore, emptyAccount, type StoredAccount } from "./store.ts";
@@ -78,6 +78,19 @@ export async function raw<T>(key: CubicleKey, method: "GET" | "POST", path: stri
 	if (response.ok) return data as T;
 	const { code = "http_error", message = response.statusText, reason, ...detail } = data.error ?? {};
 	throw new CubicleApiError(response.status, code, message, reason, detail, undefined);
+}
+
+/** The snapshot slots of `org`, or of the key's org when it's "": the limit, and every snapshot holding a slot. */
+export async function snapshotQuota(client: CubicleClient, org: string): Promise<SnapshotQuota> {
+	const me = await client.me();
+	const orgOfKey = org || me.apiKey?.orgId;
+	const max = me.orgs.find(({ id, name }) => id === orgOfKey || name === orgOfKey)?.quotas.maxSavedSnapshots;
+	const holders: SnapshotQuota["holders"] = [];
+	for await (const { id, name, box } of client.snapshots.list()) {
+		holders.push({ id, name, box: box.name, project: name.startsWith("pi-roam-") });
+	}
+	// An unlimited org reads null, which the answer leaves out.
+	return max === null || max === undefined ? { holders } : { max, holders };
 }
 
 type Resize = { boxId: string; size: BoxSize; signal?: AbortSignal | undefined };

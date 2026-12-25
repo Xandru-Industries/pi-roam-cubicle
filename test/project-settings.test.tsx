@@ -7,7 +7,7 @@ import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { type PageStandIns, pageStandIns, standIn, standInValue } from "@earendil-works/pi-roam/v1/testing/page";
 import { useThing } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
-import { CubicleProject, type ProjectChange, type ProjectSettings } from "../src/contract.ts";
+import { CubicleProject, type ProjectChange, type ProjectSettings, type SnapshotQuota } from "../src/contract.ts";
 import { PROJECT_READ, ProjectSettingsPart } from "../src/web/project-settings.tsx";
 
 const pi = ids.workspace("pi");
@@ -36,10 +36,11 @@ const newProject: ProjectSettings = {
 let page: PageStandIns | undefined;
 afterEach(() => page?.close(context));
 
-type Opened = { settings: ProjectSettings; ticks: string[]; branchMoved?: boolean };
+type Opened = { settings: ProjectSettings; ticks: string[]; branchMoved?: boolean; quota?: SnapshotQuota };
+const noSnapshotsOfThree: SnapshotQuota = { max: 3, holders: [] };
 
 /** The page with the project in Pi, held with `ticks`; every `change` is taken and applied to `settings`. */
-async function opened({ settings, ticks, branchMoved = true }: Opened) {
+async function opened({ settings, ticks, branchMoved = true, quota = noSnapshotsOfThree }: Opened) {
 	const value = standInValue(settings);
 	page = await pageStandIns(
 		{
@@ -59,6 +60,7 @@ async function opened({ settings, ticks, branchMoved = true }: Opened) {
 					},
 					build: async () => null,
 					checkBranch: async () => ({ moved: branchMoved }),
+					snapshotQuota: async () => quota,
 					setGithubKey: async () => null,
 				})),
 			],
@@ -183,4 +185,24 @@ it("given a branch that hasn't moved, choosing Check branch says so", async () =
 	await on.user.click(await on.screen.findByRole("button", { name: "Check branch" }));
 
 	assert.ok(await on.screen.findByText("The branch hasn't moved since the last build."));
+});
+
+it("given all 3 slots held, the quota line says 3 of 3 with no free slot, and names this project's snapshot and the Box of another", async () => {
+	const thisProjects = "snapshot-this";
+	const quota: SnapshotQuota = {
+		max: 3,
+		holders: [
+			{ id: thisProjects, name: "pi-roam-project-a", box: "", project: true },
+			{ id: "snapshot-other", name: "pi-roam-project-b", box: "", project: true },
+			{ id: "snapshot-mine", name: "before-change", box: "workbench", project: false },
+		],
+	};
+	const helloWorld: ProjectSettings = { ...newProject, repo: helloWorldRepo, snapshot: thisProjects };
+	const on = await opened({ settings: helloWorld, ticks: viewerTicks, quota });
+
+	assert.ok(await on.screen.findByText("3 of 3 used across the organization"));
+	assert.ok(on.screen.getByText("No free slot: a rebuild needs one, so delete a snapshot first."));
+	assert.ok(on.screen.getByText("This project's snapshot"));
+	assert.ok(on.screen.getByText("pi-roam-project-b"));
+	assert.ok(on.screen.getByText("Taken from workbench"));
 });

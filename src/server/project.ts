@@ -19,7 +19,7 @@ import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { Secrets } from "@earendil-works/pi-roam/v1/server/secrets";
 import { CubicleProject, CubicleProjectId, type ProjectBuild, type ProjectSettings } from "../contract.ts";
 import { boxesPlugin } from "../plugin.ts";
-import { cubicleApi } from "./api.ts";
+import { cubicleApi, snapshotQuota } from "./api.ts";
 import type { CubicleClient } from "./client.ts";
 import { handProjectToken, pemOf, projectHead } from "./github.ts";
 import { installResume, installServices, run } from "./on-box.ts";
@@ -46,6 +46,7 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 			const builds = self.get(ProjectBuilds, {});
 			const secrets = self.get(Secrets, {});
 			const value = store.projects.at(thing);
+			const api = cubicleApi(self);
 			const withRepo = async (ctx: Ctx) => {
 				const project = await store.projects.get(thing, ctx);
 				if (!project?.repo) throw invalid("args", "cubicle: set the project's repository first");
@@ -62,6 +63,8 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 					if (replaced) await secrets.remove({ thing, token: replaced }, ctx);
 					return null;
 				},
+				snapshotQuota: (_args, ctx) =>
+					api.withCubicle(ctx, (client, account) => snapshotQuota(client, account.org)),
 				build: async (_args, ctx) => {
 					await withRepo(ctx);
 					return startBuild(ctx);
