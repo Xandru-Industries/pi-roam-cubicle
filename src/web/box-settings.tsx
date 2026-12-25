@@ -26,6 +26,7 @@ import { CopyField, Resources, useBoxOptions } from "./box-components.tsx";
 import styles from "./cubicle.module.css";
 import { EnvironmentPicker, useAccountManager } from "./environment-picker.tsx";
 import { BoxServices } from "./services.tsx";
+import { BoxSnapshots } from "./snapshots.tsx";
 
 export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsProps<typeof CubicleBox>) {
 	const { t } = useMessages(messages);
@@ -163,6 +164,9 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 					) : null}
 					<ErrorLine text={keeping.error} />
 					<BoxServices edit={edit} boxState={boxState} readOnly={readOnly} />
+					{held.can.restoring && (
+						<BoxSnapshots key={snapshotNote} restoring={held.can.restoring} boxId={boxId} readOnly={readOnly} />
+					)}
 					<ErrorLine
 						text={
 							problemText ? (problem?.details ? `${problemText} (${problem.details})` : problemText) : undefined

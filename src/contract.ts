@@ -241,10 +241,19 @@ export const SnapshotResult = obj({
 });
 export type SnapshotResult = Static<typeof SnapshotResult>;
 
+/** The org's snapshot slots: its limit, absent when unlimited, and the snapshots holding them (R1.27). */
+export const SnapshotQuota = obj({
+	max: opt(int()),
+	/** `project` marks a project snapshot, which a project build names `pi-roam-<project>`. */
+	holders: arr(obj({ id: str(), name: str(), box: str(), boxId: str(), project: bool() })),
+});
+export type SnapshotQuota = Static<typeof SnapshotQuota>;
+
 /** A service from the repo's .amp/services.yaml on a Box: systemd's state for it, and its restarts after an exit. */
 export const BoxService = obj({ name: str(), state: str(), restarts: int(), recentRestarts: int(), healthy: bool() });
 export type BoxService = Static<typeof BoxService>;
 const ServiceName = obj({ name: str({ min: 1, max: 32 }) });
+const SnapshotRef = obj({ snapshot: str({ min: 1, max: 256 }) });
 
 export const DesktopInfo = obj({ managed: bool(), id: str(), image: str(), state: str(), name: str() });
 export type DesktopInfo = Static<typeof DesktopInfo>;
@@ -298,8 +307,19 @@ export const CubicleBox = boxesPlugin.thing("box", {
 		restartService: method(ServiceName, nul()),
 		/** Wakes the Box if paused, then reads a service's last 100 log lines. */
 		serviceLogs: method(ServiceName, str()),
+		/** The org's snapshot slots and the snapshots holding them; this Box's carry its `boxId`. */
+		snapshots: method(obj({}), SnapshotQuota),
+		/** Restores one of this Box's snapshots onto it, in place; a paused Box stays paused. */
+		restore: method(SnapshotRef, nul()),
+		deleteSnapshot: method(SnapshotRef, nul()),
 	},
 	ticks: {
+		restoring: {
+			label: messages.message("tickSnapshots"),
+			for: "people",
+			atLeast: editor,
+			gives: ["snapshots", "restore", "deleteSnapshot"],
+		},
 		desktop: {
 			label: messages.message("tickDesktop"),
 			for: "people",
@@ -441,14 +461,6 @@ export const ProjectSettings = obj({
 	build: ProjectBuild,
 });
 export type ProjectSettings = Static<typeof ProjectSettings>;
-
-/** The org's snapshot slots: its limit, absent when unlimited, and the snapshots holding them (R1.27). */
-export const SnapshotQuota = obj({
-	max: opt(int()),
-	/** `project` marks a project snapshot, which a project build names `pi-roam-<project>`. */
-	holders: arr(obj({ id: str(), name: str(), box: str(), project: bool() })),
-});
-export type SnapshotQuota = Static<typeof SnapshotQuota>;
 
 /** The settings a save changes; the ones left out keep their value. */
 export const ProjectChange = obj({

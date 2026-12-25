@@ -21,6 +21,7 @@ import { messages } from "../messages.ts";
 import { useBoxOptions } from "./box-components.tsx";
 import styles from "./cubicle.module.css";
 import { useAccountManager } from "./environment-picker.tsx";
+import { SlotsLine } from "./snapshots.tsx";
 
 /** What the part reads: its registration's `read` (`web.tsx`). */
 export const PROJECT_READ = ["settings"] as const;
@@ -54,7 +55,6 @@ export function ProjectSettingsPart({
 			(read) => read.kind === "done" && setSlots(read.value),
 		);
 	}, [readQuota, reader, building]);
-	const used = slots?.holders.length ?? 0;
 
 	return (
 		<div className={styles.surface} data-cubicle-project-settings>
@@ -152,10 +152,7 @@ export function ProjectSettingsPart({
 				<>
 					<RowHeading>{t("quotaHeading")}</RowHeading>
 					<RowList>
-						<ValueRow
-							label={slots.max === undefined ? t("quotaUnlimited", used) : t("quotaUsed", used, slots.max)}
-							description={slots.max !== undefined && used >= slots.max ? t("quotaFull") : undefined}
-						/>
+						<SlotsLine slots={slots} />
 						{slots.holders.map(({ id, name, box, project }) => (
 							<ValueRow
 								key={id}

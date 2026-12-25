@@ -86,10 +86,26 @@ export async function snapshotQuota(client: CubicleClient, org: string): Promise
 	const max = (await quotasOf(client, org))?.maxSavedSnapshots;
 	const holders: SnapshotQuota["holders"] = [];
 	for await (const { id, name, box } of client.snapshots.list()) {
-		holders.push({ id, name, box: box.name, project: name.startsWith("pi-roam-") });
+		holders.push({ id, name, box: box.name, boxId: box.id, project: name.startsWith("pi-roam-") });
 	}
 	// An unlimited org reads null, which the answer leaves out.
 	return max === null || max === undefined ? { holders } : { max, holders };
+}
+
+/** Snapshot `id`, once it's one taken from Box `boxId`: a Box's page acts only on its own snapshots. */
+export async function snapshotOf(client: CubicleClient, boxId: string, id: string, signal?: AbortSignal) {
+	const snapshot = await client.snapshots.get(id, { signal });
+
+	if (snapshot.box.id !== boxId) throw invalid("args", `cubicle: snapshot ${id} wasn't taken from this Box`);
+
+	return snapshot;
+}
+
+/** Restores `snapshot` onto Box `boxId`; a running Box boots again from it and a paused one stays paused (no wake). */
+export async function restoreSnapshot(client: CubicleClient, boxId: string, snapshot: string, signal?: AbortSignal) {
+	await snapshotOf(client, boxId, snapshot, signal);
+
+	return client.snapshots.restore(snapshot, { signal });
 }
 
 /** The quotas of `org`, or of the key's org when it's "". */

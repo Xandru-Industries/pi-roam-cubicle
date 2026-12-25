@@ -76,6 +76,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 	const starts: string[] = [];
 	/** Each preview the plugin opened, in order. */
 	const previews: { boxId: string; port: number }[] = [];
+	const restores: string[] = []; // the ID of each snapshot the plugin restored, in order
 	const createsByIdempotencyKey = new Map<string, FakeBox>();
 
 	const server = createServer(async (req, res) => {
@@ -129,6 +130,16 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		if (snapshot) {
 			snapshots.splice(snapshots.indexOf(snapshot), 1);
 			return res.writeHead(204).end();
+		}
+		const asked = snapshots.find((each) => url.pathname.startsWith(`/v1/snapshots/${each.id}`));
+		const source = boxes.find((each) => each.id === asked?.box?.id);
+
+		if (asked && req.method === "GET")
+			return json(200, { box: { id: "", name: "" }, ...asked, state: "complete", memorySaved: asked.includeMemory });
+
+		if (asked && source && route.endsWith("/restore")) {
+			restores.push(asked.id);
+			return json(200, { labels: {}, ...source, org: { name: org }, memorySaved: false, failure: null });
 		}
 
 		const [, method, id, action] = /^(GET|POST|PUT|PATCH|DELETE) \/v1\/boxes\/([^/]+)\/?(\w*)$/.exec(route) ?? [];
@@ -217,6 +228,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		files,
 		starts,
 		previews,
+		restores,
 		refuseDeletes(count: number) {
 			deletesToRefuse = count;
 		},
