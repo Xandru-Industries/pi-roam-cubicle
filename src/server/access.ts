@@ -43,6 +43,7 @@ import {
 	CubicleAccountId,
 	CubicleBoxId,
 	CubicleBoxInput,
+	type CubicleProjectId,
 	DesktopInfo,
 	ListedRemoteBox,
 	PollConnect,
@@ -83,7 +84,7 @@ import {
 } from "./managed.ts";
 import { problemOf } from "./problems.ts";
 import { projectError, publishProject } from "./projects.ts";
-import { CubicleStore, emptyAccount, type StoredAccount, type StoredBox } from "./store.ts";
+import { CubicleStore, emptyAccount, type StoredAccount, type StoredBox, type StoredMade } from "./store.ts";
 
 /** Injectable hooks for `serveAccess` (used by unit tests). */
 export type AccessHooks = {
@@ -260,6 +261,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 		const gate = wakeGate();
 		const clocks = idleClocks(idleWindows());
 		const pauseRefusals = new Map<string, number>();
+		const tokenHands = new Map<string, number>();
 		let sweptAt = Number.NEGATIVE_INFINITY;
 		const madeRecords = (ctx: Ctx) => storedRecords(store, ctx);
 		async function resetConnections(ctx: Ctx<PiRoamPrincipal>) {
@@ -984,7 +986,19 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				if (sweep) sweptAt = Date.now();
 				const records = madeRecords(ctx);
 				const tick = { installId, clocks, gate, records, saw, refusals: pauseRefusals, signal: ctx.abortSignal };
-				await withClient(undefined, (client) => pauseIdle({ ...tick, sweep, client }), ctx);
+				const pause = (client: CubicleClient) => {
+					const hand = async ({ project }: StoredMade, boxId: string) => {
+						// SAFETY: a made record's project names the CubicleProject thing its Box was made for.
+						const thing = project as CubicleProjectId;
+						const settings = thing ? await store.projects.get(thing, ctx) : undefined;
+
+						if (settings) await handProjectToken({ client, secrets, thing, project: settings }, boxId, ctx);
+					};
+
+					return pauseIdle({ ...tick, sweep, client, rehand: { handed: tokenHands, hand } });
+				};
+
+				await withClient(undefined, pause, ctx);
 				return null;
 			},
 

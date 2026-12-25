@@ -21,7 +21,7 @@ import { boxesPlugin } from "../plugin.ts";
 import { cubicleApi } from "./api.ts";
 import type { CubicleClient } from "./client.ts";
 import { handProjectToken, pemOf } from "./github.ts";
-import { run } from "./on-box.ts";
+import { installResume, run } from "./on-box.ts";
 import { CubicleStore } from "./store.ts";
 
 const BuildArgs = obj({ thing: CubicleProjectId, id: str() });
@@ -168,6 +168,8 @@ export async function buildProject(job: BuildJob) {
 				const { exitCode, log } = await run(client, build.builder, setup, setupLimitSeconds);
 				await step({ log: log.slice(-logLimit) });
 				if (exitCode !== 0) throw new Error(`Setup exited with code ${exitCode}.`);
+				// The snapshot keeps the unit, so every Box made from it runs .agents/resume when it boots.
+				await installResume(client, build.builder);
 				await step({ phase: "snapshotting" });
 			} else if (build.phase === "snapshotting") {
 				const options = { includeMemory: false, idempotencyKey: `pi-roam-snapshot-${build.id}` };

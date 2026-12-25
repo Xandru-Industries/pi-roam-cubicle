@@ -2,6 +2,7 @@
 // of its clocks' windows. Cubicle's own idle timer never fires under Pi Roam's traffic (R1.10), so this is the rule.
 // A Box kept awake gets a no-op command once Cubicle's last activity is 10 minutes old, so its backstop waits (R2.2).
 // The record keeps when each Box was last awake, and a sweep deletes a paused Box unused for 7 days (PRD D7).
+// A running Box gets a fresh git token once the loop sees it come back, and again every 45 minutes (TDD D12).
 
 import { type BoxInfo, CubicleBoxError } from "@cubicle-hq/sdk";
 import {
@@ -30,6 +31,8 @@ const unusedMs = 7 * 24 * 60 * 60_000;
 export const sweepEveryMs = 60 * 60_000;
 /** Refused pauses in a row before one is reported (R2.8). */
 const refusalsReported = 3;
+/** How long a handed git token serves before the loop hands another; GitHub's last an hour. */
+const handEveryMs = 45 * 60_000;
 
 /** When the sweep deletes `record`'s Box: 7 days after its last use; "" when kept, or before the loop first saw it. */
 export const deleteAfter = ({ keep, lastUsedAt }: StoredMade) =>
@@ -49,9 +52,17 @@ export type PauseTick = {
 	saw(machine: CubicleBoxId, box: BoxInfo, paused: boolean): Promise<void>;
 	/** How many ticks in a row each Box, by Cubicle Box ID, refused its pause as starting. */
 	refusals: Map<string, number>;
+	/** Hands a running Box its git token: when the loop sees it come back, and every 45 minutes. */
+	rehand?: TokenHands;
 	now?: () => number;
 	report?: typeof reportError;
 	signal?: AbortSignal | undefined;
+};
+
+export type TokenHands = {
+	/** When the loop last handed each running Box, by Cubicle Box ID; a Box seen not running leaves it. */
+	handed: Map<string, number>;
+	hand(record: StoredMade, boxId: string): Promise<void>;
 };
 
 /**
@@ -94,6 +105,8 @@ export async function pauseIdle(tick: PauseTick) {
 
 		if (box.state !== "running" || !idle) {
 			refusals.delete(box.id);
+
+			if (tick.rehand) await rehand(tick.rehand, record, box, now(), report);
 			const lastActivity = Date.parse(box.lastActivityAt ?? "");
 
 			if (box.state === "running" && now() - lastActivity >= touchAfterMs)
@@ -116,6 +129,30 @@ export async function pauseIdle(tick: PauseTick) {
 
 			if (!starting || inARow >= refusalsReported) report(`cubicle: pausing idle box ${box.id}`, error);
 		}
+	}
+}
+
+/**
+ * Hands a running `box` its token unless this loop did in the last 45 minutes; a Box not running loses its turn, so it
+ * gets one as soon as it's seen back. A failed hand is reported and tried again at the next tick.
+ */
+async function rehand(
+	{ handed, hand }: TokenHands,
+	record: StoredMade,
+	box: BoxInfo,
+	at: number,
+	report: typeof reportError,
+) {
+	if (box.state !== "running") return void handed.delete(box.id);
+
+	const handedAt = handed.get(box.id);
+	if (handedAt !== undefined && at - handedAt < handEveryMs) return;
+
+	try {
+		await hand(record, box.id);
+		handed.set(box.id, at);
+	} catch (error) {
+		report(`cubicle: handing box ${box.id} its git token`, error);
 	}
 }
 

@@ -78,3 +78,13 @@ test("given a prepare step, such as the git token's hand-off, it readies the bui
 	assert.deepEqual(prepared, [{ builder: fake.made[0]?.id, commandsBefore: 0 }]);
 	assert.deepEqual(fake.commands[0]?.slice(-2), [helloWorld.repo, helloWorld.branch]);
 });
+
+test("given a build whose setup passes, the builder installs the resume unit before its snapshot", async () => {
+	const { fake, saved } = await built({ build: { ...notBuilt, phase: "making", id: buildId } });
+
+	const [clone, resumeInstall] = fake.commands;
+	assert.deepEqual(clone?.slice(-2), [helloWorld.repo, helloWorld.branch]);
+	assert.match(resumeInstall?.join(" ") ?? "", /systemctl enable cubicle-pi-resume\.service/);
+	assert.match(resumeInstall?.join(" ") ?? "", /ExecStart=\/home\/cubicle\/repo\/\.agents\/resume/);
+	assert.equal(saved.build.phase, "ready");
+});

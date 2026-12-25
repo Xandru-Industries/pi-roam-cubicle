@@ -24,3 +24,30 @@ export async function handToken(client: CubicleClient, boxId: string, token: str
 	if (exitCode !== 0) throw new Error(`Setting up git's credential helper failed: ${log}`);
 	await client.boxes.files(boxId).write(gitTokenPath, token);
 }
+
+// Runs the repo's .agents/resume as `cubicle` at every boot, so a Box made from the snapshot, or started after a Stop,
+// resumes without the Pi (R1.13). A wake from a memory pause isn't a boot: its processes carry on as they were.
+const resumeUnit = `[Unit]
+Description=Runs the repo's .agents/resume
+ConditionPathExists=/home/cubicle/repo/.agents/resume
+Wants=network-online.target
+After=network-online.target
+[Service]
+Type=oneshot
+User=cubicle
+WorkingDirectory=/home/cubicle/repo
+ExecStartPre=/bin/chmod +x /home/cubicle/repo/.agents/resume
+ExecStart=/home/cubicle/repo/.agents/resume
+[Install]
+WantedBy=multi-user.target
+`;
+const installResumeUnit = `printf %s "$1" > /etc/systemd/system/cubicle-pi-resume.service
+systemctl daemon-reload
+systemctl enable cubicle-pi-resume.service`;
+
+/** Installs `cubicle-pi-resume.service` on Box `boxId`; it first runs at the next boot. */
+export async function installResume(client: CubicleClient, boxId: string) {
+	const { exitCode, log } = await run(client, boxId, ["sudo", "sh", "-ec", installResumeUnit, "sh", resumeUnit], 30);
+
+	if (exitCode !== 0) throw new Error(`Installing the resume unit failed: ${log}`);
+}
