@@ -78,7 +78,8 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 			const setStep = (at: Partial<ChatStep>, ctx: Ctx) =>
 				steps.set({ session, at: { ...noStep(), project, ...at } }, ctx);
 
-			async function ensure(ctx: Ctx<PiRoamPrincipal>) {
+			/** The chat's latest make attempt, its record, and the CubicleBox thing it names, "" before there is one. */
+			async function latest(ctx: Ctx<PiRoamPrincipal>) {
 				// Every attempt keeps its record, a failed one too, so the latest is the last before a gap.
 				const recordOf = (attempt: number) => store.made.get(`chat-${session}-${attempt}`, ctx);
 				let attempt = 0;
@@ -88,7 +89,11 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 				const record = await recordOf(attempt);
 
 				// SAFETY: a made record names the CubicleBox thing its make made, or "" before the thing exists.
-				const machine = (record?.thing ?? "") as CubicleBoxId;
+				return { attempt, record, machine: (record?.thing ?? "") as CubicleBoxId };
+			}
+
+			async function ensure(ctx: Ctx<PiRoamPrincipal>) {
+				const { attempt, record, machine } = await latest(ctx);
 				if (machine !== "" && (await store.boxes.get(machine, ctx))?.boxId) {
 					// The move connects first, so a paused Box wakes before it (R2.6); the chat's request is the wake intent.
 					if (!(await access.isRunning({ machine }, ctx))) {
@@ -112,6 +117,15 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 					await store.setMade({ key, made: { boxId: "", org: "", project, thing: "" } }, ctx);
 					throw error;
 				}
+			}
+
+			/** Holds the chat's Box awake for tool call `call` while `held`; the worker renews it every minute. */
+			async function hold({ call, held }: { call: string; held: boolean }, ctx: Ctx<PiRoamPrincipal>) {
+				const { machine } = await latest(ctx);
+
+				if (machine !== "") await access.hold({ machine, lease: `${session}/${call}`, held }, ctx);
+
+				return null;
 			}
 
 			return {
@@ -140,6 +154,8 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 				},
 				moved: ({ failure }, ctx) =>
 					setStep(failure === undefined ? { step: "ready" } : { step: "failed", reason: failure }, ctx),
+				toolStarted: ({ call }, ctx) => hold({ call, held: true }, ctx),
+				toolEnded: ({ call }, ctx) => hold({ call, held: false }, ctx),
 			};
 		},
 		{ admit: admitChat },

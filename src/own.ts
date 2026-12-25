@@ -49,6 +49,10 @@ export const CubicleChats = boxesPlugin.remote("chats", {
 		ensure: method(obj({ by: opt(oneOf("person", "agent")) }), obj({ machine: CubicleBoxId, folder: str() })),
 		/** After the move onto the Box `ensure` answered: `failure` says why it failed. */
 		moved: method(obj({ failure: opt(str()) }), nul()),
+		/** Tool call `call` started, or still runs: it holds the chat's Box awake 3 minutes more (TDD D7). */
+		toolStarted: method(obj({ call: str() }), nul()),
+		/** Tool call `call` ended: its hold ends, and the end counts as the agent's work. */
+		toolEnded: method(obj({ call: str() }), nul()),
 	},
 });
 

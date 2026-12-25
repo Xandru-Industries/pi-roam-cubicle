@@ -29,6 +29,7 @@ test("given a made Box idle past both windows, a tick pauses it with memory, and
 			gate: wakeGate(() => clock.now),
 			machineOf: async (key) => (key === madeKey ? chatMachine : undefined),
 			saw: async (_machine, seen) => void statesSeen.push(seen.state),
+			refusals: new Map(),
 		});
 
 	await tick();

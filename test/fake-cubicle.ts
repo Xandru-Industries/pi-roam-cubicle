@@ -17,6 +17,7 @@ export const fakeGatewayKey = `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${"A".repeat
 export type FakeBox = { id: string; name: string; size: string; state: string; labels?: Record<string, string> } & {
 	snapshotId?: string;
 	pauseOnIdleSeconds?: number;
+	lastActivityAt?: string;
 };
 
 /** A snapshot the fake holds, with whether it kept the Box's memory. */
@@ -30,6 +31,8 @@ type FakeOptions = {
 	environments?: string[];
 	/** How many Box deletes the fake refuses first, as Cubicle does while a new snapshot still uploads. */
 	deletesRefusedWhileUploading?: number;
+	/** How many pauses the fake answers with the Box starting, as when a reconnect woke it meanwhile. */
+	pausesRefusedAsStarting?: number;
 };
 
 /** Starts the fake on a free local port, answering for one application key with `connection`. */
@@ -37,6 +40,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 	const org = connection.org.name;
 	const environments = options.environments ?? [];
 	let deletesToRefuse = options.deletesRefusedWhileUploading ?? 0;
+	let pausesToRefuse = options.pausesRefusedAsStarting ?? 0;
 	const made: FakeBox[] = [];
 	const commands: string[][] = [];
 	/** The ID of each Box the plugin started, in order. */
@@ -112,6 +116,8 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			box.state = "running";
 			return json(200, { labels: {}, ...box, org: { name: org }, memorySaved: false, failure: null });
 		}
+		if (box && method === "POST" && action === "pause" && pausesToRefuse-- > 0)
+			return json(200, { labels: {}, ...box, state: "starting", org: { name: org }, failure: null });
 		if (box && method === "POST" && action === "pause") {
 			box.state = "paused";
 			return json(200, { labels: {}, ...box, org: { name: org }, memorySaved: true, failure: null });

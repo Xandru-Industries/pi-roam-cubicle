@@ -250,3 +250,28 @@ test("given an agent window of no time, the person's message keeps the chat's Bo
 
 	assert.equal(fake.made[0]?.state, "running");
 });
+
+test("given windows of no time, a running tool call keeps the chat's Box running through a tick, and its end lets the next pause it", async () => {
+	process.env.CUBICLE_AGENT_IDLE_SECONDS = "0";
+	process.env.CUBICLE_PERSON_IDLE_SECONDS = "0";
+	const { fake, chat, project, root, sendMessage, asOwner } = await chatInProject({
+		environmentsAtCubicle: [projectEnvironment],
+	});
+	await sendMessage();
+	const tick = () => root(async (c) => (await c.get(CubicleAccess, {})).pauseIdle({}, c));
+	// What the chat's part calls around a tool call that runs.
+	const toolCall = { call: "call-that-runs-tests" };
+	const tell = (what: "toolStarted" | "toolEnded") =>
+		asOwner(async (c) => (await c.get(CubicleChats, { workspace: chat.session, project }))[what](toolCall, c));
+
+	await tell("toolStarted");
+	await tick();
+	const stateWhileRunning = fake.made[0]?.state;
+	await tell("toolEnded");
+	await tick();
+
+	assert.deepEqual(
+		{ stateWhileRunning, stateAfterItEnded: fake.made[0]?.state },
+		{ stateWhileRunning: "running", stateAfterItEnded: "paused" },
+	);
+});

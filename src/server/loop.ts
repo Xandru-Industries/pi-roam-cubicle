@@ -1,7 +1,8 @@
 // The pause loop (TDD D9): every 30 seconds it reads the Boxes this Pi made and pauses, with memory, each one past both
 // of its clocks' windows. Cubicle's own idle timer never fires under Pi Roam's traffic (R1.10), so this is the rule.
+// A Box kept awake gets a no-op command once Cubicle's last activity is 10 minutes old, so its backstop waits (R2.2).
 
-import type { BoxInfo } from "@cubicle-hq/sdk";
+import { type BoxInfo, CubicleBoxError } from "@cubicle-hq/sdk";
 import {
 	BACKGROUND_CONTEXT,
 	contribute,
@@ -15,8 +16,12 @@ import { CubicleAccess } from "./access.ts";
 import type { CubicleClient } from "./client.ts";
 import type { WakeGate } from "./gate.ts";
 import type { IdleClocks } from "./leases.ts";
+import { run } from "./on-box.ts";
 
 const tickMs = 30_000;
+const touchAfterMs = 10 * 60_000;
+/** Refused pauses in a row before one is reported (R2.8). */
+const refusalsReported = 3;
 
 export type PauseTick = {
 	client: CubicleClient;
@@ -28,11 +33,20 @@ export type PauseTick = {
 	machineOf(key: string): Promise<CubicleBoxId | undefined>;
 	/** Keeps what the loop saw of `machine`'s Box, `paused` once the loop paused it. */
 	saw(machine: CubicleBoxId, box: BoxInfo, paused: boolean): Promise<void>;
+	/** How many ticks in a row each Box, by Cubicle Box ID, refused its pause as starting. */
+	refusals: Map<string, number>;
+	now?: () => number;
+	report?: typeof reportError;
 	signal?: AbortSignal | undefined;
 };
 
-/** One tick: pauses every running made Box past both windows. A Box that fails to pause is reported and tried next tick. */
-export async function pauseIdle({ client, installId, clocks, gate, machineOf, saw, signal }: PauseTick) {
+/**
+ * One tick: pauses every running made Box past both windows, and touches each one kept awake. A Box that fails to pause
+ * is tried next tick; one that refuses as starting is reported only after 3 ticks in a row.
+ */
+export async function pauseIdle(tick: PauseTick) {
+	const { client, installId, clocks, gate, machineOf, saw, refusals, signal } = tick;
+	const { now = Date.now, report = reportError } = tick;
 	// One list call; status reads aren't activity, so the loop itself keeps no Box awake.
 	for await (const box of client.boxes.list({ labels: { "pi-roam-made": installId }, signal })) {
 		// A project's builder carries no make key, and a failed or retired make no record.
@@ -45,6 +59,11 @@ export async function pauseIdle({ client, installId, clocks, gate, machineOf, sa
 		const idle = clocks.idle(box.id, box.state);
 
 		if (box.state !== "running" || !idle) {
+			refusals.delete(box.id);
+			const lastActivity = Date.parse(box.lastActivityAt ?? "");
+
+			if (box.state === "running" && now() - lastActivity >= touchAfterMs)
+				await run(client, box.id, ["true"], 30).catch((error) => report(`cubicle: touching box ${box.id}`, error));
 			await saw(machine, box, false);
 			continue;
 		}
@@ -56,7 +75,12 @@ export async function pauseIdle({ client, installId, clocks, gate, machineOf, sa
 			gate.saw(box.id, paused.state);
 			await saw(machine, paused, true);
 		} catch (error) {
-			reportError(`cubicle: pausing idle box ${box.id}`, error);
+			// The SDK's "box is starting": something else, most likely a reconnect, started the Box (research §6).
+			const starting = error instanceof CubicleBoxError && error.code === "box_superseded";
+			const inARow = (refusals.get(box.id) ?? 0) + 1;
+			refusals.set(box.id, starting ? inARow : 0);
+
+			if (!starting || inARow >= refusalsReported) report(`cubicle: pausing idle box ${box.id}`, error);
 		}
 	}
 }
