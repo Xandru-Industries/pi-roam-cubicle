@@ -30,6 +30,8 @@ export function refusal({ at, location }: { at: ChatBoxStep | undefined; locatio
 	return undefined;
 }
 
+const reasonOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+
 /** What the agent is told about its Box before each request. */
 export function boxSection(at: ChatBoxStep | undefined): string {
 	if (at?.step !== "ready") {
@@ -78,15 +80,24 @@ export function chatBoxPart(
 						const { machine, folder } = await chats.ensure({}, ctx);
 						failing = "moving";
 
-						const now = await harness.value?.location(conversation, context);
-						if (now?.machine !== machine || now.folder !== folder) {
-							await objects.agent.moveLocation?.({ conversation, location: { machine, folder } }, ctx);
+						try {
+							const now = await harness.value?.location(conversation, context);
+							if (now?.machine !== machine || now.folder !== folder) {
+								await objects.agent.moveLocation?.({ conversation, location: { machine, folder } }, ctx);
+							}
+						} catch (error) {
+							// Tell the composer why the move failed; the tool gate tells the agent.
+							await chats.moved({ failure: reasonOf(error) }, ctx).catch((cause) => {
+								reportError("cubicle: telling the composer the move failed", cause, context);
+							});
+							throw error;
 						}
+						await chats.moved({}, ctx);
 
 						return { step: "ready", machine };
 					}, context).catch((error): ChatBoxStep => {
 						reportError("cubicle: the chat's Box", error, context);
-						return { step: failing, reason: error instanceof Error ? error.message : String(error) };
+						return { step: failing, reason: reasonOf(error) };
 					});
 
 					steps.set(conversation, at);
