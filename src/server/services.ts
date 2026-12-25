@@ -32,47 +32,68 @@ const serviceName = /^[a-z0-9][a-z0-9-]{0,31}$/;
 export function parseServices(text: string) {
 	const file: unknown = parse(text);
 
-	if (!isMap(file) || !isMap(file.services) || Object.keys(file.services).length === 0)
+	if (!isMap(file) || !isMap(file.services) || Object.keys(file.services).length === 0) {
 		throw invalid("it needs a nonempty services mapping");
+	}
+
 	const services: Service[] = [];
 	const skipped: string[] = [];
 
 	for (const [name, fields] of Object.entries(file.services)) {
-		if (!serviceName.test(name))
+		if (!serviceName.test(name)) {
 			throw invalid(`"${name}" isn't a service name: lowercase letters, numbers and hyphens, up to 32`);
+		}
 
-		if (!isMap(fields) || !isText(fields.command) || fields.command.trim() === "")
+		if (!isMap(fields) || !isText(fields.command) || fields.command.trim() === "") {
 			throw invalid(`${name} needs a command`);
+		}
+
 		const { command, cwd = "", port, env = {}, platforms = ["linux"] } = fields;
 
-		if (!isPlatforms(platforms)) throw invalid(`${name}'s platforms must list linux, darwin or both`);
+		if (!isPlatforms(platforms)) {
+			throw invalid(`${name}'s platforms must list linux, darwin or both`);
+		}
 
 		if (!platforms.includes("linux")) {
 			skipped.push(`${name}: runs only on ${platforms.join(", ")}`);
 			continue;
 		}
 
-		if (!isText(cwd) || cwd.startsWith("/") || cwd.split("/").includes(".."))
+		if (!isText(cwd) || cwd.startsWith("/") || cwd.split("/").includes("..")) {
 			throw invalid(`${name}'s cwd must be a folder inside the repo`);
+		}
 
-		if (port !== undefined && !isPort(port)) throw invalid(`${name}'s port must be a number from 1 to 65535`);
+		if (port !== undefined && !isPort(port)) {
+			throw invalid(`${name}'s port must be a number from 1 to 65535`);
+		}
 
-		if (!isMap(env)) throw invalid(`${name}'s env must be a mapping`);
+		if (!isMap(env)) {
+			throw invalid(`${name}'s env must be a mapping`);
+		}
 
 		const kept: Env = {};
 
 		for (const [key, value] of Object.entries(env)) {
-			if (!/^[A-Za-z_]\w*$/.test(key) || /^(PORT|PUBLIC_URL|AMP_THREAD_ID)$/.test(key) || !isText(value))
+			if (!/^[A-Za-z_]\w*$/.test(key) || /^(PORT|PUBLIC_URL|AMP_THREAD_ID)$/.test(key) || !isText(value)) {
 				throw invalid(`${name}'s env ${key} must be a string, and not PORT, PUBLIC_URL or AMP_THREAD_ID`);
+			}
 
-			if (value.includes("${services.")) skipped.push(`${name}: env ${key}, which names another service's URL`);
-			else kept[key] = value;
+			if (value.includes("${services.")) {
+				skipped.push(`${name}: env ${key}, which names another service's URL`);
+			} else {
+				kept[key] = value;
+			}
 		}
 
-		if (port === undefined && (fields.portal !== undefined || fields.health !== undefined))
+		if (port === undefined && (fields.portal !== undefined || fields.health !== undefined)) {
 			skipped.push(`${name}: a port Amp would pick; give it a port`);
+		}
 
-		for (const field of Object.keys(fields)) if (!readFields.has(field)) skipped.push(`${name}: ${field}`);
+		for (const field of Object.keys(fields)) {
+			if (!readFields.has(field)) {
+				skipped.push(`${name}: ${field}`);
+			}
+		}
 
 		services.push({ name, command, cwd, port, env: kept });
 	}
@@ -95,7 +116,9 @@ WantedBy=multi-user.target
 export function serviceScript({ command, cwd, port, env }: Service) {
 	const exports = Object.entries(env);
 
-	if (port !== undefined) exports.push(["PORT", String(port)]);
+	if (port !== undefined) {
+		exports.push(["PORT", String(port)]);
+	}
 
 	return `#!/bin/bash -l
 ${exports.map(([key, value]) => `export ${key}=${quoted(value)}\n`).join("")}state="$RUNTIME_DIRECTORY/last-start"
@@ -136,7 +159,10 @@ export const readServicesFile = `test ! -e ${servicesFile} || cat ${servicesFile
 export async function openServicePreviews(runner: BoxRunner, client: CubicleClient, boxId: string) {
 	const { stdout } = await runner.run(boxId, { argv: ["sh", "-c", readServicesFile], timeoutSeconds: 30 });
 
-	if (stdout.trim() === "") return [];
+	if (stdout.trim() === "") {
+		return [];
+	}
+
 	const ports = parseServices(stdout).services.flatMap(({ port }) => (port === undefined ? [] : [port]));
 
 	return Promise.all(ports.map((port) => client.boxes.previews(boxId).create(port)));
@@ -164,7 +190,9 @@ export async function serviceHealth(runner: BoxRunner, boxId: string): Promise<S
 	const job = { argv: ["sh", "-c", readRestarts], timeoutSeconds: 30, root: true };
 	const { exitCode, stdout, stderr } = await runner.run(boxId, job);
 
-	if (exitCode !== 0) throw new Error(`Reading the services' restarts failed: ${stdout}${stderr}`);
+	if (exitCode !== 0) {
+		throw new Error(`Reading the services' restarts failed: ${stdout}${stderr}`);
+	}
 
 	return [...stdout.matchAll(/^(\S+) (\d+) (\d+) (\S+)$/gm)].map(([, name = "", restarts, recent, state = ""]) => {
 		// A start by hand resets systemd's count but not the log, so the count caps the log's.
@@ -176,13 +204,17 @@ export async function serviceHealth(runner: BoxRunner, boxId: string): Promise<S
 
 /** Runs `argv` as root on Box `boxId`, ending with service `name`'s unit, and returns its output; throws if it fails. */
 async function onUnit(runner: BoxRunner, boxId: string, name: string, argv: string[], failure: string) {
-	if (!serviceName.test(name)) throw new Error(`"${name}" isn't a service name`);
+	if (!serviceName.test(name)) {
+		throw new Error(`"${name}" isn't a service name`);
+	}
 
 	const unit = `cubicle-svc-${name}.service`;
 	const job = { argv: [...argv, unit], timeoutSeconds: 60, root: true };
 	const { exitCode, stdout, stderr } = await runner.run(boxId, job);
 
-	if (exitCode !== 0) throw new Error(`${failure} ${name} failed: ${stdout}${stderr}`);
+	if (exitCode !== 0) {
+		throw new Error(`${failure} ${name} failed: ${stdout}${stderr}`);
+	}
 
 	return stdout;
 }

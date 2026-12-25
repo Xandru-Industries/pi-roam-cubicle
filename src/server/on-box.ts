@@ -40,7 +40,9 @@ export async function writeVariables(runner: BoxRunner, boxId: string, variables
 	const job = { argv: ["sh", "-ec", installVariables], timeoutSeconds: commandLimitSeconds, root: true, stdin: file };
 	const { exitCode, stdout, stderr } = await runner.run(boxId, job);
 
-	if (exitCode !== 0) throw new Error(`Writing the project's variables failed: ${stdout}${stderr}`);
+	if (exitCode !== 0) {
+		throw new Error(`Writing the project's variables failed: ${stdout}${stderr}`);
+	}
 }
 
 /** Where a Box keeps its git token: `/run` is tmpfs, so the token never reaches the disk or a disk snapshot. */
@@ -57,7 +59,10 @@ git config --system --replace-all credential.https://github.com.helper "$1"`;
 export async function handToken(runner: BoxRunner, boxId: string, token: string) {
 	const { exitCode, log } = await run(runner, boxId, ["sudo", "sh", "-ec", installHelper, "sh", credentialHelper], 30);
 
-	if (exitCode !== 0) throw new Error(`Setting up git's credential helper failed: ${log}`);
+	if (exitCode !== 0) {
+		throw new Error(`Setting up git's credential helper failed: ${log}`);
+	}
+
 	await runner.write(boxId, gitTokenPath, token);
 }
 
@@ -86,7 +91,9 @@ systemctl enable cubicle-pi-resume.service`;
 export async function installResume(runner: BoxRunner, boxId: string) {
 	const { exitCode, log } = await run(runner, boxId, ["sudo", "sh", "-ec", installResumeUnit, "sh", resumeUnit], 30);
 
-	if (exitCode !== 0) throw new Error(`Installing the resume unit failed: ${log}`);
+	if (exitCode !== 0) {
+		throw new Error(`Installing the resume unit failed: ${log}`);
+	}
 }
 
 // Writes the target, then each service's script and unit from "name unit script" triples, and enables them all.
@@ -107,7 +114,9 @@ export async function installServices(runner: BoxRunner, boxId: string, services
 	const argv = ["sudo", "sh", "-ec", installServiceUnits, "sh", servicesTarget, ...files];
 	const { exitCode, log } = await run(runner, boxId, argv, 30);
 
-	if (exitCode !== 0) throw new Error(`Installing the services failed: ${log}`);
+	if (exitCode !== 0) {
+		throw new Error(`Installing the services failed: ${log}`);
+	}
 }
 
 // Run as root: the setup script goes in /run, which no disk snapshot keeps, and runs as `cubicle` in its own unit. The
@@ -120,7 +129,9 @@ export async function startSetup(runner: BoxRunner, boxId: string, unit: string,
 	const argv = ["sudo", "sh", "-ec", startSetupUnit, "sh", unit, script, String(limitSeconds)];
 	const { exitCode, log } = await run(runner, boxId, argv, 30);
 
-	if (exitCode !== 0) throw new Error(`Starting the setup failed: ${log}`);
+	if (exitCode !== 0) {
+		throw new Error(`Starting the setup failed: ${log}`);
+	}
 }
 
 // Run as root, for the journal: five name=value lines of the unit's state, in systemd's order, then the commit the
@@ -135,7 +146,9 @@ const stateLines = 6;
 export async function setupState(runner: BoxRunner, boxId: string, unit: string) {
 	const { exitCode, log } = await run(runner, boxId, ["sudo", "sh", "-ec", readSetupUnit, "sh", unit], 30);
 
-	if (exitCode !== 0) throw new Error(`Reading the setup's state failed: ${log}`);
+	if (exitCode !== 0) {
+		throw new Error(`Reading the setup's state failed: ${log}`);
+	}
 
 	const lines = log.split("\n");
 

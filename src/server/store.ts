@@ -178,14 +178,18 @@ const Projects = boxesPlugin.document("projects", {
 	schema: ProjectSettings,
 	version: 7,
 	migrate(old, from) {
-		if (from < 1 || from > 6) throw new Error("Unsupported Cubicle project version");
+		if (from < 1 || from > 6) {
+			throw new Error("Unsupported Cubicle project version");
+		}
 
 		// SAFETY: v1 held the settings without a snapshot or build, v2 without a GitHub App; v3 had no setupFailed
 		// phase and v4 no build head, which may be absent; v5 had no variables, v6 no egress. Chord checks the result.
 		const stored = old as Omit<ProjectSettings, "variables" | "egress"> & Partial<ProjectSettings>;
 		const settings = { ...stored, variables: stored.variables ?? [], egress: stored.egress ?? [] };
 
-		if (from >= 3) return settings;
+		if (from >= 3) {
+			return settings;
+		}
 
 		return from === 1 ? { ...settings, ...notBuilt(), ...noGithub } : { ...settings, ...noGithub };
 	},
@@ -218,7 +222,9 @@ const Made = boxesPlugin.document("made", {
 	schema: StoredMade,
 	version: 2,
 	migrate(old, from) {
-		if (from !== 1) throw new Error("Unsupported Cubicle made version");
+		if (from !== 1) {
+			throw new Error("Unsupported Cubicle made version");
+		}
 
 		// SAFETY: made v1 held only the Box, org, project and thing; Chord checks the result against v2.
 		return madeRecord(old as Parameters<typeof madeRecord>[0]);
@@ -246,7 +252,9 @@ const Meta = boxesPlugin.document("meta", {
 	schema: StoredMeta,
 	version: 2,
 	migrate(old, from) {
-		if (from !== 1) throw new Error("Unsupported Cubicle meta version");
+		if (from !== 1) {
+			throw new Error("Unsupported Cubicle meta version");
+		}
 
 		// SAFETY: meta v1 held only activeAccount; Chord checks the result against v2.
 		return { ...(old as { activeAccount: string }), installId: "" };
@@ -311,7 +319,9 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				meta.change(
 					"default",
 					(draft) => {
-						if (draft.installId === "") draft.installId = randomUUID();
+						if (draft.installId === "") {
+							draft.installId = randomUUID();
+						}
 
 						return draft.installId;
 					},
@@ -424,7 +434,9 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					(draft) => {
 						draft.build = build;
 
-						if (snapshot !== undefined) draft.snapshot = snapshot;
+						if (snapshot !== undefined) {
+							draft.snapshot = snapshot;
+						}
 					},
 					ctx,
 				);
@@ -446,8 +458,11 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			madeOf: async ({ thing }, ctx) => {
 				const keys: string[] = [];
 
-				for await (const key of made.keys(ctx))
-					if (thing === undefined || (await made.get(key, ctx))?.thing === thing) keys.push(key);
+				for await (const key of made.keys(ctx)) {
+					if (thing === undefined || (await made.get(key, ctx))?.thing === thing) {
+						keys.push(key);
+					}
+				}
 
 				return keys;
 			},

@@ -22,9 +22,13 @@ const boxPermissions: ApplicationPermission[] = ["boxes:delete"];
 const permissions = [...sshPermissions, ...boxPermissions];
 
 function scopeOf({ writer, allowEnvironments }: { writer: boolean; allowEnvironments: boolean }) {
-	if (writer) return ["environments:write"];
+	if (writer) {
+		return ["environments:write"];
+	}
 
-	if (allowEnvironments) return [...permissions, "environments:read", "environments:use"];
+	if (allowEnvironments) {
+		return [...permissions, "environments:read", "environments:use"];
+	}
 
 	return permissions;
 }
@@ -153,7 +157,9 @@ export async function gatewayFor(client: CubicleClient, connectionId: string, or
 
 /** The account problem that asks a person to reconnect, or null when the grant lacks nothing. */
 export function missingPermissionsProblem(missing: readonly ApplicationPermission[]): Problem | null {
-	if (missing.length === 0) return null;
+	if (missing.length === 0) {
+		return null;
+	}
 
 	const names = missing.join(" and ");
 

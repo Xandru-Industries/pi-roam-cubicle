@@ -91,8 +91,9 @@ export function sshRunner({ gate, client, targetOf, launch }: SshRunnerInput): B
 			await gate.recheck(client, box, connectedAt);
 
 			// A job's own `timeout`, such as Try it's 30 s limit, exits 124 too, but before the job's limit has passed.
-			if (result.exitCode === timedOut && Date.now() - connectedAt >= timeoutSeconds * 1000)
+			if (result.exitCode === timedOut && Date.now() - connectedAt >= timeoutSeconds * 1000) {
 				throw new Error(`cubicle: a job on box ${boxId} ran past ${timeoutSeconds} s`);
+			}
 
 			return result;
 		});
@@ -105,7 +106,9 @@ export function sshRunner({ gate, client, targetOf, launch }: SshRunnerInput): B
 			const argv = ["sh", "-c", 'umask 077 && cat > "$1.new" && mv -f "$1.new" "$1"', "sh", path];
 			const { exitCode, stderr } = await exec(boxId, argv, writeLimitSeconds, bytes);
 
-			if (exitCode !== 0) throw new Error(`cubicle: writing ${path} on box ${boxId} failed: ${stderr}`);
+			if (exitCode !== 0) {
+				throw new Error(`cubicle: writing ${path} on box ${boxId} failed: ${stderr}`);
+			}
 		},
 	};
 }

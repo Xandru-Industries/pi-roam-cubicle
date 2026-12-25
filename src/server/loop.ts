@@ -92,7 +92,9 @@ export async function pauseIdle(tick: PauseTick) {
 		const key = box.labels["pi-roam-key"];
 		const record = key ? await records.get(key) : undefined;
 
-		if (!key || !record?.thing) continue;
+		if (!key || !record?.thing) {
+			continue;
+		}
 
 		// SAFETY: a made record names the CubicleBox thing its make made.
 		const machine = record.thing as CubicleBoxId;
@@ -101,14 +103,17 @@ export async function pauseIdle(tick: PauseTick) {
 		const lastUsed = Date.parse(record.lastUsedAt);
 		const inUse = box.state !== "paused" || Number.isNaN(lastUsed);
 
-		if (inUse && !(now() - lastUsed < usedStepMs))
+		if (inUse && !(now() - lastUsed < usedStepMs)) {
 			await records.set(key, { ...record, lastUsedAt: new Date(now()).toISOString() });
+		}
 
 		// `lastUsed` predates this tick's write, so only a paused Box may be swept.
 		if (tick.sweep && box.state === "paused" && !record.keep && now() - lastUsed >= unusedMs) {
 			await deleteMade({ client, records, installId }, box, signal)
 				.then(async (deleted) => {
-					if (deleted) await saw(machine, { ...box, state: "deleting" }, false);
+					if (deleted) {
+						await saw(machine, { ...box, state: "deleting" }, false);
+					}
 				})
 				.catch((error) => report(`cubicle: sweeping box ${box.id}`, error));
 			continue;
@@ -120,17 +125,24 @@ export async function pauseIdle(tick: PauseTick) {
 		if (box.state !== "running" || !idle) {
 			refusals.delete(box.id);
 
-			if (tick.rehand) await rehand(tick.rehand, record, box, now(), report);
+			if (tick.rehand) {
+				await rehand(tick.rehand, record, box, now(), report);
+			}
+
 			const lastActivity = Date.parse(box.lastActivityAt ?? "");
 
-			if (box.state === "running" && now() - lastActivity >= touchAfterMs)
+			if (box.state === "running" && now() - lastActivity >= touchAfterMs) {
 				await run(runner, box.id, ["true"], 30).catch((error) => report(`cubicle: touching box ${box.id}`, error));
+			}
+
 			await saw(machine, box, false);
 			continue;
 		}
 
 		// A job holding the lock may be connecting, and the gateway would wake the Box it reaches; try at the next tick.
-		if (gate.held(box.id)) continue;
+		if (gate.held(box.id)) {
+			continue;
+		}
 
 		gate.paused(box.id);
 
@@ -150,7 +162,9 @@ export async function pauseIdle(tick: PauseTick) {
 			const inARow = (refusals.get(box.id) ?? 0) + 1;
 			refusals.set(box.id, starting ? inARow : 0);
 
-			if (!starting || inARow >= refusalsReported) report(`cubicle: pausing idle box ${box.id}`, error);
+			if (!starting || inARow >= refusalsReported) {
+				report(`cubicle: pausing idle box ${box.id}`, error);
+			}
 		}
 	}
 }
@@ -166,11 +180,15 @@ async function rehand(
 	at: number,
 	report: typeof reportError,
 ) {
-	if (box.state !== "running") return void handed.delete(box.id);
+	if (box.state !== "running") {
+		return void handed.delete(box.id);
+	}
 
 	const handedAt = handed.get(box.id);
 
-	if (handedAt !== undefined && at - handedAt < handEveryMs) return;
+	if (handedAt !== undefined && at - handedAt < handEveryMs) {
+		return;
+	}
 
 	try {
 		await hand(record, box.id);
@@ -188,7 +206,9 @@ export function serveLoop(host: FacetHost<PiRoamPrincipal>): void {
 		let ticking = false;
 
 		const tick = async () => {
-			if (ticking) return;
+			if (ticking) {
+				return;
+			}
 
 			ticking = true;
 			await access

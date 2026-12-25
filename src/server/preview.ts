@@ -141,7 +141,9 @@ export function servePreview(host: FacetHost<PiRoamPrincipal>): void {
 					const until = (await shares.get(thing, ctx))?.until ?? "";
 
 					// SAFETY: shares are keyed by the CubiclePreview thing they belong to.
-					if (until !== "" && until <= dueBy) due.push(thing as CubiclePreviewId);
+					if (until !== "" && until <= dueBy) {
+						due.push(thing as CubiclePreviewId);
+					}
 				}
 
 				for (const thing of due) {

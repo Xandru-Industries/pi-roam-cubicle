@@ -58,7 +58,9 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 			const withRepo = async (ctx: Ctx) => {
 				const project = await store.projects.get(thing, ctx);
 
-				if (!project?.repo) throw invalid("args", "cubicle: set the project's repository first");
+				if (!project?.repo) {
+					throw invalid("args", "cubicle: set the project's repository first");
+				}
 
 				return project;
 			};
@@ -73,7 +75,9 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 					const value = new TextEncoder().encode(pemOf(privateKey));
 					await store.setProject({ thing, change: {}, githubKey: await secrets.put({ thing, value }, ctx) }, ctx);
 
-					if (replaced) await secrets.remove({ thing, token: replaced }, ctx);
+					if (replaced) {
+						await secrets.remove({ thing, token: replaced }, ctx);
+					}
 
 					return null;
 				},
@@ -113,7 +117,9 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 			run: async ({ thing, id }, ctx) => {
 				const saved = await store.projects.get(thing, ctx);
 
-				if (!saved) return null;
+				if (!saved) {
+					return null;
+				}
 
 				const save = async (build: ProjectBuild, snapshot?: string) => {
 					await store.setBuild({ thing, build, snapshot }, ctx);
@@ -126,7 +132,10 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 					? saved.build
 					: { phase: "making", id, builder: "", snapshot: "", log: "" };
 
-				if (!rerun) await save(build);
+				if (!rerun) {
+					await save(build);
+				}
+
 				const installId = await store.installId({}, ctx);
 				const labels = { "pi-roam": "true", "pi-roam-made": installId, "pi-roam-project": thing };
 				const name = `pi-roam-${thing}`;
@@ -143,7 +152,10 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 					})
 					.catch(async (error: Error) => {
 						// The server stopping cuts the build off; the rerun after its start carries on.
-						if (signal?.aborted) throw error;
+						if (signal?.aborted) {
+							throw error;
+						}
+
 						await save({ ...build, phase: "failed", log: error.message });
 					});
 
@@ -162,7 +174,10 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 				const project = await store.projects.get(thing, ctx);
 
 				// Its settings are gone already, so there is nothing left to clean up.
-				if (!project) return null;
+				if (!project) {
+					return null;
+				}
+
 				const records = await Promise.all((await store.madeOf({}, ctx)).map((key) => store.made.get(key, ctx)));
 				const boxesLeft = records.filter((made) => made?.project === thing && made.boxId !== "").length;
 				const signal = ctx.abortSignal;
@@ -254,9 +269,14 @@ export async function buildProject(job: BuildJob) {
 				for (;;) {
 					const log = setup.log.slice(-logLimit);
 
-					if (log !== build.log || setup.head !== build.head) await step({ log, head: setup.head });
+					if (log !== build.log || setup.head !== build.head) {
+						await step({ log, head: setup.head });
+					}
 
-					if (!setup.running) break;
+					if (!setup.running) {
+						break;
+					}
+
 					await sleep(pollMs, undefined, { signal });
 					setup = await read();
 				}
@@ -293,12 +313,18 @@ export async function buildProject(job: BuildJob) {
 			}
 		}
 	} catch (error) {
-		if (signal?.aborted) throw error;
+		if (signal?.aborted) {
+			throw error;
+		}
 
 		// Leave nothing behind but the snapshot chat Boxes use now.
-		if (build.builder !== "") await client.boxes.delete(build.builder).catch(unlessNotFound);
+		if (build.builder !== "") {
+			await client.boxes.delete(build.builder).catch(unlessNotFound);
+		}
 
-		if (build.phase === "deleting") await client.snapshots.delete(build.snapshot).catch(unlessNotFound);
+		if (build.phase === "deleting") {
+			await client.snapshots.delete(build.snapshot).catch(unlessNotFound);
+		}
 
 		return step({ phase: failed, builder: "", log: `${build.log}${messageOf(error)}`.slice(-logLimit) });
 	}
@@ -331,14 +357,23 @@ type Forget = {
 export async function forgetProject({ client, project, boxesLeft, signal }: Forget) {
 	const { snapshot, environment } = project;
 
-	if (snapshot !== "") await client.snapshots.delete(snapshot, { signal }).catch(unlessNotFound);
+	if (snapshot !== "") {
+		await client.snapshots.delete(snapshot, { signal }).catch(unlessNotFound);
+	}
 
-	if (environment === "") return;
+	if (environment === "") {
+		return;
+	}
 
-	if (boxesLeft > 0) throw new Error(`cubicle: Environment ${environment} waits for ${boxesLeft} Boxes to go`);
+	if (boxesLeft > 0) {
+		throw new Error(`cubicle: Environment ${environment} waits for ${boxesLeft} Boxes to go`);
+	}
 
 	await client.environments.delete(environment, { signal }).catch((error: unknown) => {
-		if (!(error instanceof CubicleApiError && error.code === "insufficient_permission")) return unlessNotFound(error);
+		if (!(error instanceof CubicleApiError && error.code === "insufficient_permission")) {
+			return unlessNotFound(error);
+		}
+
 		reportError(`cubicle: leaving Environment ${environment} of a deleted project`, error);
 	});
 }
@@ -349,7 +384,9 @@ type CheckBranch = { build: ProjectBuild; readHead: () => Promise<string>; start
 export async function checkBranch({ build, readHead, start }: CheckBranch) {
 	const moved = (await readHead()) !== build.head;
 
-	if (moved) await start();
+	if (moved) {
+		await start();
+	}
 
 	return { moved };
 }
@@ -362,7 +399,10 @@ async function deleteBuilder(client: CubicleClient, builder: string, retryMs: nu
 		try {
 			return await client.boxes.delete(builder);
 		} catch (error) {
-			if (waited >= builderDeleteLimitMs) throw error;
+			if (waited >= builderDeleteLimitMs) {
+				throw error;
+			}
+
 			await sleep(retryMs, undefined, { signal });
 		}
 	}
@@ -370,5 +410,7 @@ async function deleteBuilder(client: CubicleClient, builder: string, retryMs: nu
 
 /** A `catch` that lets a 404 pass: what it deleted is gone already. */
 const unlessNotFound = (error: unknown) => {
-	if (!(error instanceof CubicleApiError && error.status === 404)) throw error;
+	if (!(error instanceof CubicleApiError && error.status === 404)) {
+		throw error;
+	}
 };

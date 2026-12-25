@@ -25,7 +25,9 @@ export const sshLaunch: SshLaunch = async (target, command, stdin, limitMs) => {
 	const args = ["-F", "none", "-i", identityFile, ...options.flatMap((option) => ["-o", option])];
 	const result = await collect("ssh", [...args, "--", `${user}@${host}`, command], stdin, limitMs);
 
-	if (result.exitCode === sshFailed) throw new Error(`cubicle: ssh to box ${user} failed: ${result.stderr.trim()}`);
+	if (result.exitCode === sshFailed) {
+		throw new Error(`cubicle: ssh to box ${user} failed: ${result.stderr.trim()}`);
+	}
 
 	return result;
 };
@@ -46,8 +48,11 @@ export function collect(program: string, args: string[], stdin: string | Uint8Ar
 		child.stdin.end(stdin);
 		child.on("error", reject);
 		child.on("close", (code, signal) => {
-			if (code === null) reject(new Error(`cubicle: ${program} stopped by ${signal} after ${limitMs} ms`));
-			else resolve({ exitCode: code, stdout: textOf(stdout), stderr: textOf(stderr) });
+			if (code === null) {
+				reject(new Error(`cubicle: ${program} stopped by ${signal} after ${limitMs} ms`));
+			} else {
+				resolve({ exitCode: code, stdout: textOf(stdout), stderr: textOf(stderr) });
+			}
 		});
 	});
 }
