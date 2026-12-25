@@ -20,11 +20,11 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { MachineSettingsExtras } from "@earendil-works/pi-roam/v1/web/environments";
 import { useEffect, useState } from "react";
-import { type BoxSize, type CubicleBox, SIZES } from "../contract.ts";
+import type { BoxSize, CubicleBox } from "../contract.ts";
 import { messages } from "../messages.ts";
-import { CopyField, Resources, specs } from "./box-components.tsx";
+import { CopyField, Resources, useBoxOptions } from "./box-components.tsx";
 import styles from "./cubicle.module.css";
-import { EnvironmentPicker } from "./environment-picker.tsx";
+import { EnvironmentPicker, useAccountManager } from "./environment-picker.tsx";
 import { BoxServices } from "./services.tsx";
 
 export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsProps<typeof CubicleBox>) {
@@ -39,6 +39,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 	const sshHost = useWatch(edit?.sshHost);
 	const problem = useWatch(edit?.problem);
 	const problemText = problem ? messageText(problem.message) : undefined;
+	const options = useBoxOptions(useAccountManager(workspace));
 
 	const environment = useWatch(edit?.environment) ?? "";
 	const secrets = held.can.secrets;
@@ -76,7 +77,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 		<>
 			{edit === undefined || boxId === undefined ? null : (
 				<Stack align="stretch" className={styles.surface} data-cubicle-box-settings gap="medium">
-					<Resources state={resolvedState} size={size ?? ""} />
+					<Resources state={resolvedState} size={size ?? ""} info={options.info(size ?? "")} />
 					<RowList data={{ "data-cubicle-rows": "" }}>
 						{org ? <ValueRow label={t("orgLabel")} value={org} /> : null}
 						<ValueRow label={t("environmentLabel")} value={environment || t("noEnvironment")} />
@@ -233,9 +234,9 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 										onChange={(event) => setNextSize(event.target.value as BoxSize)}
 										value={nextSize ?? size}
 									>
-										{SIZES.map((id) => (
+										{options.sizes.map(({ value: id, label }) => (
 											<option key={id} value={id}>
-												{specs[id].name}
+												{label}
 											</option>
 										))}
 									</select>

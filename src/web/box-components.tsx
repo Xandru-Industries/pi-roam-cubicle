@@ -1,24 +1,40 @@
 import { CopyButton } from "@earendil-works/elanor-react";
-import { useMessages } from "@earendil-works/pi-roam/v1/web";
-import { useId } from "react";
-import { type BaseImage, type BoxSize, IMAGES, SIZES } from "../contract.ts";
+import { useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { useEffect, useId, useState } from "react";
+import { type BaseImage, type BoxOptions, type BoxSize, type BoxSizeInfo, IMAGES, SIZES } from "../contract.ts";
 import { messages } from "../messages.ts";
 import styles from "./cubicle.module.css";
+import type { useAccountManager } from "./environment-picker.tsx";
 
-// Cubicle SDK size IDs and published sandbox-v2 active compute rates (USD/hour).
-export const specs = {
-	small: { name: "Small", cpu: 2, memory: 4, hourly: 0.012 },
-	default: { name: "Medium", cpu: 4, memory: 8, hourly: 0.024 },
-	large: { name: "Large", cpu: 8, memory: 16, hourly: 0.048 },
-	xlarge: { name: "XLarge", cpu: 16, memory: 32, hourly: 0.096 },
-} satisfies Record<BoxSize, unknown>;
+const sizeNames = new Map(Object.entries({ small: "Small", default: "Medium", large: "Large", xlarge: "XLarge" }));
+const sizeName = (size: string) => sizeNames.get(size) ?? size;
 
-export const imageNames = {
-	"debian-desktop": "Debian desktop",
-	"debian-cloud": "Debian server",
-	"omarchy-desktop": "Omarchy desktop",
-	"ubuntu-ci": "Ubuntu CI",
-};
+/**
+ * Cubicle's sizes and base images as picker choices, read once through `manage`. Until Cubicle answers, and for people
+ * who can't manage the account, they're the contract's sizes and image IDs with no resources.
+ */
+export function useBoxOptions(manage: ReturnType<typeof useAccountManager>) {
+	const { t } = useMessages(messages);
+	const load = useAction().overlap;
+	const [listed, setListed] = useState<BoxOptions>();
+	useEffect(() => {
+		if (manage)
+			void load((ctx) => manage.boxOptions({}, ctx)).then((read) => read.kind === "done" && setListed(read.value));
+	}, [manage, load]);
+
+	const specs = ({ vcpus, memoryMiB, diskGiB, allowed }: BoxSizeInfo) =>
+		` · ${t("sizeSpecs", vcpus, memoryMiB / 1024, diskGiB, allowed)}`;
+
+	return {
+		sizes:
+			listed?.sizes.map((info) => ({ value: info.id, label: sizeName(info.id) + specs(info) })) ??
+			SIZES.map((value) => ({ value, label: sizeName(value) })),
+		images:
+			listed?.images.map(({ id, name }) => ({ value: id, label: name })) ??
+			IMAGES.flatMap((id) => (id ? [{ value: id, label: id }] : [])),
+		info: (size: string) => listed?.sizes.find(({ id }) => id === size),
+	};
+}
 
 export function CopyField({ label, value }: { label: string; value: string }) {
 	return (
@@ -82,32 +98,29 @@ function ResourceSquares({ count, label, unit }: { count: number; label?: string
 	);
 }
 
-export function CompactSize({ size }: { size: string }) {
-	const id = SIZES.find((s) => s === size);
-	if (!id) return <span>{size}</span>;
-	const spec = specs[id];
+export function CompactSize({ size, info }: { size: string; info: BoxSizeInfo | undefined }) {
+	if (!info) return <span>{sizeName(size)}</span>;
+
 	return (
 		<div className={styles.compactSize}>
-			<ResourceSquares count={spec.cpu} unit="vCPU" />
-			<ResourceSquares count={spec.memory} unit="GiB" />
+			<ResourceSquares count={info.vcpus} unit="vCPU" />
+			<ResourceSquares count={info.memoryMiB / 1024} unit="GiB" />
 		</div>
 	);
 }
 
-export function Resources({ size, state }: { size: string; state?: string }) {
-	const id = SIZES.find((s) => s === size);
-	const spec = id && specs[id];
+export function Resources({ size, state, info }: { size: string; state?: string; info: BoxSizeInfo | undefined }) {
 	return (
 		<div className={styles.resources}>
 			<div className={styles.sectionHeader}>
-				{state && <span>{spec?.name ?? size}</span>}
-				{spec && <span className={styles.rate}>${(spec.hourly / 60).toFixed(4)}/min while running</span>}
+				{state && <span>{sizeName(size)}</span>}
+				{info && <span className={styles.disk}>{info.diskGiB} GiB disk</span>}
 				{state && <Status state={state} />}
 			</div>
-			{spec && (
+			{info && (
 				<>
-					<ResourceSquares label="CPU" count={spec.cpu} unit="vCPU" />
-					<ResourceSquares label="MEM" count={spec.memory} unit="GiB" />
+					<ResourceSquares label="CPU" count={info.vcpus} unit="vCPU" />
+					<ResourceSquares label="MEM" count={info.memoryMiB / 1024} unit="GiB" />
 				</>
 			)}
 		</div>
@@ -124,9 +137,10 @@ type Options = {
 	onImage: (image: BaseImage) => void;
 	account?: boolean;
 	inherit?: boolean;
+	options: ReturnType<typeof useBoxOptions>;
 };
 
-export function BoxOptionRows({ size, image, disabled, onSize, onImage, account = false, inherit = false }: Options) {
+export function BoxOptionRows({ size, image, disabled, onSize, onImage, account, inherit, options }: Options) {
 	const { t } = useMessages(messages);
 	const sizeId = useId();
 	const imageId = useId();
@@ -142,13 +156,13 @@ export function BoxOptionRows({ size, image, disabled, onSize, onImage, account 
 				value={size}
 			>
 				{inherit && <option value="">{t("accountDefault")}</option>}
-				{SIZES.map((s) => (
+				{options.sizes.map(({ value: s, label }) => (
 					<option key={s} value={s}>
-						{specs[s].name}
+						{label}
 					</option>
 				))}
 			</select>
-			{size && <Resources size={size} />}
+			{size && <Resources size={size} info={options.info(size)} />}
 		</>
 	);
 	const imageControl = (
@@ -162,14 +176,11 @@ export function BoxOptionRows({ size, image, disabled, onSize, onImage, account 
 			value={image}
 		>
 			{inherit && <option value="">{t("accountDefault")}</option>}
-			{IMAGES.map(
-				(img) =>
-					img && (
-						<option key={img} value={img}>
-							{imageNames[img]}
-						</option>
-					),
-			)}
+			{options.images.map(({ value, label }) => (
+				<option key={value} value={value}>
+					{label}
+				</option>
+			))}
 		</select>
 	);
 	return (

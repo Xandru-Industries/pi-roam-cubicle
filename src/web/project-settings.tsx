@@ -16,31 +16,23 @@ import {
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useState } from "react";
-import {
-	type BaseImage,
-	type BoxSize,
-	type CubicleProject,
-	IMAGES,
-	type ProjectChange,
-	SIZES,
-	type SnapshotQuota,
-} from "../contract.ts";
+import type { BaseImage, BoxSize, CubicleProject, ProjectChange, SnapshotQuota } from "../contract.ts";
 import { messages } from "../messages.ts";
-import { imageNames, specs } from "./box-components.tsx";
+import { useBoxOptions } from "./box-components.tsx";
 import styles from "./cubicle.module.css";
+import { useAccountManager } from "./environment-picker.tsx";
 
 /** What the part reads: its registration's `read` (`web.tsx`). */
 export const PROJECT_READ = ["settings"] as const;
-
-const sizeOptions = SIZES.map((size) => ({ value: size, label: specs[size].name }));
-const imageOptions = IMAGES.flatMap((image) => (image ? [{ value: image, label: imageNames[image] }] : []));
 
 /** The project's rows: controls for Edit, unless shown read only; values for a reader. */
 export function ProjectSettingsPart({
 	held,
 	readOnly,
+	workspace,
 }: ThingSettingsProps<typeof CubicleProject, typeof PROJECT_READ>) {
 	const { t } = useMessages(messages);
+	const options = useBoxOptions(useAccountManager(workspace));
 	const { settings } = held.data;
 	const { phase, log } = settings.build;
 	const building = !["idle", "ready", "setupFailed", "failed"].includes(phase);
@@ -87,13 +79,13 @@ export function ProjectSettingsPart({
 				/>
 				<PickRow<BoxSize>
 					label={t("sizeLabel")}
-					options={sizeOptions}
+					options={options.sizes}
 					value={settings.size}
 					onPick={save && ((size) => save({ size }))}
 				/>
 				<PickRow<BaseImage>
 					label={t("baseImageLabel")}
-					options={imageOptions}
+					options={options.images}
 					value={settings.image}
 					onPick={save && ((image) => save({ image }))}
 				/>

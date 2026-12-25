@@ -40,6 +40,16 @@ const agent: ProxyEnvironment = {
 		},
 	],
 };
+const defaultSize = { id: "default", vcpus: 4, memoryMiB: 8192, diskGiB: 40, allowed: true } as const;
+/** What Cubicle lists for a pay-as-you-go org: no prices, and large outside its plan. */
+const paygBoxOptions = {
+	sizes: [
+		{ id: "small", vcpus: 2, memoryMiB: 4096, diskGiB: 40, allowed: true },
+		defaultSize,
+		{ id: "large", vcpus: 8, memoryMiB: 16384, diskGiB: 80, allowed: false },
+	],
+	images: [{ id: "debian-desktop", name: "Debian desktop", available: true }],
+};
 function unexpected(): never {
 	throw new Error("Unexpected account call");
 }
@@ -80,6 +90,7 @@ beforeEach(async () => {
 					listRemoteBoxes: unexpected,
 					changeRemoteBox: unexpected,
 					deletedChatBoxes: unexpected,
+					boxOptions: unexpected,
 					deleteChatBox: unexpected,
 					clearGatewayTrust: unexpected,
 					listEnvironments: async () => [agent, { ...agent, name: "mixed", directSecrets: 1 }],
@@ -98,7 +109,7 @@ it("shows one status and the full copyable ID alongside the resource diagram", a
 	const id = "96685bde-6a44-4417-954c-dd9659236259";
 	page.render(
 		<>
-			<Resources size="default" state="running" />
+			<Resources size="default" state="running" info={defaultSize} />
 			<CopyField label="Box ID" value={id} />
 		</>,
 	);
@@ -107,25 +118,6 @@ it("shows one status and the full copyable ID alongside the resource diagram", a
 	assert.equal(page.screen.getByText("8 GiB").previousElementSibling?.childElementCount, 8);
 	assert.equal(page.screen.getByText(id).tagName, "CODE");
 	assert.equal(page.screen.queryByText("default"), null);
-});
-
-it("shows only the per-minute active rate for each Box size", async () => {
-	page.render(
-		<div>
-			{["small", "default", "large", "xlarge"].map((size) => (
-				<Resources key={size} size={size} />
-			))}
-		</div>,
-	);
-	assert.deepEqual(
-		(await page.screen.findAllByText(/while running/)).map((el) => el.textContent),
-		[
-			"$0.0002/min while running",
-			"$0.0004/min while running",
-			"$0.0008/min while running",
-			"$0.0016/min while running",
-		],
-	);
 });
 
 describe("BoxMake", () => {
@@ -170,7 +162,7 @@ describe("BoxMake", () => {
 		);
 
 		await waitFor(() => assert.equal(states.at(-1)?.kind, "ready"));
-		await page.screen.findByText("$0.0004/min while running");
+		await waitFor(() => assert.equal(page.screen.queryAllByText("Account default").length, 0));
 		assert.equal((document.querySelector("[data-cubicle-box-image]") as HTMLSelectElement).value, "debian-desktop");
 		const initial = states.at(-1);
 		if (initial?.kind === "ready") {
@@ -211,6 +203,7 @@ describe("AccountSettings", () => {
 				if (args.change.kind === "start") boxState = "running";
 			},
 			deletedChatBoxes: async () => [],
+			boxOptions: async () => paygBoxOptions,
 			listRemoteBoxes: async () => {
 				listed++;
 				return [
@@ -252,15 +245,24 @@ describe("AccountSettings", () => {
 			assert.equal(control.closest("tr")?.querySelector("th")?.textContent, label);
 		}
 
-		assert.equal(
-			(document.querySelector("[data-cubicle-default-size]") as HTMLSelectElement).selectedOptions[0]?.text,
-			"Medium",
+		const sizePicker = page.screen.getByRole<HTMLSelectElement>("combobox", { name: "Size" });
+		await waitFor(() =>
+			assert.deepEqual(
+				[...sizePicker.options].map((option) => option.text),
+				[
+					"Small · 2 vCPU, 4 GiB, 40 GiB disk",
+					"Medium · 4 vCPU, 8 GiB, 40 GiB disk",
+					"Large · 8 vCPU, 16 GiB, 80 GiB disk · not on your plan",
+				],
+			),
 		);
+		assert.equal(sizePicker.value, "default");
 		assert.equal(
 			(document.querySelector("[data-cubicle-default-image]") as HTMLSelectElement).value,
 			"debian-desktop",
 		);
-		assert.ok(page.screen.getByText("$0.0004/min while running"));
+		assert.ok(page.screen.getByText("40 GiB disk"));
+		assert.equal(page.screen.queryByText(/\$|\/min/), null);
 		const boxRow = within((await page.screen.findByText("dev-box")).closest("tr")!);
 		const boxes = within(page.screen.getByRole("table", { name: "Pi Roam Boxes" }));
 		assert.deepEqual(
@@ -330,7 +332,6 @@ describe("AccountSettings", () => {
 			document.querySelector("[data-cubicle-default-size]") as HTMLSelectElement,
 			"small",
 		);
-		assert.ok(page.screen.getByText("$0.0002/min while running"));
 		assert.ok(page.screen.getByText("2 vCPU"));
 		assert.ok(page.screen.getByText("4 GiB"));
 		await page.user.click(await page.screen.findByRole("button", { name: "Save defaults" }));

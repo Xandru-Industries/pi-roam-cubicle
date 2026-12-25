@@ -53,7 +53,7 @@ import {
 } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { boxDashboardUrl, PROD_API_URL } from "../shared/controller.ts";
-import { BoxOptionRows, CompactSize, defaultImageId, Status } from "./box-components.tsx";
+import { BoxOptionRows, CompactSize, defaultImageId, Status, useBoxOptions } from "./box-components.tsx";
 import styles from "./cubicle.module.css";
 import { Projects, SecretHelp } from "./projects.tsx";
 
@@ -61,6 +61,7 @@ export function AccountSettings({ held, readOnly }: ThingSettingsProps<typeof Cu
 	const { t } = useMessages(messages);
 	const messageText = useMessageText();
 	const manage = held.can.manage;
+	const options = useBoxOptions(manage);
 	const controllerUrl = useWatch(manage?.controllerUrl);
 	const owner = useWatch(manage?.secretOwner);
 	const writer = useWatch(manage?.secretExpiry);
@@ -354,6 +355,7 @@ export function AccountSettings({ held, readOnly }: ThingSettingsProps<typeof Cu
 								<BoxActionsDialog
 									key={connectionKey + editing.id}
 									box={editing}
+									options={options}
 									dashboardUrl={boxDashboardUrl(controllerUrl, editing.org, editing.id)}
 									manage={manage}
 									close={() => setEditing(undefined)}
@@ -400,7 +402,7 @@ export function AccountSettings({ held, readOnly }: ThingSettingsProps<typeof Cu
 														)}
 													</td>
 													<td>
-														<CompactSize size={box.size} />
+														<CompactSize size={box.size} info={options.info(box.size)} />
 													</td>
 													<td>
 														<Status state={box.state} compact />
@@ -438,6 +440,7 @@ export function AccountSettings({ held, readOnly }: ThingSettingsProps<typeof Cu
 							<table className={styles.settingsTable} aria-label={t("boxDefaults")}>
 								<tbody>
 									<BoxOptionRows
+										options={options}
 										account
 										size={effectiveSize}
 										image={effectiveImage || defaultImageId}
@@ -696,12 +699,14 @@ function DeletedChatBoxes({ manage, readOnly }: { manage: Manage; readOnly: bool
 function BoxActionsDialog({
 	dashboardUrl,
 	box,
+	options,
 	manage,
 	close,
 	saved,
 }: {
 	dashboardUrl: string | undefined;
 	box: ListedRemoteBox;
+	options: ReturnType<typeof useBoxOptions>;
 	manage: Manage;
 	close: () => void;
 	saved: () => void;
@@ -796,7 +801,7 @@ function BoxActionsDialog({
 										<tr>
 											<th scope="row">{t("sizeLabel")}</th>
 											<td>
-												<CompactSize size={box.size} />
+												<CompactSize size={box.size} info={options.info(box.size)} />
 											</td>
 										</tr>
 										{box.environment && (
