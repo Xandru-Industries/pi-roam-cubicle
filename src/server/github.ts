@@ -5,8 +5,8 @@ import { createPrivateKey, createSign } from "node:crypto";
 import { type Ctx, invalid, type Reference } from "@earendil-works/pi-roam/v1";
 import { type Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import type { CubicleProjectId, ProjectSettings } from "../contract.ts";
-import type { CubicleClient } from "./client.ts";
 import { handToken } from "./on-box.ts";
+import type { BoxRunner } from "./runner.ts";
 
 type GithubApp = { appId: string; installationId: string; privateKey: string };
 
@@ -65,12 +65,12 @@ async function projectToken({ secrets, thing, project }: ProjectApp, ctx: Ctx) {
 
 /** Hands Box `boxId` a token for the project's repo, when the project has a GitHub App; otherwise does nothing. */
 export async function handProjectToken(
-	{ client, ...app }: ProjectApp & { client: CubicleClient },
+	{ runner, ...app }: ProjectApp & { runner: BoxRunner },
 	boxId: string,
 	ctx: Ctx,
 ): Promise<void> {
 	const token = await projectToken(app, ctx);
-	if (token !== undefined) await handToken(client, boxId, token);
+	if (token !== undefined) await handToken(runner, boxId, token);
 }
 
 /** Each part of `path` URL-encoded, keeping its slashes. */

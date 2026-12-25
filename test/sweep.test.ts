@@ -8,6 +8,7 @@ import type { CubicleBoxId } from "../src/contract.ts";
 import { wakeGate } from "../src/server/gate.ts";
 import { idleClocks } from "../src/server/leases.ts";
 import { pauseIdle } from "../src/server/loop.ts";
+import { commandsRunner } from "../src/server/runner.ts";
 import { madeRecord, type StoredMade } from "../src/server/store.ts";
 import { type FakeBox, fakeCubicle, memoryRecords } from "./fake-cubicle.ts";
 
@@ -45,8 +46,8 @@ async function loopOver({ box, record }: { box: FakeBox; record: Partial<StoredM
 	const { saved, records } = memoryRecords({ [madeKey]: { ...recordOfBox, ...record } });
 	const clocks = idleClocks({ agentMs: 5 * minute, personMs: 20 * minute }, now);
 	const gate = wakeGate(now);
-	const tick = ({ sweep }: { sweep: boolean }) =>
-		pauseIdle({ client, installId, clocks, gate, records, saw: async () => {}, refusals: new Map(), sweep, now });
+	const loop = { client, runner: commandsRunner(client), installId, clocks, gate, records, saw: async () => {} };
+	const tick = ({ sweep }: { sweep: boolean }) => pauseIdle({ ...loop, refusals: new Map(), sweep, now });
 	const boxesAtCubicle = () => cubicle?.boxes.map((each) => each.id);
 	return { saved, tick, boxesAtCubicle };
 }

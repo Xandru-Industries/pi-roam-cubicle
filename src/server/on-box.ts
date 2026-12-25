@@ -1,15 +1,15 @@
-// The plugin's own work on a Box, through Cubicle's commands API (TDD D4). It never wakes a Box: a paused one refuses.
+// The plugin's own work on a Box, through a `BoxRunner` (TDD D4). It never wakes a Box: a paused one refuses.
 
 import { CubicleApiError } from "@cubicle-hq/sdk";
 import { invalid } from "@earendil-works/pi-roam/v1";
 import type { ProjectVariable } from "../contract.ts";
 import { messages } from "../messages.ts";
-import type { CubicleClient } from "./client.ts";
+import type { BoxRunner } from "./runner.ts";
 import { quoted, type Service, serviceScript, servicesTarget, serviceUnit } from "./services.ts";
 
 /** Runs `argv` on Box `boxId` as `cubicle` and waits for it to end; the log holds stdout, then stderr. */
-export async function run(client: CubicleClient, boxId: string, argv: string[], timeoutSeconds: number) {
-	const { exitCode, stdout, stderr } = await client.boxes.exec(boxId, argv, { timeoutSeconds });
+export async function run(runner: BoxRunner, boxId: string, argv: string[], timeoutSeconds: number) {
+	const { exitCode, stdout, stderr } = await runner.run(boxId, { argv, timeoutSeconds });
 
 	return { exitCode, log: stdout + stderr };
 }
@@ -19,13 +19,13 @@ const commandLimitSeconds = 30;
 
 /** Runs `argv` as `run` does, but a connection not granted boxes:exec gets refused with message `needsExec`. */
 async function runNamingExec(
-	client: CubicleClient,
+	runner: BoxRunner,
 	boxId: string,
 	argv: string[],
 	needsExec: "tryItNeedsExec" | "variablesNeedExec",
 ) {
 	try {
-		return await run(client, boxId, argv, commandLimitSeconds);
+		return await run(runner, boxId, argv, commandLimitSeconds);
 	} catch (error) {
 		if (error instanceof CubicleApiError && error.code === "insufficient_permission")
 			throw invalid("args", `cubicle: ${error.message}`, { message: messages.message(needsExec) });
@@ -35,8 +35,8 @@ async function runNamingExec(
 }
 
 /** Runs a person's `command` in a login shell on Box `boxId` for up to 30 seconds, naming boxes:exec if it's missing. */
-export const tryIt = (client: CubicleClient, boxId: string, command: string) =>
-	runNamingExec(client, boxId, ["bash", "-lc", command], "tryItNeedsExec");
+export const tryIt = (runner: BoxRunner, boxId: string, command: string) =>
+	runNamingExec(runner, boxId, ["bash", "-lc", command], "tryItNeedsExec");
 
 // Run as root: the plain variables in shell syntax, a profile script that exports them to every login shell, and so to
 // every service's script (`#!/bin/bash -l`), then a restart of the services, which started at boot before the Box got
@@ -47,10 +47,10 @@ echo "set -a; . /etc/cubicle-pi/env; set +a" > /etc/profile.d/cubicle-pi.sh
 [ ! -e /etc/systemd/system/cubicle-pi.target ] || systemctl restart cubicle-pi.target`;
 
 /** Writes `variables` to Box `boxId` for every shell and service, and restarts its services so they read them. */
-export async function writeVariables(client: CubicleClient, boxId: string, variables: ProjectVariable[]) {
+export async function writeVariables(runner: BoxRunner, boxId: string, variables: ProjectVariable[]) {
 	const file = variables.map(({ name, value }) => `${name}=${quoted(value)}\n`).join("");
 	const argv = ["sudo", "sh", "-ec", installVariables, "sh", file];
-	const { exitCode, log } = await runNamingExec(client, boxId, argv, "variablesNeedExec");
+	const { exitCode, log } = await runNamingExec(runner, boxId, argv, "variablesNeedExec");
 
 	if (exitCode !== 0) throw new Error(`Writing the project's variables failed: ${log}`);
 }
@@ -64,11 +64,11 @@ const credentialHelper = `!f() { test "$1" = get && echo username=x-access-token
 const installHelper = `install -d -o cubicle -g cubicle -m 0700 /run/cubicle-pi
 git config --system --replace-all credential.https://github.com.helper "$1"`;
 
-/** Hands `token` to Box `boxId` for git. It goes through the files API, since a command's argv is listed with it. */
-export async function handToken(client: CubicleClient, boxId: string, token: string) {
-	const { exitCode, log } = await run(client, boxId, ["sudo", "sh", "-ec", installHelper, "sh", credentialHelper], 30);
+/** Hands `token` to Box `boxId` for git. It goes as a file, since a command's argv is listed with it. */
+export async function handToken(runner: BoxRunner, boxId: string, token: string) {
+	const { exitCode, log } = await run(runner, boxId, ["sudo", "sh", "-ec", installHelper, "sh", credentialHelper], 30);
 	if (exitCode !== 0) throw new Error(`Setting up git's credential helper failed: ${log}`);
-	await client.boxes.files(boxId).write(gitTokenPath, token);
+	await runner.write(boxId, gitTokenPath, token);
 }
 
 // Runs the repo's .agents/resume as `cubicle` at every boot, so a Box made from the snapshot, or started after a Stop,
@@ -92,8 +92,8 @@ systemctl daemon-reload
 systemctl enable cubicle-pi-resume.service`;
 
 /** Installs `cubicle-pi-resume.service` on Box `boxId`; it first runs at the next boot. */
-export async function installResume(client: CubicleClient, boxId: string) {
-	const { exitCode, log } = await run(client, boxId, ["sudo", "sh", "-ec", installResumeUnit, "sh", resumeUnit], 30);
+export async function installResume(runner: BoxRunner, boxId: string) {
+	const { exitCode, log } = await run(runner, boxId, ["sudo", "sh", "-ec", installResumeUnit, "sh", resumeUnit], 30);
 
 	if (exitCode !== 0) throw new Error(`Installing the resume unit failed: ${log}`);
 }
@@ -111,10 +111,10 @@ done
 systemctl daemon-reload && systemctl enable $units`;
 
 /** Installs `services` on Box `boxId` under `cubicle-pi.target`, enabled, so they start at the next boot. */
-export async function installServices(client: CubicleClient, boxId: string, services: Service[]) {
+export async function installServices(runner: BoxRunner, boxId: string, services: Service[]) {
 	const files = services.flatMap((service) => [service.name, serviceUnit(service), serviceScript(service)]);
 	const argv = ["sudo", "sh", "-ec", installServiceUnits, "sh", servicesTarget, ...files];
-	const { exitCode, log } = await run(client, boxId, argv, 30);
+	const { exitCode, log } = await run(runner, boxId, argv, 30);
 
 	if (exitCode !== 0) throw new Error(`Installing the services failed: ${log}`);
 }

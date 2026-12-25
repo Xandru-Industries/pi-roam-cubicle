@@ -20,6 +20,7 @@ import type { CubicleClient } from "./client.ts";
 import type { WakeGate } from "./gate.ts";
 import type { IdleClocks } from "./leases.ts";
 import { run } from "./on-box.ts";
+import type { BoxRunner } from "./runner.ts";
 import type { StoredMade } from "./store.ts";
 
 const tickMs = 30_000;
@@ -40,6 +41,8 @@ export const deleteAfter = ({ keep, lastUsedAt }: StoredMade) =>
 
 export type PauseTick = {
 	client: CubicleClient;
+	/** Runs the touch. */
+	runner: BoxRunner;
 	/** This Pi's `pi-roam-made` label value. */
 	installId: string;
 	clocks: IdleClocks;
@@ -71,7 +74,7 @@ export type TokenHands = {
  * the next.
  */
 export async function pauseIdle(tick: PauseTick) {
-	const { client, installId, clocks, gate, records, saw, refusals, signal } = tick;
+	const { client, runner, installId, clocks, gate, records, saw, refusals, signal } = tick;
 	const { now = Date.now, report = reportError } = tick;
 	// One list call; status reads aren't activity, so the loop itself keeps no Box awake.
 	for await (const box of client.boxes.list({ labels: { "pi-roam-made": installId }, signal })) {
@@ -110,7 +113,7 @@ export async function pauseIdle(tick: PauseTick) {
 			const lastActivity = Date.parse(box.lastActivityAt ?? "");
 
 			if (box.state === "running" && now() - lastActivity >= touchAfterMs)
-				await run(client, box.id, ["true"], 30).catch((error) => report(`cubicle: touching box ${box.id}`, error));
+				await run(runner, box.id, ["true"], 30).catch((error) => report(`cubicle: touching box ${box.id}`, error));
 			await saw(machine, box, false);
 			continue;
 		}

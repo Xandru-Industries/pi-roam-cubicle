@@ -10,6 +10,7 @@ import type { CubicleBoxId } from "../src/contract.ts";
 import { wakeGate } from "../src/server/gate.ts";
 import { idleClocks, toolLeaseMs } from "../src/server/leases.ts";
 import { type PauseTick, pauseIdle, type TokenHands } from "../src/server/loop.ts";
+import { commandsRunner } from "../src/server/runner.ts";
 import { madeRecord } from "../src/server/store.ts";
 import { type FakeBox, fakeCubicle, memoryRecords } from "./fake-cubicle.ts";
 
@@ -78,7 +79,11 @@ async function loopOver({
 	};
 
 	const rehand = { handed: new Map<string, number>(), hand };
-	const tick = () => pauseIdle({ client, installId, clocks, gate, records, saw, refusals, rehand, now, report });
+	const runner = commandsRunner(client);
+
+	const tick = () =>
+		pauseIdle({ client, runner, installId, clocks, gate, records, saw, refusals, rehand, now, report });
+
 	const lastUsedAtNow = () => saved.get(madeKey)?.lastUsedAt;
 	return { fake: cubicle, clock, clocks, tick, pausedByLoop, reported, lastUsedAtNow, handed };
 }

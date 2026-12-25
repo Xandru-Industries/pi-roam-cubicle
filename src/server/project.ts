@@ -24,6 +24,7 @@ import { cubicleApi, snapshotQuota } from "./api.ts";
 import type { CubicleClient } from "./client.ts";
 import { handProjectToken, pemOf, projectHead } from "./github.ts";
 import { installResume, installServices, run } from "./on-box.ts";
+import type { BoxRunner } from "./runner.ts";
 import { parseServices, readServicesFile } from "./services.ts";
 import { CubicleStore } from "./store.ts";
 
@@ -112,11 +113,12 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 
 				const signal = ctx.abortSignal;
 				await api
-					.withCubicle(ctx, (client) => {
+					.withRunner(ctx, (runner, client) => {
 						const prepare = (boxId: string) =>
-							handProjectToken({ client, secrets, thing, project: saved }, boxId, ctx);
+							handProjectToken({ runner, secrets, thing, project: saved }, boxId, ctx);
 						const job = { client, project: saved, build, snapshot: saved.snapshot, save, labels, name, prepare };
-						return buildProject({ ...job, signal });
+
+						return buildProject({ ...job, runner, signal });
 					})
 					.catch(async (error: Error) => {
 						// The server stopping cuts the build off; the rerun after its start carries on.
@@ -169,6 +171,8 @@ if [ -e .agents/setup ]; then chmod +x .agents/setup; ./.agents/setup; fi`;
 /** What a build needs: what to build, the build so far, where to save each phase, and how to label and name. */
 export type BuildJob = {
 	client: CubicleClient;
+	/** Runs the clone, setup and installs on the builder. */
+	runner: BoxRunner;
 	project: Pick<ProjectSettings, "repo" | "branch" | "size" | "image">;
 	build: ProjectBuild;
 	/** The project snapshot chat Boxes start from now; a ready build deletes it. */
@@ -187,7 +191,7 @@ export type BuildJob = {
 
 /** Runs `build` from its saved phase until it is ready or failed, so a build a restart cut off carries on. */
 export async function buildProject(job: BuildJob) {
-	const { client, project, snapshot, save, labels, name, prepare, retryMs = 4000, signal } = job;
+	const { client, runner, project, snapshot, save, labels, name, prepare, retryMs = 4000, signal } = job;
 	let { build } = job;
 	// How the build ends if it throws: a setup that exits non-zero is the repo's to fix, not the build's.
 	let failed: "setupFailed" | "failed" = "failed";
@@ -205,19 +209,19 @@ export async function buildProject(job: BuildJob) {
 			} else if (build.phase === "setup") {
 				await prepare?.(build.builder);
 				const setup = ["sh", "-c", cloneAndSetup, "sh", project.repo, project.branch];
-				const { exitCode, log } = await run(client, build.builder, setup, setupLimitSeconds);
+				const { exitCode, log } = await run(runner, build.builder, setup, setupLimitSeconds);
 				await step({ log: log.slice(-logLimit), head: /^Head: (\w+)$/m.exec(log)?.[1] ?? "" });
 				if (exitCode !== 0) {
 					failed = "setupFailed";
 					throw new Error(`Setup exited with code ${exitCode}.`);
 				}
 				// The snapshot keeps the unit, so every Box made from it runs .agents/resume when it boots.
-				await installResume(client, build.builder);
+				await installResume(runner, build.builder);
 				// Enabled, not started: every Box made from the snapshot starts them when it boots.
-				const servicesFile = await run(client, build.builder, ["sh", "-c", readServicesFile], 30);
+				const servicesFile = await run(runner, build.builder, ["sh", "-c", readServicesFile], 30);
 				if (servicesFile.log.trim() !== "") {
 					const { services, skipped } = parseServices(servicesFile.log);
-					await installServices(client, build.builder, services);
+					await installServices(runner, build.builder, services);
 					const names = services.map(({ name }) => name).join(", ") || "none for Linux";
 					const notes = `Services from .amp/services.yaml: ${names}.\n${skipped.map((line) => `Skipped ${line}.\n`).join("")}`;
 					await step({ log: `${build.log}\n${notes}`.slice(-logLimit) });

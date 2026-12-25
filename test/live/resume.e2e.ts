@@ -12,7 +12,7 @@ import { pauseIdle, type TokenHands } from "../../src/server/loop.ts";
 import { gitTokenPath, handToken, installResume, run } from "../../src/server/on-box.ts";
 import { madeRecord } from "../../src/server/store.ts";
 import { memoryRecords } from "../fake-cubicle.ts";
-import { cubicle, liveLabels, liveRun } from "./live.ts";
+import { cubicle, liveLabels, liveRun, runner } from "./live.ts";
 
 const minute = 60_000;
 const madeKey = `${liveRun}-chat`;
@@ -32,17 +32,18 @@ printf '#!/bin/sh\\ndate > ${resumeMarker}\\n' > /home/cubicle/repo/.agents/resu
 test("given a Box with the resume unit, a Stop and a Start run .agents/resume, and the loop hands the token back", async () => {
 	const labels = { ...liveLabels, "pi-roam-made": liveRun, "pi-roam-key": madeKey };
 	const box = await cubicle.boxes.create({ size: "small", baseImage: "debian-cloud", labels });
-	const onBox = (argv: string[]) => run(cubicle, box.id, argv, commandLimitSeconds);
+	const onBox = (argv: string[]) => run(runner, box.id, argv, commandLimitSeconds);
 	const exists = async (path: string) => (await onBox(["test", "-e", path])).exitCode === 0;
 
 	assert.equal((await onBox(["sh", "-ec", writeResume])).exitCode, 0);
-	await installResume(cubicle, box.id);
+	await installResume(runner, box.id);
 
-	const hand: TokenHands["hand"] = (_record, boxId) => handToken(cubicle, boxId, dummyToken);
+	const hand: TokenHands["hand"] = (_record, boxId) => handToken(runner, boxId, dummyToken);
 	const record = madeRecord({ boxId: box.id, org: "", project: "", thing: chatMachine });
 
 	const loop = {
 		client: cubicle,
+		runner,
 		installId: liveRun,
 		clocks: idleClocks({ agentMs: 5 * minute, personMs: 20 * minute }),
 		gate: wakeGate(),

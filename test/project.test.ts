@@ -5,6 +5,7 @@ import { afterEach, test } from "node:test";
 import { Cubicle } from "@cubicle-hq/sdk";
 import { writeVariables } from "../src/server/on-box.ts";
 import { forgetProject } from "../src/server/project.ts";
+import { commandsRunner } from "../src/server/runner.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
 
 const org = "acme";
@@ -56,7 +57,7 @@ test("given a deleted project with no Box left, forgetting twice deletes its sna
 test("given a value with a quote and a space, the variables file quotes it for the shell, and the command restarts the services", async () => {
 	const { fake, client } = await setUp();
 
-	await writeVariables(client, chatBox.id, [{ name: "GREETING", value: "it's here" }]);
+	await writeVariables(commandsRunner(client), chatBox.id, [{ name: "GREETING", value: "it's here" }]);
 
 	const [command = []] = fake.commands;
 	const variablesFile = command.at(-1);
@@ -67,7 +68,7 @@ test("given a value with a quote and a space, the variables file quotes it for t
 test("given a connection not granted boxes:exec, writing variables refuses with the message naming that permission", async () => {
 	const { client } = await setUp({ refuseCommands: true });
 
-	await assert.rejects(writeVariables(client, chatBox.id, [{ name: "GREETING", value: "hello" }]), {
+	await assert.rejects(writeVariables(commandsRunner(client), chatBox.id, [{ name: "GREETING", value: "hello" }]), {
 		details: { message: { namespace: "cubicle.boxes", key: "variablesNeedExec", params: [] } },
 	});
 });

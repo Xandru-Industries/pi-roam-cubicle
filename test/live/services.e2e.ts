@@ -19,7 +19,7 @@ const pollMs = 5000;
 // live.ts deletes this run's Boxes when the file ends.
 test("given a service with %T and ;, a boot starts it as written and a kill brings it back", async () => {
 	const box = await cubicle.boxes.create({ size: "small", baseImage: "debian-cloud", labels: liveLabels });
-	const onBox = async (argv: string[]) => (await run(cubicle, box.id, argv, 30)).log;
+	const onBox = async (argv: string[]) => (await run(runner, box.id, argv, 30)).log;
 	const isActive = async () => (await onBox(["systemctl", "is-active", "cubicle-svc-web.service"])).trim();
 	const starts = () => onBox(["sh", "-c", `cat ${startsFile} 2>/dev/null`]);
 	const startsOnceRunning = async ({ count }: { count: number }) => {
@@ -28,7 +28,7 @@ test("given a service with %T and ;, a boot starts it as written and a kill brin
 	};
 
 	await onBox(["mkdir", "-p", "/home/cubicle/repo"]);
-	await installServices(cubicle, box.id, parseServices(servicesFile).services);
+	await installServices(runner, box.id, parseServices(servicesFile).services);
 	const beforeBoot = await isActive();
 	await cubicle.boxes.pause(box.id, { includeMemory: false });
 	await cubicle.boxes.start(box.id);
@@ -53,10 +53,10 @@ const previewAndCrashFile = `services:
 
 test("given web on a port and crash exiting 1, web's preview answers 200 and crash reads as unhealthy", async (t) => {
 	const box = await cubicle.boxes.create({ size: "small", baseImage: "debian-cloud", labels: liveLabels });
-	await run(cubicle, box.id, ["mkdir", "-p", "/home/cubicle/repo/.amp"], 30);
+	await run(runner, box.id, ["mkdir", "-p", "/home/cubicle/repo/.amp"], 30);
 	await cubicle.boxes.files(box.id).write("/home/cubicle/repo/.amp/services.yaml", previewAndCrashFile);
-	await installServices(cubicle, box.id, parseServices(previewAndCrashFile).services);
-	await run(cubicle, box.id, ["sudo", "systemctl", "start", "cubicle-pi.target"], 30);
+	await installServices(runner, box.id, parseServices(previewAndCrashFile).services);
+	await run(runner, box.id, ["sudo", "systemctl", "start", "cubicle-pi.target"], 30);
 
 	const [preview] = await openServicePreviews(runner, cubicle, box.id);
 	assert.ok(preview, "web's port has no preview");

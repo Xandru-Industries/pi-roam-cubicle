@@ -121,7 +121,7 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 					const boxId = await woken(ctx);
 					await access.used({ machine: thing, person: true }, ctx);
 
-					return api.withCubicle(ctx, (client) => tryIt(client, boxId, command));
+					return api.withRunner(ctx, (runner) => tryIt(runner, boxId, command));
 				},
 				deleteRemote: async (_args, ctx) => {
 					const found = await made(ctx);

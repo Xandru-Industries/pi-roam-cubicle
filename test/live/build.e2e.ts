@@ -9,18 +9,19 @@ import type { ProjectBuild } from "../../src/contract.ts";
 import { snapshotQuota } from "../../src/server/api.ts";
 import { branchHead } from "../../src/server/github.ts";
 import { buildProject, checkBranch } from "../../src/server/project.ts";
-import { cubicle, liveLabels as labels, liveBoxes, liveKey, liveRun, liveSnapshots } from "./live.ts";
+import { type BoxRunner, commandsRunner } from "../../src/server/runner.ts";
+import { cubicle, liveLabels as labels, liveBoxes, liveKey, liveRun, liveSnapshots, runner } from "./live.ts";
 
 const helloWorld = { repo: "octocat/Hello-World", branch: "master", size: "small", image: "debian-cloud" } as const;
 
-/** A build starting at `id`, and what it saves: its phase and the snapshot chat Boxes use. */
-function newBuild({ id, snapshot }: { id: string; snapshot: string }) {
+/** A build starting at `id` with jobs run by `jobRunner`, and what it saves: its phase and the snapshot chat Boxes use. */
+function newBuild({ id, snapshot, jobRunner = runner }: { id: string; snapshot: string; jobRunner?: BoxRunner }) {
 	const build: ProjectBuild = { phase: "making", id, builder: "", snapshot: "", log: "" };
 	const saved = { build, snapshot };
 	const save = async (next: ProjectBuild, newSnapshot = saved.snapshot) => {
 		Object.assign(saved, { build: next, snapshot: newSnapshot });
 	};
-	return { build, snapshot, saved, save };
+	return { build, snapshot, saved, save, runner: jobRunner };
 }
 
 // Hello World has no .agents/setup, so this one, written after the clone, stands in for a repo whose setup fails.
@@ -36,6 +37,7 @@ failingClient.boxes.exec = (box, argv, options) =>
 		argv.map((arg) => arg.replace("if [ -e .agents/setup ]", failingSetup)),
 		options,
 	);
+const failingRunner = commandsRunner(failingClient);
 
 // The last ready build, which Check branch compares with and the failing build must keep.
 let ready = newBuild({ id: "", snapshot: "" }).saved;
@@ -81,7 +83,7 @@ test("given a build of master, Check branch starts none until the project's bran
 });
 
 test("given a ready build, a build whose .agents/setup exits 1 ends Setup failed with its log and keeps the ready snapshot", async () => {
-	const { saved, ...job } = newBuild({ id: `${liveRun}-failing`, snapshot: ready.snapshot });
+	const { saved, ...job } = newBuild({ id: `${liveRun}-failing`, snapshot: ready.snapshot, jobRunner: failingRunner });
 
 	await buildProject({ client: failingClient, project: helloWorld, ...job, labels, name: liveRun });
 

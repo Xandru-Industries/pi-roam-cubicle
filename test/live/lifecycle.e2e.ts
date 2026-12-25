@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { restart } from "../../src/server/api.ts";
 import { installServices, run, tryIt } from "../../src/server/on-box.ts";
 import { parseServices } from "../../src/server/services.ts";
-import { cubicle, liveKey, liveLabels } from "./live.ts";
+import { cubicle, liveKey, liveLabels, runner } from "./live.ts";
 
 // A boot reaches the target a few seconds after Cubicle says running; this polls up to a minute.
 const polls = 12;
@@ -16,10 +16,10 @@ const pollMs = 5000;
 test("given a Box running a service, restart has it running within 20 s and the service back", async (t) => {
 	const restartLimitMs = 20_000;
 	const box = await cubicle.boxes.create({ size: "small", baseImage: "debian-cloud", labels: liveLabels });
-	const isActive = async () => (await tryIt(cubicle, box.id, "systemctl is-active cubicle-svc-web.service")).log;
-	await run(cubicle, box.id, ["mkdir", "-p", "/home/cubicle/repo"], 30);
-	await installServices(cubicle, box.id, parseServices("services:\n  web:\n    command: exec sleep 600\n").services);
-	await run(cubicle, box.id, ["sudo", "systemctl", "start", "cubicle-pi.target"], 30);
+	const isActive = async () => (await tryIt(runner, box.id, "systemctl is-active cubicle-svc-web.service")).log;
+	await run(runner, box.id, ["mkdir", "-p", "/home/cubicle/repo"], 30);
+	await installServices(runner, box.id, parseServices("services:\n  web:\n    command: exec sleep 600\n").services);
+	await run(runner, box.id, ["sudo", "systemctl", "start", "cubicle-pi.target"], 30);
 	const restartedAt = Date.now();
 
 	const restarted = await restart(cubicle, liveKey, box.id);

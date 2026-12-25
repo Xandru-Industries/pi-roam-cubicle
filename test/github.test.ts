@@ -6,6 +6,7 @@ import { afterEach, test } from "node:test";
 import { Cubicle } from "@cubicle-hq/sdk";
 import { appJwt, pemOf, repoToken } from "../src/server/github.ts";
 import { handToken } from "../src/server/on-box.ts";
+import { commandsRunner } from "../src/server/runner.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
 import { fakeGithub } from "./fake-github.ts";
 
@@ -64,7 +65,7 @@ test("given a token, the Box gets it at /run/cubicle-pi/git-token, and git's hel
 	opened.push(fake);
 	const client = new Cubicle({ apiUrl: fake.url, apiKey: fake.apiKey, org: connection.org.name });
 
-	await handToken(client, boxId, tokenFromGithub);
+	await handToken(commandsRunner(client), boxId, tokenFromGithub);
 
 	assert.deepEqual([...fake.files], [[`${boxId}:/run/cubicle-pi/git-token`, tokenFromGithub]]);
 	const [helperSetup] = fake.commands;

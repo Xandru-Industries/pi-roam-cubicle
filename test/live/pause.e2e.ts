@@ -8,7 +8,7 @@ import { idleClocks } from "../../src/server/leases.ts";
 import { pauseIdle } from "../../src/server/loop.ts";
 import { madeRecord } from "../../src/server/store.ts";
 import { memoryRecords } from "../fake-cubicle.ts";
-import { cubicle, liveLabels, liveRun } from "./live.ts";
+import { cubicle, liveLabels, liveRun, runner } from "./live.ts";
 
 const minute = 60_000;
 const madeKey = `${liveRun}-chat`;
@@ -26,6 +26,7 @@ test("given a made Box idle past both windows, a tick pauses it with memory, and
 	const tick = () =>
 		pauseIdle({
 			client: cubicle,
+			runner,
 			installId: liveRun,
 			clocks,
 			gate: wakeGate(() => clock.now),

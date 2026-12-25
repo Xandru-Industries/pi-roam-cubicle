@@ -325,10 +325,10 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			if (environment && account.managed) await checkProxyEnvironment(client, environment, ctx.abortSignal);
 			const installId = await store.installId({}, ctx);
 			const labels = { ...ROAM_LABEL, "pi-roam-made": installId, "pi-roam-project": thing };
-			const hand = { client, secrets, thing, project };
+			const hand = { runner, secrets, thing, project };
 
 			const prepare = async (boxId: string) => {
-				if (variables.length > 0 || environment) await writeVariables(client, boxId, variables);
+				if (variables.length > 0 || environment) await writeVariables(runner, boxId, variables);
 				await handProjectToken(hand, boxId, ctx);
 				await openServicePreviews(runner, client, boxId);
 			};
@@ -1089,19 +1089,19 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				if (sweep) sweptAt = Date.now();
 				const records = madeRecords(ctx);
 				const tick = { installId, clocks, gate, records, saw, refusals: pauseRefusals, signal: ctx.abortSignal };
-				const pause = (client: CubicleClient) => {
+				const pause = (runner: BoxRunner, client: CubicleClient) => {
 					const hand = async ({ project }: StoredMade, boxId: string) => {
 						// SAFETY: a made record's project names the CubicleProject thing its Box was made for.
 						const thing = project as CubicleProjectId;
 						const settings = thing ? await store.projects.get(thing, ctx) : undefined;
 
-						if (settings) await handProjectToken({ client, secrets, thing, project: settings }, boxId, ctx);
+						if (settings) await handProjectToken({ runner, secrets, thing, project: settings }, boxId, ctx);
 					};
 
-					return pauseIdle({ ...tick, sweep, client, rehand: { handed: tokenHands, hand } });
+					return pauseIdle({ ...tick, sweep, client, runner, rehand: { handed: tokenHands, hand } });
 				};
 
-				await withClient(undefined, pause, ctx);
+				await withRunner(undefined, pause, ctx);
 				return null;
 			},
 

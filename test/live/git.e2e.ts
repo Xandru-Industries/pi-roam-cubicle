@@ -7,7 +7,7 @@ import type { ProjectBuild } from "../../src/contract.ts";
 import { repoToken } from "../../src/server/github.ts";
 import { gitTokenPath, handToken, run } from "../../src/server/on-box.ts";
 import { buildProject } from "../../src/server/project.ts";
-import { cubicle, liveLabels as labels, liveRun } from "./live.ts";
+import { cubicle, liveLabels as labels, liveRun, runner } from "./live.ts";
 
 const appJson = process.env.CUBICLE_LIVE_GITHUB_APP;
 const needsApp = { skip: appJson ? false : "set CUBICLE_LIVE_GITHUB_APP to a GitHub App installed on a private repo" };
@@ -30,20 +30,21 @@ test(
 		const save = async (next: ProjectBuild, newSnapshot = saved.snapshot) => {
 			Object.assign(saved, { build: next, snapshot: newSnapshot });
 		};
-		const prepare = (builderId: string) => handToken(cubicle, builderId, token);
+		const prepare = (builderId: string) => handToken(runner, builderId, token);
 
 		// live.ts deletes this run's Boxes and snapshots when the file ends.
-		await buildProject({ client: cubicle, project, build, snapshot: "", save, labels, name: liveRun, prepare });
+		const job = { build, snapshot: "", save, labels, name: liveRun, prepare };
+		await buildProject({ client: cubicle, runner, project, ...job });
 		assert.equal(saved.build.phase, "ready", saved.build.log);
 		const box = await (await cubicle.boxes.create({ snapshotId: saved.snapshot, size: "small", labels })).info();
-		await handToken(cubicle, box.id, token);
+		await handToken(runner, box.id, token);
 
 		const pushProbe = `HEAD:refs/heads/${liveRun}`;
 		const git = ["sh", "-c", `cd /home/cubicle/repo && git fetch && git push --dry-run origin ${pushProbe}`];
-		assert.equal((await run(cubicle, box.id, git, 120)).exitCode, 0, "fetch and push --dry-run authenticate");
+		assert.equal((await run(runner, box.id, git, 120)).exitCode, 0, "fetch and push --dry-run authenticate");
 		const outsideRun = ["proc", "sys", "dev", "run"].map((folder) => `--exclude-dir=${folder}`);
 		// -s and -D skip: unreadable files and FIFOs say nothing, so only a file holding the token prints.
 		const grep = ["sudo", "grep", "-rlsF", "-D", "skip", "-f", gitTokenPath, ...outsideRun, "/"];
-		assert.equal((await run(cubicle, box.id, grep, 600)).log, "", "no file outside /run holds the token");
+		assert.equal((await run(runner, box.id, grep, 600)).log, "", "no file outside /run holds the token");
 	},
 );

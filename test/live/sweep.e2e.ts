@@ -10,7 +10,7 @@ import { idleClocks } from "../../src/server/leases.ts";
 import { pauseIdle } from "../../src/server/loop.ts";
 import { madeRecord } from "../../src/server/store.ts";
 import { memoryRecords } from "../fake-cubicle.ts";
-import { cubicle, liveLabels, liveRun } from "./live.ts";
+import { cubicle, liveLabels, liveRun, runner } from "./live.ts";
 
 const minute = 60_000;
 const recordedKey = `${liveRun}-recorded`;
@@ -45,6 +45,7 @@ test("given a paused made Box last used 8 days ago and a paused one with the lab
 
 	await pauseIdle({
 		client: cubicle,
+		runner,
 		installId: liveRun,
 		clocks: idleClocks({ agentMs: 5 * minute, personMs: 20 * minute }),
 		gate: wakeGate(),

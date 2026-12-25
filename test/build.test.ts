@@ -7,6 +7,7 @@ import type { ProjectBuild } from "../src/contract.ts";
 import { snapshotQuota } from "../src/server/api.ts";
 import { branchHead } from "../src/server/github.ts";
 import { type BuildJob, buildProject, checkBranch } from "../src/server/project.ts";
+import { commandsRunner } from "../src/server/runner.ts";
 import { type FakeBox, type FakeSnapshot, fakeCubicle } from "./fake-cubicle.ts";
 import { fakeGithub } from "./fake-github.ts";
 
@@ -47,7 +48,7 @@ async function built({ build, snapshot = "", prepare, ...fake }: BuildSetup) {
 	};
 
 	const project = helloWorld;
-	const labelsAndName = { labels: {}, name: snapshotName };
+	const labelsAndName = { labels: {}, name: snapshotName, runner: commandsRunner(client) };
 	await buildProject({ client, project, build, snapshot, save, prepare, ...labelsAndName, retryMs: fastMs });
 	return { fake: cubicle, saved };
 }
