@@ -64,7 +64,8 @@ export function parseServices(text: string) {
 	return { services, skipped };
 }
 
-const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
+/** `text` as one word in a shell. */
+export const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 
 /** Starts every service at boot. */
 export const servicesTarget = `[Unit]

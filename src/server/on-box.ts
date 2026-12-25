@@ -2,9 +2,10 @@
 
 import { CubicleApiError } from "@cubicle-hq/sdk";
 import { invalid } from "@earendil-works/pi-roam/v1";
+import type { ProjectVariable } from "../contract.ts";
 import { messages } from "../messages.ts";
 import type { CubicleClient } from "./client.ts";
-import { type Service, serviceScript, servicesTarget, serviceUnit } from "./services.ts";
+import { quoted, type Service, serviceScript, servicesTarget, serviceUnit } from "./services.ts";
 
 /** Runs `argv` on Box `boxId` as `cubicle` and waits for it to end; the log holds stdout, then stderr. */
 export async function run(client: CubicleClient, boxId: string, argv: string[], timeoutSeconds: number) {
@@ -13,19 +14,45 @@ export async function run(client: CubicleClient, boxId: string, argv: string[], 
 	return { exitCode, log: stdout + stderr };
 }
 
-/** How long Try it lets a person's command run. */
-const tryItSeconds = 30;
+/** How long Try it lets a person's command run, and writing variables may take. */
+const commandLimitSeconds = 30;
 
-/** Runs a person's `command` in a login shell on Box `boxId` for up to 30 seconds, naming boxes:exec if it's missing. */
-export async function tryIt(client: CubicleClient, boxId: string, command: string) {
+/** Runs `argv` as `run` does, but a connection not granted boxes:exec gets refused with message `needsExec`. */
+async function runNamingExec(
+	client: CubicleClient,
+	boxId: string,
+	argv: string[],
+	needsExec: "tryItNeedsExec" | "variablesNeedExec",
+) {
 	try {
-		return await run(client, boxId, ["bash", "-lc", command], tryItSeconds);
+		return await run(client, boxId, argv, commandLimitSeconds);
 	} catch (error) {
 		if (error instanceof CubicleApiError && error.code === "insufficient_permission")
-			throw invalid("args", `cubicle: ${error.message}`, { message: messages.message("tryItNeedsExec") });
+			throw invalid("args", `cubicle: ${error.message}`, { message: messages.message(needsExec) });
 
 		throw error;
 	}
+}
+
+/** Runs a person's `command` in a login shell on Box `boxId` for up to 30 seconds, naming boxes:exec if it's missing. */
+export const tryIt = (client: CubicleClient, boxId: string, command: string) =>
+	runNamingExec(client, boxId, ["bash", "-lc", command], "tryItNeedsExec");
+
+// Run as root: the plain variables in shell syntax, a profile script that exports them to every login shell, and so to
+// every service's script (`#!/bin/bash -l`), then a restart of the services, which started at boot before the Box got
+// its variables and its Environment.
+const installVariables = `mkdir -p /etc/cubicle-pi
+printf %s "$1" > /etc/cubicle-pi/env
+echo "set -a; . /etc/cubicle-pi/env; set +a" > /etc/profile.d/cubicle-pi.sh
+[ ! -e /etc/systemd/system/cubicle-pi.target ] || systemctl restart cubicle-pi.target`;
+
+/** Writes `variables` to Box `boxId` for every shell and service, and restarts its services so they read them. */
+export async function writeVariables(client: CubicleClient, boxId: string, variables: ProjectVariable[]) {
+	const file = variables.map(({ name, value }) => `${name}=${quoted(value)}\n`).join("");
+	const argv = ["sudo", "sh", "-ec", installVariables, "sh", file];
+	const { exitCode, log } = await runNamingExec(client, boxId, argv, "variablesNeedExec");
+
+	if (exitCode !== 0) throw new Error(`Writing the project's variables failed: ${log}`);
 }
 
 /** Where a Box keeps its git token: `/run` is tmpfs, so the token never reaches the disk or a disk snapshot. */

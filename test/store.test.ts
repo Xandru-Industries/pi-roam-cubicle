@@ -138,6 +138,7 @@ test("given a project's repo and branch saved, a restart keeps them and the othe
 		image: "debian-cloud",
 		perChat: false,
 		environment: "",
+		variables: [],
 		githubAppId: "",
 		githubInstallation: "",
 		githubKey: "",

@@ -41,7 +41,7 @@ export type Make = {
 	/** What the record names besides the Box. */
 	record: Pick<StoredMade, "project" | "thing">;
 	spec: MakeSpec;
-	/** Readies the running Box, such as handing it the git token; a throw deletes it. */
+	/** Readies the running Box once it has its Environment, such as handing it the git token; a throw deletes it. */
 	prepare?: (boxId: string) => Promise<void>;
 	signal?: AbortSignal | undefined;
 };
@@ -71,9 +71,11 @@ export async function make({ client, records, record, spec, prepare, signal }: M
 	await records.set(key, madeRecord({ ...record, boxId: box.id, org: box.org.name }));
 
 	try {
+		// A Box from a snapshot starts with no Environment (R1.20); attached first, so `prepare` can restart services.
+		const ready = environment === "" ? box : await client.boxes.update(box.id, { environment }, { signal });
 		await prepare?.(box.id);
-		// A Box from a snapshot starts with no Environment (R1.20).
-		return environment === "" ? box : await client.boxes.update(box.id, { environment }, { signal });
+
+		return ready;
 	} catch (error) {
 		await client.boxes.delete(box.id, { signal });
 		await records.retire(key);

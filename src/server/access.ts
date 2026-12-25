@@ -82,6 +82,7 @@ import {
 	unregister,
 	verifyIdentity,
 } from "./managed.ts";
+import { writeVariables } from "./on-box.ts";
 import { problemOf } from "./problems.ts";
 import { projectError, publishProject } from "./projects.ts";
 import { openServicePreviews } from "./services.ts";
@@ -300,7 +301,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 		const withClient = <T>(accountId: CubicleAccountId | undefined, use: UseCubicle<T>, ctx: Ctx) =>
 			api.withCubicle(ctx, use, accountId);
 
-		/** How to make `machine`'s Box under `key` from `project`'s snapshot, with its git token and service previews. */
+		/** How to make `machine`'s Box under `key` from `project`'s snapshot, with its variables, git token and previews. */
 		async function fromProject(
 			made: {
 				client: CubicleClient;
@@ -315,7 +316,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			const project = await store.projects.get(thing, ctx);
 
 			if (!project?.snapshot) throw invalid("args", "cubicle: build the project snapshot first");
-			const { snapshot, size, environment } = project;
+			const { snapshot, size, environment, variables } = project;
 
 			if (environment && account.managed) await checkProxyEnvironment(client, environment, ctx.abortSignal);
 			const installId = await store.installId({}, ctx);
@@ -323,6 +324,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			const hand = { client, secrets, thing, project };
 
 			const prepare = async (boxId: string) => {
+				if (variables.length > 0 || environment) await writeVariables(client, boxId, variables);
 				await handProjectToken(hand, boxId, ctx);
 				await openServicePreviews(client, boxId);
 			};

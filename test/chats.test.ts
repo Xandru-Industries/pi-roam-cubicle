@@ -28,6 +28,7 @@ import {
 	type CubicleBoxId,
 	CubicleProject,
 	type CubicleProjectId,
+	type ProjectVariable,
 } from "../src/contract.ts";
 import { type ChatStep, CubicleChatBox, CubicleChats } from "../src/own.ts";
 import { CubicleAccess } from "../src/server/access.ts";
@@ -77,7 +78,9 @@ async function chatInProject({
 	environmentsAtCubicle,
 	githubApp,
 	stdoutOf,
-}: { environmentsAtCubicle: string[] } & GithubSetup & Pick<Parameters<typeof fakeCubicle>[0], "stdoutOf">) {
+	variables = [],
+}: { environmentsAtCubicle: string[]; variables?: ProjectVariable[] } & GithubSetup &
+	Pick<Parameters<typeof fakeCubicle>[0], "stdoutOf">) {
 	const fake = await fakeCubicle({ connection, environments: environmentsAtCubicle, stdoutOf });
 	opened.cubicle = fake;
 	process.env.CUBICLE_API_URL = fake.url;
@@ -100,7 +103,7 @@ async function chatInProject({
 			const thing = (await (await c.get(Workspace, { workspace: pi })).makeThing!(input, c))
 				.thing as CubicleProjectId;
 			const settings = await c.get(CubicleProject.contract, { workspace: pi, thing });
-			await settings.change!({ perChat: true, environment: projectEnvironment }, c);
+			await settings.change!({ perChat: true, environment: projectEnvironment, variables }, c);
 			if (githubApp) {
 				const { repo, appId: githubAppId, installationId: githubInstallation, privateKey } = githubApp;
 				await settings.change!({ repo, githubAppId, githubInstallation }, c);
@@ -145,6 +148,21 @@ test("given a chat's first two requests, Cubicle holds one Box from the project 
 	const record = await madeRecord(firstKey);
 	assert.equal(record?.boxId, fake.made[0]?.id);
 	assert.notEqual(record?.thing, "");
+});
+
+test("given a project with variable GREETING, the chat's first request writes it to its Box's variables file", async () => {
+	const greeting = { name: "GREETING", value: "hello world" };
+	const { fake, sendMessage } = await chatInProject({
+		environmentsAtCubicle: [projectEnvironment],
+		variables: [greeting],
+	});
+
+	await sendMessage();
+
+	// The command that writes the variables file passes the file as its last argument.
+	const writesVariables = (argv: string[]) => argv.join(" ").includes("> /etc/cubicle-pi/env");
+	const variablesFiles = fake.commands.flatMap((argv) => (writesVariables(argv) ? [argv.at(-1)] : []));
+	assert.deepEqual(variablesFiles, ["GREETING='hello world'\n"]);
 });
 
 const tokenFromGithub = "ghs_token_for_hello_world";

@@ -174,13 +174,13 @@ const noGithub = { githubAppId: "", githubInstallation: "", githubKey: "" };
 
 const Projects = boxesPlugin.document("projects", {
 	schema: ProjectSettings,
-	version: 5,
+	version: 6,
 	migrate(old, from) {
-		if (from < 1 || from > 4) throw new Error("Unsupported Cubicle project version");
+		if (from < 1 || from > 5) throw new Error("Unsupported Cubicle project version");
 
 		// SAFETY: v1 held the settings without a snapshot or build, v2 without a GitHub App; v3 had no setupFailed
-		// phase and v4 no build head, which may be absent, so both read as they are. Chord checks the result.
-		const settings = old as ProjectSettings;
+		// phase and v4 no build head, which may be absent; v5 had no variables. Chord checks the result.
+		const settings = { ...(old as ProjectSettings), variables: [] };
 		if (from >= 3) return settings;
 		return from === 1 ? { ...settings, ...notBuilt(), ...noGithub } : { ...settings, ...noGithub };
 	},
@@ -193,6 +193,7 @@ const Projects = boxesPlugin.document("projects", {
 		image: "debian-cloud",
 		perChat: false,
 		environment: "",
+		variables: [],
 		...noGithub,
 		...notBuilt(),
 	}),

@@ -26,6 +26,7 @@ const newProject: ProjectSettings = {
 	image: "debian-cloud",
 	perChat: false,
 	environment: "",
+	variables: [],
 	githubAppId: "",
 	githubInstallation: "",
 	githubKey: "",
@@ -108,6 +109,28 @@ it("given an editor, typing a repo and a branch saves each field alone as it is 
 	await on.user.type(on.screen.getByRole("textbox", { name: "Branch" }), `${helloWorldBranch}{Enter}`);
 
 	await waitFor(() => assert.deepEqual(changesSent(on), [{ repo: helloWorldRepo }, { branch: helloWorldBranch }]));
+});
+
+it("given an editor, typing two NAME=value lines and leaving the field saves both variables", async () => {
+	const on = await opened({ settings: newProject, ticks: editorTicks });
+	const variablesField = await on.screen.findByRole("textbox", { name: "Variables" });
+	await on.user.type(variablesField, "NODE_ENV=development{Enter}GREETING=hello world");
+	await on.user.tab();
+
+	const variables = [
+		{ name: "NODE_ENV", value: "development" },
+		{ name: "GREETING", value: "hello world" },
+	];
+	await waitFor(() => assert.deepEqual(changesSent(on), [{ variables }]));
+});
+
+it("given an editor, a line without = names the line and saves nothing", async () => {
+	const on = await opened({ settings: newProject, ticks: editorTicks });
+	await on.user.type(await on.screen.findByRole("textbox", { name: "Variables" }), "GREETING");
+	await on.user.tab();
+
+	assert.ok(await on.screen.findByText(/"GREETING" isn't NAME=value/));
+	assert.deepEqual(changesSent(on), []);
 });
 
 it("given Give each chat its own Box off, turning it on saves perChat true and shows it on", async () => {
