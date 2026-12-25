@@ -15,11 +15,15 @@ const readFields = new Set(["command", "cwd", "port", "env", "platforms", "healt
 
 const isMap = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
+
 const isText = (value: unknown): value is string => typeof value === "string";
+
 const isPort = (value: unknown): value is number =>
 	Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 65535;
+
 const isPlatforms = (value: unknown): value is ("linux" | "darwin")[] =>
 	Array.isArray(value) && value.length > 0 && value.every((each) => each === "linux" || each === "darwin");
+
 const invalid = (reason: string) => new Error(`.amp/services.yaml: ${reason}.`);
 
 const serviceName = /^[a-z0-9][a-z0-9-]{0,31}$/;
@@ -27,6 +31,7 @@ const serviceName = /^[a-z0-9][a-z0-9-]{0,31}$/;
 /** The Linux services in `text`, and what of the file they leave out, one line each. Throws if the file is invalid. */
 export function parseServices(text: string) {
 	const file: unknown = parse(text);
+
 	if (!isMap(file) || !isMap(file.services) || Object.keys(file.services).length === 0)
 		throw invalid("it needs a nonempty services mapping");
 	const services: Service[] = [];
@@ -35,33 +40,43 @@ export function parseServices(text: string) {
 	for (const [name, fields] of Object.entries(file.services)) {
 		if (!serviceName.test(name))
 			throw invalid(`"${name}" isn't a service name: lowercase letters, numbers and hyphens, up to 32`);
+
 		if (!isMap(fields) || !isText(fields.command) || fields.command.trim() === "")
 			throw invalid(`${name} needs a command`);
 		const { command, cwd = "", port, env = {}, platforms = ["linux"] } = fields;
 
 		if (!isPlatforms(platforms)) throw invalid(`${name}'s platforms must list linux, darwin or both`);
+
 		if (!platforms.includes("linux")) {
 			skipped.push(`${name}: runs only on ${platforms.join(", ")}`);
 			continue;
 		}
+
 		if (!isText(cwd) || cwd.startsWith("/") || cwd.split("/").includes(".."))
 			throw invalid(`${name}'s cwd must be a folder inside the repo`);
+
 		if (port !== undefined && !isPort(port)) throw invalid(`${name}'s port must be a number from 1 to 65535`);
+
 		if (!isMap(env)) throw invalid(`${name}'s env must be a mapping`);
 
 		const kept: Env = {};
+
 		for (const [key, value] of Object.entries(env)) {
 			if (!/^[A-Za-z_]\w*$/.test(key) || /^(PORT|PUBLIC_URL|AMP_THREAD_ID)$/.test(key) || !isText(value))
 				throw invalid(`${name}'s env ${key} must be a string, and not PORT, PUBLIC_URL or AMP_THREAD_ID`);
+
 			if (value.includes("${services.")) skipped.push(`${name}: env ${key}, which names another service's URL`);
 			else kept[key] = value;
 		}
+
 		if (port === undefined && (fields.portal !== undefined || fields.health !== undefined))
 			skipped.push(`${name}: a port Amp would pick; give it a port`);
+
 		for (const field of Object.keys(fields)) if (!readFields.has(field)) skipped.push(`${name}: ${field}`);
 
 		services.push({ name, command, cwd, port, env: kept });
 	}
+
 	return { services, skipped };
 }
 
@@ -79,7 +94,9 @@ WantedBy=multi-user.target
 // that doubles, up to a minute, while it keeps exiting within 30 s (systemd 252 has no RestartSteps); the command.
 export function serviceScript({ command, cwd, port, env }: Service) {
 	const exports = Object.entries(env);
+
 	if (port !== undefined) exports.push(["PORT", String(port)]);
+
 	return `#!/bin/bash -l
 ${exports.map(([key, value]) => `export ${key}=${quoted(value)}\n`).join("")}state="$RUNTIME_DIRECTORY/last-start"
 read -r last delay 2>/dev/null < "$state" || last=0 delay=0
@@ -118,8 +135,10 @@ export const readServicesFile = `test ! -e ${servicesFile} || cat ${servicesFile
  */
 export async function openServicePreviews(runner: BoxRunner, client: CubicleClient, boxId: string) {
 	const { stdout } = await runner.run(boxId, { argv: ["sh", "-c", readServicesFile], timeoutSeconds: 30 });
+
 	if (stdout.trim() === "") return [];
 	const ports = parseServices(stdout).services.flatMap(({ port }) => (port === undefined ? [] : [port]));
+
 	return Promise.all(ports.map((port) => client.boxes.previews(boxId).create(port)));
 }
 
@@ -150,6 +169,7 @@ export async function serviceHealth(runner: BoxRunner, boxId: string): Promise<S
 	return [...stdout.matchAll(/^(\S+) (\d+) (\d+) (\S+)$/gm)].map(([, name = "", restarts, recent, state = ""]) => {
 		// A start by hand resets systemd's count but not the log, so the count caps the log's.
 		const recentRestarts = Math.min(Number(recent), Number(restarts));
+
 		return { name, state, restarts: Number(restarts), recentRestarts, healthy: recentRestarts < unhealthyRestarts };
 	});
 }

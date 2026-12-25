@@ -13,6 +13,7 @@ export async function run(runner: BoxRunner, boxId: string, argv: string[], time
 
 /** How long Try it lets a person's command run, on the Box, and writing variables may take. */
 const commandLimitSeconds = 30;
+
 /** How long the runner waits past Try it's own limit, so `timeout` on the Box ends the command first on either transport. */
 const tryItMarginSeconds = 10;
 
@@ -47,6 +48,7 @@ export const gitTokenPath = "/run/cubicle-pi/git-token";
 
 // What git runs for github.com credentials: it answers with GitHub's App user and the token in `gitTokenPath`.
 const credentialHelper = `!f() { test "$1" = get && echo username=x-access-token && echo "password=$(cat ${gitTokenPath})"; }; f`;
+
 // Run as root: the token folder, owned by `cubicle`, who the files API writes as; the helper in /etc/gitconfig.
 const installHelper = `install -d -o cubicle -g cubicle -m 0700 /run/cubicle-pi
 git config --system --replace-all credential.https://github.com.helper "$1"`;
@@ -54,6 +56,7 @@ git config --system --replace-all credential.https://github.com.helper "$1"`;
 /** Hands `token` to Box `boxId` for git. It goes as a file, since a command's argv is listed with it. */
 export async function handToken(runner: BoxRunner, boxId: string, token: string) {
 	const { exitCode, log } = await run(runner, boxId, ["sudo", "sh", "-ec", installHelper, "sh", credentialHelper], 30);
+
 	if (exitCode !== 0) throw new Error(`Setting up git's credential helper failed: ${log}`);
 	await runner.write(boxId, gitTokenPath, token);
 }
@@ -74,6 +77,7 @@ ExecStart=/home/cubicle/repo/.agents/resume
 [Install]
 WantedBy=multi-user.target
 `;
+
 const installResumeUnit = `printf %s "$1" > /etc/systemd/system/cubicle-pi-resume.service
 systemctl daemon-reload
 systemctl enable cubicle-pi-resume.service`;
@@ -124,6 +128,7 @@ export async function startSetup(runner: BoxRunner, boxId: string, unit: string,
 const readSetupUnit = `systemctl show -p LoadState -p ActiveState -p SubState -p Result -p ExecMainStatus "$1"
 echo "Head=$(journalctl -q -u "$1" -o cat --no-pager | sed -n 's/^Head: //p' | head -n 1)"
 journalctl -q -u "$1" -o cat --no-pager -n 200`;
+
 const stateLines = 6;
 
 /** Whether the setup in unit `unit` on Box `boxId` started, runs or passed, and what it printed. */
@@ -133,6 +138,7 @@ export async function setupState(runner: BoxRunner, boxId: string, unit: string)
 	if (exitCode !== 0) throw new Error(`Reading the setup's state failed: ${log}`);
 
 	const lines = log.split("\n");
+
 	const nameAndValue = (line: string): [string, string] => [
 		line.slice(0, line.indexOf("=")),
 		line.slice(line.indexOf("=") + 1),

@@ -311,6 +311,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 
 		const withClient = <T>(accountId: CubicleAccountId | undefined, use: UseCubicle<T>, ctx: Ctx) =>
 			api.withCubicle(ctx, use, accountId);
+
 		const withRunner = <T>(accountId: CubicleAccountId | undefined, use: UseRunner<T>, ctx: Ctx) =>
 			api.withRunner(ctx, use, accountId);
 
@@ -639,17 +640,20 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 							const identity = current.managed;
 							if (!identity) {
 								await client.me();
+
 								return null;
 							}
 							const gateway = await gatewayFor(client, identity.connectionId, current.org);
 							await checkGateway(gateway);
 							await verifyIdentity(dataDir(), client, identity);
 							await cleanupPrevious(account, current, client, ctx);
+
 							// The account page shows this problem as the Reconnect banner.
 							return missingPermissionsProblem(gateway.missing);
 						},
 						ctx,
 					);
+
 					await setAccountProblem(account, problem, ctx);
 					return null;
 				}),
@@ -870,11 +874,15 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 								throw error;
 							}
 						}
+
 						if (change.kind === "pause") {
 							gate.paused(id);
+
 							return gate.withBox(id, () => client.boxes.pause(id, options));
 						}
+
 						gate.intent(id);
+
 						return gate.admit(client, id, options.signal);
 					},
 					ctx,
@@ -907,6 +915,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 						},
 						ctx,
 					);
+
 					// A list that works says nothing about the grant, so it keeps checkConnection's Reconnect problem.
 					await accountProblems.change(
 						accountId,
@@ -929,8 +938,10 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 					undefined,
 					async (runner, client, account) => {
 						let info: BoxInfo;
+
 						if (input.mode === "create" && agent !== "") {
 							const environment = input.environment?.trim() ?? "";
+
 							// An agent's Box never gets direct secrets, so it may use only a proxy-only Environment.
 							if (environment) await checkProxyEnvironment(client, environment, ctx.abortSignal);
 							const size = input.size ?? account.defaultSize;
@@ -982,9 +993,11 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 							if (info.labels["pi-roam"] !== ROAM_LABEL["pi-roam"]) {
 								info = await client.boxes.update(info.id, { labels: ROAM_LABEL }, options);
 							}
+
 							// A deleted chat's Box, attached again, leaves the deleted-chat list and its record names this thing.
 							const key = info.labels["pi-roam-key"];
 							const record = key ? await store.made.get(key, ctx) : undefined;
+
 							if (key && record?.boxId === info.id && record.chatDeletedAt !== "")
 								await store.setMade({ key, made: { ...record, thing: machine, chatDeletedAt: "" } }, ctx);
 						}
@@ -1105,7 +1118,9 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			used: async ({ machine, person }, ctx) => {
 				const { boxId } = await readBox(machine, ctx);
 				clocks.agentWorked(boxId);
+
 				if (person) clocks.personSpoke(boxId);
+
 				return null;
 			},
 			hold: async ({ machine, lease, held }, ctx) => {
@@ -1113,15 +1128,19 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 
 				if (held) clocks.hold(boxId, lease, toolLeaseMs);
 				else clocks.drop(lease);
+
 				return null;
 			},
 			pauseIdle: async (_args, ctx) => {
 				// A Pi that never made a Box has nothing to pause.
 				const installId = (await store.meta.get("default", ctx))?.installId;
+
 				if (!installId) return null;
+
 				// The stored state drives the composer's Wake, so a pause from outside shows it too.
 				const saw = async (machine: CubicleBoxId, info: BoxInfo) => {
 					const box = await store.boxes.get(machine, ctx);
+
 					if (box?.boxId === info.id && box.boxState !== info.state)
 						await saveBoxFromInfo(machine, info, box.revision, ctx);
 				};
@@ -1132,9 +1151,11 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				};
 
 				const sweep = Date.now() - sweptAt >= sweepEveryMs;
+
 				if (sweep) sweptAt = Date.now();
 				const records = madeRecords(ctx);
 				const tick = { installId, clocks, gate, records, saw, pausing, refusals: pauseRefusals };
+
 				const pause = (runner: BoxRunner, client: CubicleClient) => {
 					const hand = async ({ project }: StoredMade, boxId: string) => {
 						// SAFETY: a made record's project names the CubicleProject thing its Box was made for.
@@ -1150,6 +1171,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				};
 
 				await withRunner(undefined, pause, ctx);
+
 				return null;
 			},
 
@@ -1161,6 +1183,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				if (includeMemory === false) tokenHands.delete(box.boxId);
 
 				const options: { includeMemory?: boolean; signal: AbortSignal | undefined } = { signal: ctx.abortSignal };
+
 				if (includeMemory !== undefined) options.includeMemory = includeMemory;
 
 				// Under the Box's lock, a reconnect waits for the pause, then admit refuses it. The kept connection closes
@@ -1225,17 +1248,20 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 
 			forgetBox: async ({ machine }, ctx) => {
 				machines.delete(machine);
+
 				// Deleting a chat pauses its Box and keeps the record, so the sweep deletes the Box 7 days after its last use.
 				// Pi Roam retries this hook from the start, so each step is safe to repeat. A failed pause is only reported:
 				// throwing would block the chat's deletion, and the loop pauses the Box once it's idle.
 				for (const key of await store.madeOf({ thing: machine }, ctx)) {
 					const record = await store.made.get(key, ctx);
+
 					if (!record || record.boxId === "") continue;
 					gate.paused(record.boxId);
 					const options = { includeMemory: true, signal: ctx.abortSignal };
 					await withClient(undefined, (client) => client.boxes.pause(record.boxId, options), ctx).catch((error) =>
 						reportError(`cubicle: pausing box ${record.boxId} of a deleted chat`, error),
 					);
+
 					if (record.chatDeletedAt === "")
 						await store.setMade({ key, made: { ...record, chatDeletedAt: new Date().toISOString() } }, ctx);
 				}

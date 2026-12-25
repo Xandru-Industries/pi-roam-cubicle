@@ -9,7 +9,9 @@ import { type Make, make } from "./boxes.ts";
 import { madeRecord } from "./store.ts";
 
 const agentBoxLimit = 3;
+
 const largestSize = "default";
+
 const limitReached = `cubicle: a chat's agents make at most ${agentBoxLimit} Boxes; ask the person to delete one`;
 
 type AgentMake = Pick<Make, "client" | "records" | "signal"> & {
@@ -53,6 +55,7 @@ export function agentLedger() {
 		turns.set(session, settled);
 		void settled.then(() => turns.get(session) === settled && turns.delete(session));
 		await turn;
+
 		const spec = {
 			key,
 			snapshot: "",

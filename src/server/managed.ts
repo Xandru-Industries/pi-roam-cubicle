@@ -12,15 +12,20 @@ import type { ManagedIdentity } from "./store.ts";
 
 const run = promisify(execFile);
 const clientId = "pi-roam";
+
 const sshPermissions: ApplicationPermission[] = ["boxes:read", "boxes:write", "boxes:connect"];
+
 // Reset, Delete and the 7-day sweep need this; a grant made before it was asked for still reaches Boxes. Cubicle refuses
 // the whole sign-in when pi-roam asks for boxes:exec, so jobs on a sign-in can't use the commands API (canExec in api.ts).
 const boxPermissions: ApplicationPermission[] = ["boxes:delete"];
+
 const permissions = [...sshPermissions, ...boxPermissions];
 
 function scopeOf({ writer, allowEnvironments }: { writer: boolean; allowEnvironments: boolean }) {
 	if (writer) return ["environments:write"];
+
 	if (allowEnvironments) return [...permissions, "environments:read", "environments:use"];
+
 	return permissions;
 }
 
@@ -142,6 +147,7 @@ export async function gatewayFor(client: CubicleClient, connectionId: string, or
 		!/^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}$/.test(gateway.publicKey)
 	)
 		throw new Error("The Cubicle Controller must publish a verified SSH Gateway public key.");
+
 	return { host: gateway.host, publicKey: gateway.publicKey, missing };
 }
 

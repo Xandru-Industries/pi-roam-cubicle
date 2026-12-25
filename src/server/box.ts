@@ -31,6 +31,7 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 			const api = cubicleApi(self);
 			const value = store.boxes.at(thing);
 			const problem = access.boxProblems.at(thing);
+
 			/** The make key and record of this thing's Box, when the plugin made it. */
 			const made = async (ctx: Ctx) => {
 				const boxId = (await store.boxes.get(thing, ctx))?.boxId;
@@ -45,6 +46,7 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 
 				return undefined;
 			};
+
 			/** This thing's Cubicle Box ID; throws while it has none. */
 			const boxIdOf = async (ctx: Ctx) => {
 				const boxId = (await store.boxes.get(thing, ctx))?.boxId;
@@ -53,6 +55,7 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 
 				return boxId;
 			};
+
 			/** This thing's Cubicle Box ID, once a person's or an agent's call woke the Box through the gate (TDD D8). */
 			const woken = async (ctx: Ctx) => {
 				await access.startBox({ machine: thing }, ctx);
@@ -109,6 +112,7 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 					);
 					await access.refreshBox({ machine: thing }, ctx);
 					await reconnectMachine(thing, ctx);
+
 					return null;
 				},
 				restart: async (_args, ctx) => {
@@ -137,6 +141,7 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 				},
 				deletion: async (_args, ctx) => {
 					const record = (await made(ctx))?.record;
+
 					return record ? { keep: record.keep, deleteAfter: deleteAfter(record) } : null;
 				},
 				keep: async ({ keep }, ctx) => {
@@ -144,6 +149,7 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 
 					if (!found) throw invalid("args", "cubicle: only a Box the plugin made can be kept");
 					await store.setMade({ key: found.key, made: { ...found.record, keep } }, ctx);
+
 					return null;
 				},
 				services: async (_args, ctx) => {

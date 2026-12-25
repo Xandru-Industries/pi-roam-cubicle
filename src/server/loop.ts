@@ -25,14 +25,20 @@ import type { BoxRunner } from "./runner.ts";
 import type { StoredMade } from "./store.ts";
 
 const tickMs = 30_000;
+
 const touchAfterMs = 10 * 60_000;
+
 /** How far a Box's last use moves before the record is written again. */
 const usedStepMs = 10 * 60_000;
+
 const unusedMs = 7 * 24 * 60 * 60_000;
+
 /** How often the loop sweeps, from the server's start. */
 export const sweepEveryMs = 60 * 60_000;
+
 /** Refused pauses in a row before one is reported (R2.8). */
 const refusalsReported = 3;
+
 /** How long a handed git token serves before the loop hands another; GitHub's last an hour. */
 const handEveryMs = 45 * 60_000;
 
@@ -79,6 +85,7 @@ export type TokenHands = {
 export async function pauseIdle(tick: PauseTick) {
 	const { client, runner, installId, clocks, gate, records, saw, refusals, signal } = tick;
 	const { now = Date.now, report = reportError } = tick;
+
 	// One list call; status reads aren't activity, so the loop itself keeps no Box awake.
 	for await (const box of client.boxes.list({ labels: { "pi-roam-made": installId }, signal })) {
 		// A project's builder carries no make key, and a failed, retired or swept make names no thing.
@@ -93,6 +100,7 @@ export async function pauseIdle(tick: PauseTick) {
 		// use, and a record from before this version starts its 7 days at its first tick.
 		const lastUsed = Date.parse(record.lastUsedAt);
 		const inUse = box.state !== "paused" || Number.isNaN(lastUsed);
+
 		if (inUse && !(now() - lastUsed < usedStepMs))
 			await records.set(key, { ...record, lastUsedAt: new Date(now()).toISOString() });
 
@@ -161,6 +169,7 @@ async function rehand(
 	if (box.state !== "running") return void handed.delete(box.id);
 
 	const handedAt = handed.get(box.id);
+
 	if (handedAt !== undefined && at - handedAt < handEveryMs) return;
 
 	try {
@@ -177,6 +186,7 @@ export function serveLoop(host: FacetHost<PiRoamPrincipal>): void {
 		const access = self.get(CubicleAccess, {});
 		// A tick still pausing a Box when the next is due lets that one pass.
 		let ticking = false;
+
 		const tick = async () => {
 			if (ticking) return;
 
@@ -188,6 +198,7 @@ export function serveLoop(host: FacetHost<PiRoamPrincipal>): void {
 					ticking = false;
 				});
 		};
+
 		self.open(
 			async () => setInterval(tick, tickMs),
 			(timer) => clearInterval(timer),

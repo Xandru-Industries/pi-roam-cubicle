@@ -26,10 +26,12 @@ export function wakeGate(now = Date.now) {
 	};
 
 	const asleep = (state: string) => state === "paused" || state === "pausing";
+
 	const refusal = (boxId: string, state: string) =>
 		invalid("args", `cubicle: box ${boxId} is ${state} and nobody asked to wake it`, {
 			message: messages.message("boxAsleep"),
 		});
+
 	return {
 		/** A person or an agent asked for Box `boxId`. */
 		intent(boxId: string) {

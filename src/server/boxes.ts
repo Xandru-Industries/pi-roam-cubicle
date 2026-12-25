@@ -68,6 +68,7 @@ export async function make({ client, records, record, spec, prepare, signal }: M
 	// Reserved before Cubicle answers, so a lost answer still names a Box of ours.
 	await records.set(key, madeRecord({ ...record, boxId: "", org: "" }));
 	let box = await found(client, labels, signal);
+
 	if (!box) {
 		const params: CreateBoxParams = { size, labels, pauseOnIdleSeconds: backstopSeconds };
 
@@ -75,6 +76,7 @@ export async function make({ client, records, record, spec, prepare, signal }: M
 		else if (image) params.baseImage = image;
 		box = await (await client.boxes.create(params, { idempotencyKey: key, signal })).info({ signal });
 	}
+
 	await records.set(key, madeRecord({ ...record, boxId: box.id, org: box.org.name }));
 
 	try {
@@ -161,6 +163,7 @@ export async function deleteMade(
 
 	await client.boxes.delete(box.id, { signal });
 	await records.set(key, unmade(record));
+
 	return true;
 }
 
@@ -170,5 +173,6 @@ export const unmade = (record: StoredMade): StoredMade => ({ ...record, boxId: "
 /** The Box carrying all of `labels`, unless Cubicle is deleting it. */
 async function found(client: CubicleClient, labels: Labels, signal?: AbortSignal) {
 	for await (const box of client.boxes.list({ labels, signal })) if (box.state !== "deleting") return box;
+
 	return undefined;
 }

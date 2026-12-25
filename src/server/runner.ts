@@ -25,6 +25,7 @@ export type BoxRunner = {
 
 /** Where the commands transport leaves a job's stdin: tmpfs, which `cubicle`, the files API's user, may write. */
 const stdinFolder = "/dev/shm";
+
 // Opens the file named in $0 as stdin and removes it, then runs the job: the bytes never reach the disk, and the file is
 // gone before the job starts.
 const fromStdinFile = 'exec < "$0" && rm -f "$0" && exec "$@"';
@@ -61,9 +62,12 @@ export type SshRunnerInput = {
 
 /** `timeout`'s exit code for a job past its limit, and how long after asking the job to stop it kills it. */
 const timedOut = 124;
+
 const killAfterSeconds = 5;
+
 /** How long a write may take. */
 const writeLimitSeconds = 30;
+
 /** How long past a job's own limit the server waits for ssh before it gives up on the connection. */
 const connectSeconds = 30;
 

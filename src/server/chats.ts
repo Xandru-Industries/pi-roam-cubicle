@@ -49,10 +49,12 @@ const ChatSteps = boxesPlugin.local("chat-step-memory", {
 export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(ChatSteps, (_params, self) => {
 		const steps = self.document(Steps);
+
 		return {
 			steps,
 			set: async ({ session, at }, ctx) => {
 				await steps.change(session, (draft) => Object.assign(draft, at), ctx);
+
 				return null;
 			},
 		};
@@ -75,6 +77,7 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 			const things = self.get(Things, {});
 			const session = sessionOf(workspace);
 			const steps = self.get(ChatSteps, {});
+
 			const setStep = (at: Partial<ChatStep>, ctx: Ctx) =>
 				steps.set({ session, at: { ...noStep(), project, ...at } }, ctx);
 
@@ -83,9 +86,11 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 				// Every attempt keeps its record, a failed one too, so the latest is the last before a gap.
 				const recordOf = (attempt: number) => store.made.get(`chat-${session}-${attempt}`, ctx);
 				let attempt = 0;
+
 				while ((await recordOf(attempt + 1)) !== undefined) {
 					attempt++;
 				}
+
 				const record = await recordOf(attempt);
 
 				// SAFETY: a made record names the CubicleBox thing its make made, or "" before the thing exists.
@@ -94,6 +99,7 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 
 			async function ensure(ctx: Ctx<PiRoamPrincipal>) {
 				const { attempt, record, machine } = await latest(ctx);
+
 				if (machine !== "" && (await store.boxes.get(machine, ctx))?.boxId) {
 					// The move connects first, so a paused Box wakes before it (R2.6); the chat's request is the wake intent.
 					if (!(await access.isRunning({ machine }, ctx))) {
@@ -110,8 +116,10 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 				const input = { mode: "snapshot", project, key } as const;
 				const by = { kind: "agent", session } as const;
 				await setStep({ step: "making" }, ctx);
+
 				try {
 					const made = await makeThing(things, CubicleBox, { workspace, name: "Chat Box", input, by }, ctx);
+
 					return { machine: made.thing, folder: chatFolder };
 				} catch (error) {
 					await store.setMade({ key, made: madeRecord({ boxId: "", org: "", project, thing: "" }) }, ctx);
@@ -137,6 +145,7 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 							const person = by === "person" || principal.kind === "person";
 							await access.used({ machine: at.machine, person }, ctx);
 							await setStep({ step: "moving" }, ctx);
+
 							return at;
 						} catch (error) {
 							await setStep(
@@ -146,10 +155,12 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 							throw error;
 						}
 					};
+
 					const next = (last.get(session) ?? Promise.resolve()).then(run, run);
 					const forget = () => last.get(session) === next && last.delete(session);
 					last.set(session, next);
 					next.then(forget, forget);
+
 					return next;
 				},
 				moved: ({ failure }, ctx) =>
@@ -163,6 +174,7 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 }
 
 const NOT_IN_CHAT = deny("cubicle: not an agent of this chat holding its project", messages.message("notAgent"));
+
 const IN_CHAT = allow({});
 
 /** Lets in the chat's own agents while they hold `project` with its chat tick, and people who may move the chat. */
@@ -174,9 +186,12 @@ function admitChat(
 	// Try again ensures the Box, then the person's page moves the chat as the agent's part would.
 	if (principal.kind === "person") return admitPerson({ workspace }, principal, self, "configure");
 	const caller = callerOfPrincipal(principal);
+
 	if (caller.kind !== "agent" || caller.session !== sessionOf(workspace)) return constant(NOT_IN_CHAT);
+
 	return self.derive([givesTo(self, workspace, caller)], ([answers]) => {
 		const answer = Object.hasOwn(answers, project) ? answers[project] : undefined;
+
 		return answer?.kind === CubicleProject.name && answer.ticks.includes("chat") ? IN_CHAT : NOT_IN_CHAT;
 	});
 }
@@ -192,5 +207,6 @@ function admitPerson(
 ) {
 	if (principal.kind !== "person") return constant(NOT_IN_SESSION);
 	const access = self.get(SessionAccess, { session: sessionOf(workspace), callerKey: callerKey(principal) });
+
 	return self.derive([access.answer], ([answer]) => (answer?.ticks.includes(tick) ? IN_CHAT : NOT_IN_SESSION));
 }

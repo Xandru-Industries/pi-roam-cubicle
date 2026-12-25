@@ -91,6 +91,7 @@ export const StoredMade = obj({
 	chatDeletedAt: str(),
 	keep: bool(),
 });
+
 export type StoredMade = Static<typeof StoredMade>;
 
 /** Default account document before configuration. */
@@ -185,6 +186,7 @@ const Projects = boxesPlugin.document("projects", {
 		const settings = { ...stored, variables: stored.variables ?? [], egress: stored.egress ?? [] };
 
 		if (from >= 3) return settings;
+
 		return from === 1 ? { ...settings, ...notBuilt(), ...noGithub } : { ...settings, ...noGithub };
 	},
 	keyed: true,
@@ -229,6 +231,7 @@ const Made = boxesPlugin.document("made", {
 
 /** How many times the made records changed since the server started, under key "default"; pages watch it to list again. */
 const MadeCount = obj({ count: int() });
+
 const MadeChanges = boxesPlugin.document("made-changes", {
 	schema: MadeCount,
 	version: 1,
@@ -309,6 +312,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					"default",
 					(draft) => {
 						if (draft.installId === "") draft.installId = randomUUID();
+
 						return draft.installId;
 					},
 					ctx,
@@ -406,10 +410,12 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			setProject: async ({ thing, change, githubKey }, ctx) => {
 				const key = githubKey === undefined ? null : { githubKey };
 				await projects.change(thing, (draft) => Object.assign(draft, change, key), ctx);
+
 				return null;
 			},
 			clearProject: async ({ thing }, ctx) => {
 				await projects.retire(thing, ctx);
+
 				return null;
 			},
 			setBuild: async ({ thing, build, snapshot }, ctx) => {
@@ -417,26 +423,32 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					thing,
 					(draft) => {
 						draft.build = build;
+
 						if (snapshot !== undefined) draft.snapshot = snapshot;
 					},
 					ctx,
 				);
+
 				return null;
 			},
 			setMade: async ({ key, made: record }, ctx) => {
 				await made.change(key, (draft) => Object.assign(draft, record), ctx);
 				await changed(ctx);
+
 				return null;
 			},
 			clearMade: async ({ key }, ctx) => {
 				await made.retire(key, ctx);
 				await changed(ctx);
+
 				return null;
 			},
 			madeOf: async ({ thing }, ctx) => {
 				const keys: string[] = [];
+
 				for await (const key of made.keys(ctx))
 					if (thing === undefined || (await made.get(key, ctx))?.thing === thing) keys.push(key);
+
 				return keys;
 			},
 		};

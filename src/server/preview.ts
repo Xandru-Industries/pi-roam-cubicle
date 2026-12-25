@@ -52,6 +52,7 @@ const PreviewShares = boxesPlugin.document("preview-shares", {
 });
 
 const shareTickMs = 30_000;
+
 const hourMs = 60 * 60_000;
 
 /** Local coordinator for `CubiclePreview` browser URLs and problems (in memory), and public shares (persisted). */
@@ -189,6 +190,7 @@ export function servePreview(host: FacetHost<PiRoamPrincipal>): void {
 			const baseUrl = opened.browserUrl ?? opened.url ?? "";
 			await registry.setSession({ thing, baseUrl, problem: null }, ctx);
 			await registry.share({ thing, until: "" }, ctx);
+
 			return barePreviewUrl(baseUrl, stored.path);
 		} catch (error) {
 			await registry.setSession({ thing, baseUrl: "", problem: problemOf(error) }, ctx);

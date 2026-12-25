@@ -28,11 +28,13 @@ export function cubicleApi(self: Self<PiRoamPrincipal>, factory: CubicleClientFa
 
 	async function findAccountId(ctx: Ctx): Promise<CubicleAccountId> {
 		const meta = await store.meta.get("default", ctx);
+
 		if (meta === undefined || meta.activeAccount === "") {
 			throw invalid("args", "cubicle: no Cubicle account configured", {
 				message: messages.message("notConfigured"),
 			});
 		}
+
 		return meta.activeAccount as CubicleAccountId;
 	}
 
@@ -45,13 +47,16 @@ export function cubicleApi(self: Self<PiRoamPrincipal>, factory: CubicleClientFa
 		const id = accountId ?? (await findAccountId(ctx));
 		const account = await readAccount(id, ctx);
 		const endpoint = account.managed?.endpoint ?? account.apiUrl;
+
 		if (account.apiKeyToken && endpoint && endpoint.replace(/\/+$/, "") !== controllerUrl)
 			throw new Error("Restore the original Cubicle endpoint before using this connection.");
+
 		if (account.apiKeyToken === "") {
 			throw invalid("args", "cubicle: API key not configured", {
 				message: messages.message("notConfigured"),
 			});
 		}
+
 		return withSecret(
 			secrets,
 			{ thing: id, token: account.apiKeyToken },
@@ -122,6 +127,7 @@ export async function raw<T>(key: CubicleKey, method: "GET" | "POST", path: stri
 		headers: { authorization: `Bearer ${key.apiKey}`, "content-type": "application/json" },
 		body: body ? JSON.stringify(body) : null,
 	});
+
 	const data = await response.json().catch(() => ({}));
 
 	// SAFETY: Cubicle answers each route with the JSON shape the caller names as T.
@@ -134,9 +140,11 @@ export async function raw<T>(key: CubicleKey, method: "GET" | "POST", path: stri
 export async function snapshotQuota(client: CubicleClient, org: string): Promise<SnapshotQuota> {
 	const max = (await quotasOf(client, org))?.maxSavedSnapshots;
 	const holders: SnapshotQuota["holders"] = [];
+
 	for await (const { id, name, box } of client.snapshots.list()) {
 		holders.push({ id, name, box: box.name, boxId: box.id, project: name.startsWith("pi-roam-") });
 	}
+
 	// An unlimited org reads null, which the answer leaves out.
 	return max === null || max === undefined ? { holders } : { max, holders };
 }

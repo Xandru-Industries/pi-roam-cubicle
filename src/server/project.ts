@@ -54,12 +54,17 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 			const secrets = self.get(Secrets, {});
 			const value = store.projects.at(thing);
 			const api = cubicleApi(self);
+
 			const withRepo = async (ctx: Ctx) => {
 				const project = await store.projects.get(thing, ctx);
+
 				if (!project?.repo) throw invalid("args", "cubicle: set the project's repository first");
+
 				return project;
 			};
+
 			const startBuild = (ctx: Ctx) => builds.start({ thing, id: randomUUID() }, ctx);
+
 			return {
 				settings: () => value,
 				change: (change, ctx) => store.setProject({ thing, change }, ctx),
@@ -67,7 +72,9 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 					const replaced = (await store.projects.get(thing, ctx))?.githubKey;
 					const value = new TextEncoder().encode(pemOf(privateKey));
 					await store.setProject({ thing, change: {}, githubKey: await secrets.put({ thing, value }, ctx) }, ctx);
+
 					if (replaced) await secrets.remove({ thing, token: replaced }, ctx);
+
 					return null;
 				},
 				snapshotQuota: (_args, ctx) =>
@@ -75,14 +82,17 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 				boxOptions: (_args, ctx) => api.withCubicle(ctx, (client, account) => boxOptions(client, account.org)),
 				build: async (_args, ctx) => {
 					await withRepo(ctx);
+
 					return startBuild(ctx);
 				},
 				checkBranch: async (_args, ctx) => {
 					const project = await withRepo(ctx);
 					const readHead = () => projectHead({ secrets, thing, project }, ctx);
+
 					const start = async () => {
 						await startBuild(ctx);
 					};
+
 					return checkBranch({ build: project.build, readHead, start });
 				},
 			};
@@ -98,18 +108,24 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 		const api = cubicleApi(self);
 		// CubicleAccess holds the wake gate that admits a sign-in's build jobs over SSH, so it serves before a build resumes.
 		self.get(CubicleAccess, {});
+
 		const job = self.job(BuildRun, {
 			run: async ({ thing, id }, ctx) => {
 				const saved = await store.projects.get(thing, ctx);
+
 				if (!saved) return null;
+
 				const save = async (build: ProjectBuild, snapshot?: string) => {
 					await store.setBuild({ thing, build, snapshot }, ctx);
 				};
+
 				// A rerun carries on with its own build; a new run starts one.
 				const rerun = saved.build.id === id;
+
 				const build: ProjectBuild = rerun
 					? saved.build
 					: { phase: "making", id, builder: "", snapshot: "", log: "" };
+
 				if (!rerun) await save(build);
 				const installId = await store.installId({}, ctx);
 				const labels = { "pi-roam": "true", "pi-roam-made": installId, "pi-roam-project": thing };
@@ -120,6 +136,7 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 					.withRunner(ctx, (runner, client) => {
 						const prepare = (boxId: string) =>
 							handProjectToken({ runner, secrets, thing, project: saved }, boxId, ctx);
+
 						const job = { client, project: saved, build, snapshot: saved.snapshot, save, labels, name, prepare };
 
 						return buildProject({ ...job, runner, signal });
@@ -129,6 +146,7 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 						if (signal?.aborted) throw error;
 						await save({ ...build, phase: "failed", log: error.message });
 					});
+
 				return null;
 			},
 		});
@@ -137,6 +155,7 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 		return {
 			start: async (args, ctx) => {
 				await job.start(args, ctx, { key: args.thing });
+
 				return null;
 			},
 			forget: async ({ thing }, ctx) => {
@@ -159,8 +178,11 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 }
 
 const repoFolder = "/home/cubicle/repo";
+
 const setupLimitSeconds = 30 * 60;
+
 const builderDeleteLimitMs = 2 * 60_000;
+
 const logLimit = 8000;
 
 // Clones github.com/$1 at branch $2, or its default branch when $2 is "", prints the commit it got, then runs
@@ -202,8 +224,10 @@ export async function buildProject(job: BuildJob) {
 	let { build } = job;
 	// How the build ends if it throws: a setup that exits non-zero is the repo's to fix, not the build's.
 	let failed: "setupFailed" | "failed" = "failed";
+
 	const step = (change: Partial<ProjectBuild>, newSnapshot?: string) => {
 		build = { ...build, ...change };
+
 		return save(build, newSnapshot);
 	};
 
@@ -247,6 +271,7 @@ export async function buildProject(job: BuildJob) {
 				await installResume(runner, build.builder);
 				// Enabled, not started: every Box made from the snapshot starts them when it boots.
 				const servicesFile = await run(runner, build.builder, ["sh", "-c", readServicesFile], 30);
+
 				if (servicesFile.log.trim() !== "") {
 					const { services, skipped } = parseServices(servicesFile.log);
 					await installServices(runner, build.builder, services);
@@ -254,6 +279,7 @@ export async function buildProject(job: BuildJob) {
 					const notes = `Services from .amp/services.yaml: ${names}.\n${skipped.map((line) => `Skipped ${line}.\n`).join("")}`;
 					await step({ log: `${build.log}\n${notes}`.slice(-logLimit) });
 				}
+
 				await step({ phase: "snapshotting" });
 			} else if (build.phase === "snapshotting") {
 				const options = { includeMemory: false, idempotencyKey: `pi-roam-snapshot-${build.id}` };
@@ -268,9 +294,12 @@ export async function buildProject(job: BuildJob) {
 		}
 	} catch (error) {
 		if (signal?.aborted) throw error;
+
 		// Leave nothing behind but the snapshot chat Boxes use now.
 		if (build.builder !== "") await client.boxes.delete(build.builder).catch(unlessNotFound);
+
 		if (build.phase === "deleting") await client.snapshots.delete(build.snapshot).catch(unlessNotFound);
+
 		return step({ phase: failed, builder: "", log: `${build.log}${messageOf(error)}`.slice(-logLimit) });
 	}
 
@@ -319,7 +348,9 @@ type CheckBranch = { build: ProjectBuild; readHead: () => Promise<string>; start
 /** Starts a build if the branch head isn't the commit the last build cloned; answers whether it did. */
 export async function checkBranch({ build, readHead, start }: CheckBranch) {
 	const moved = (await readHead()) !== build.head;
+
 	if (moved) await start();
+
 	return { moved };
 }
 

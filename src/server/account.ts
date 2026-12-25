@@ -66,6 +66,7 @@ export function serveAccount(host: FacetHost<PiRoamPrincipal>): void {
 					api.withCubicle(ctx, (client, account) => boxOptions(client, account.org), thing),
 				deleteChatBox: async ({ id }, ctx) => {
 					await api.withCubicle(ctx, (client) => deleteChatBox(client, store, id, ctx), thing);
+
 					return null;
 				},
 				clearGatewayTrust: (_args, ctx) => access.clearGatewayTrust({ account: thing }, ctx),
