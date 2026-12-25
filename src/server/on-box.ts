@@ -1,6 +1,7 @@
 // The plugin's own work on a Box, through Cubicle's commands API (TDD D4). It never wakes a Box: a paused one refuses.
 
 import type { CubicleClient } from "./client.ts";
+import { type Service, serviceScript, servicesTarget, serviceUnit } from "./services.ts";
 
 /** Runs `argv` on Box `boxId` as `cubicle` and waits for it to end; the log holds stdout, then stderr. */
 export async function run(client: CubicleClient, boxId: string, argv: string[], timeoutSeconds: number) {
@@ -50,4 +51,25 @@ export async function installResume(client: CubicleClient, boxId: string) {
 	const { exitCode, log } = await run(client, boxId, ["sudo", "sh", "-ec", installResumeUnit, "sh", resumeUnit], 30);
 
 	if (exitCode !== 0) throw new Error(`Installing the resume unit failed: ${log}`);
+}
+
+// Writes the target, then each service's script and unit from "name unit script" triples, and enables them all.
+const installServiceUnits = `mkdir -p /etc/cubicle-pi/svc
+printf %s "$1" > /etc/systemd/system/cubicle-pi.target
+units=cubicle-pi.target; shift
+while [ $# -gt 0 ]; do
+	printf %s "$3" > "/etc/cubicle-pi/svc/$1.sh"
+	chmod 0755 "/etc/cubicle-pi/svc/$1.sh"
+	printf %s "$2" > "/etc/systemd/system/cubicle-svc-$1.service"
+	units="$units cubicle-svc-$1.service"; shift 3
+done
+systemctl daemon-reload && systemctl enable $units`;
+
+/** Installs `services` on Box `boxId` under `cubicle-pi.target`, enabled, so they start at the next boot. */
+export async function installServices(client: CubicleClient, boxId: string, services: Service[]) {
+	const files = services.flatMap((service) => [service.name, serviceUnit(service), serviceScript(service)]);
+	const argv = ["sudo", "sh", "-ec", installServiceUnits, "sh", servicesTarget, ...files];
+	const { exitCode, log } = await run(client, boxId, argv, 30);
+
+	if (exitCode !== 0) throw new Error(`Installing the services failed: ${log}`);
 }

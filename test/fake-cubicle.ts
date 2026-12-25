@@ -35,6 +35,8 @@ type FakeOptions = {
 	deletesRefusedWhileUploading?: number;
 	/** How many pauses the fake answers with the Box starting, as when a reconnect woke it meanwhile. */
 	pausesRefusedAsStarting?: number;
+	/** What a command prints; nothing by default. */
+	stdoutOf?: (argv: string[]) => string;
 };
 
 /** The plugin's made records in a map, by make key, as the store keeps them. */
@@ -140,7 +142,8 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		if (box && method === "POST" && action === "commands") {
 			const { argv } = JSON.parse(await text(req));
 			commands.push(argv);
-			return json(200, { id: randomUUID(), argv, state: "complete", exitCode: 0, stdout: "", stderr: "" });
+			const stdout = options.stdoutOf?.(argv) ?? "";
+			return json(200, { id: randomUUID(), argv, state: "complete", exitCode: 0, stdout, stderr: "" });
 		}
 		if (box && method === "PUT" && action === "files") {
 			const path = url.searchParams.get("path") ?? "";

@@ -88,3 +88,14 @@ test("given a build whose setup passes, the builder installs the resume unit bef
 	assert.match(resumeInstall?.join(" ") ?? "", /ExecStart=\/home\/cubicle\/repo\/\.agents\/resume/);
 	assert.equal(saved.build.phase, "ready");
 });
+
+test("given a repo with .amp/services.yaml, the builder enables its services and the log names what was skipped", async () => {
+	const servicesFile = "services:\n  web:\n    command: npm run dev\n    review: false\n";
+	const stdoutOf = (argv: string[]) => (argv.join(" ").includes("|| cat ") ? servicesFile : "");
+	const { fake, saved } = await built({ build: { ...notBuilt, phase: "making", id: buildId }, stdoutOf });
+
+	const servicesInstall = fake.commands.at(-1)?.join(" ") ?? "";
+	assert.match(servicesInstall, /systemctl enable \$units/);
+	assert.match(servicesInstall, /ExecStart=\/etc\/cubicle-pi\/svc\/web\.sh/);
+	assert.match(saved.build.log, /Services from \.amp\/services\.yaml: web\.\nSkipped web: review\.\n$/);
+});

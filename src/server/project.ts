@@ -21,7 +21,8 @@ import { boxesPlugin } from "../plugin.ts";
 import { cubicleApi } from "./api.ts";
 import type { CubicleClient } from "./client.ts";
 import { handProjectToken, pemOf } from "./github.ts";
-import { installResume, run } from "./on-box.ts";
+import { installResume, installServices, run } from "./on-box.ts";
+import { parseServices } from "./services.ts";
 import { CubicleStore } from "./store.ts";
 
 const BuildArgs = obj({ thing: CubicleProjectId, id: str() });
@@ -127,6 +128,7 @@ rm -rf ${repoFolder}
 git clone --depth 1 \${2:+--branch "$2"} "https://github.com/$1.git" ${repoFolder}
 cd ${repoFolder}
 if [ -e .agents/setup ]; then chmod +x .agents/setup; ./.agents/setup; fi`;
+const readServicesFile = `test ! -e ${repoFolder}/.amp/services.yaml || cat ${repoFolder}/.amp/services.yaml`;
 
 /** What a build needs: what to build, the build so far, where to save each phase, and how to label and name. */
 export type BuildJob = {
@@ -170,6 +172,15 @@ export async function buildProject(job: BuildJob) {
 				if (exitCode !== 0) throw new Error(`Setup exited with code ${exitCode}.`);
 				// The snapshot keeps the unit, so every Box made from it runs .agents/resume when it boots.
 				await installResume(client, build.builder);
+				// Enabled, not started: every Box made from the snapshot starts them when it boots.
+				const servicesFile = await run(client, build.builder, ["sh", "-c", readServicesFile], 30);
+				if (servicesFile.log.trim() !== "") {
+					const { services, skipped } = parseServices(servicesFile.log);
+					await installServices(client, build.builder, services);
+					const names = services.map(({ name }) => name).join(", ") || "none for Linux";
+					const notes = `Services from .amp/services.yaml: ${names}.\n${skipped.map((line) => `Skipped ${line}.\n`).join("")}`;
+					await step({ log: `${build.log}\n${notes}`.slice(-logLimit) });
+				}
 				await step({ phase: "snapshotting" });
 			} else if (build.phase === "snapshotting") {
 				const options = { includeMemory: false, idempotencyKey: `pi-roam-snapshot-${build.id}` };
