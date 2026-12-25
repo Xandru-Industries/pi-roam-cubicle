@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { type BoxInfo, CubicleApiError } from "@cubicle-hq/sdk";
+import { type BoxInfo, CubicleApiError, CubicleBoxError } from "@cubicle-hq/sdk";
 import {
 	arr,
 	bool,
@@ -218,6 +218,11 @@ export function gatewayFingerprintOf(keys: readonly string[]): string {
 	if (blob === "") return "";
 	const hash = createHash("sha256").update(Buffer.from(blob, "base64")).digest("base64").replace(/=+$/, "");
 	return `${keyType} SHA256:${hash}`;
+}
+
+/** Whether Cubicle refused a pause because the Box is still starting. */
+function stillStarting(error: unknown): error is CubicleBoxError {
+	return error instanceof CubicleBoxError && error.code === "box_superseded" && error.box.state === "starting";
 }
 
 /** Serves `CubicleAccess` on `host`. */
@@ -1156,8 +1161,10 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 					const info = await gate.withBox(box.boxId, pause);
 					await saveBoxFromInfo(machine, info, box.revision, ctx);
 				} catch (error) {
-					await setBoxProblem(machine, problemOf(error), ctx);
-					throw error;
+					const message = messages.message("pauseWhileStarting");
+					const refusal = stillStarting(error) ? invalid("args", error.message, { message }) : error;
+					await setBoxProblem(machine, problemOf(refusal), ctx);
+					throw refusal;
 				}
 				return null;
 			},

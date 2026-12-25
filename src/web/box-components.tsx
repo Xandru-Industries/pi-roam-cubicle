@@ -10,10 +10,12 @@ const sizeNames = new Map(Object.entries({ small: "Small", default: "Medium", la
 const sizeName = (size: string) => sizeNames.get(size) ?? size;
 
 /**
- * Cubicle's sizes and base images as picker choices, read once through `manage`. Until Cubicle answers, and for people
- * who can't manage the account, they're the contract's sizes and image IDs with no resources.
+ * Cubicle's sizes and base images as picker choices, read once through `manage` (the account's, or a project's reader).
+ * Until Cubicle answers, and without `manage`, they're the contract's sizes and image IDs with no resources.
  */
-export function useBoxOptions(manage: ReturnType<typeof useAccountManager>) {
+export function useBoxOptions(
+	manage: Pick<NonNullable<ReturnType<typeof useAccountManager>>, "boxOptions"> | undefined,
+) {
 	const { t } = useMessages(messages);
 	const load = useAction().overlap;
 	const [listed, setListed] = useState<BoxOptions>();

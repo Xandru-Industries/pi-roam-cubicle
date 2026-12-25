@@ -112,3 +112,10 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 1. On a Pi signed in with **Connect Cubicle**, open a running chat Box's Settings and run **Try it** with `echo early; sleep 40; echo late`. After about 30 seconds it shows **Exited with 124** and `early`, never `late`.
 2. In the slice 20 project's settings, add the variable `GREETING=hello from 24.1`, then start a new chat and ask the agent to run `echo $GREETING` and `cat /etc/cubicle-pi/env`. Both show `hello from 24.1`; before this slice a sign-in's variables failed for want of `boxes:exec`.
 3. `GET https://api.cubicle.sh/v1/boxes/{id}/commands` with the org API key lists none of these jobs.
+
+## Slice F1: four fixes from the gateway tests
+
+1. Start a paused chat Box from its Settings with **Start**, and choose **Pause** while it still reads starting. The page says "This Box is still starting. Try Pause again in a few seconds.", not "box … is starting".
+2. Delete a project's snapshot at Cubicle (`DELETE https://api.cubicle.sh/v1/snapshots/{id}` with the org API key), then open the project's settings. **Status** reads **Missing**, and **Rebuild** builds it again to **Ready**.
+3. Keep Global → Cubicle open in one tab. Delete a chat in another: within a few seconds its Box reads **Paused** under Pi Roam Boxes and shows under **Boxes of deleted chats**, with no reload. Choose **Delete now**: the Box leaves both tables.
+4. Open the project's settings as a Viewer. **Size** and **Base image** read as a Member sees them, such as "Small · 2 vCPU, 4 GiB, 40 GiB disk" and "Debian server", not `small` or `debian-cloud`.

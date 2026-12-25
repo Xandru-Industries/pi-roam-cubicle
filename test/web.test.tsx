@@ -76,6 +76,7 @@ beforeEach(async () => {
 					defaultBaseImage: () => constant("" as const),
 					gatewayFingerprint: () => constant(""),
 					problem: () => constant(null),
+					madeChanges: () => constant(0),
 					secretOwner: () => constant(true),
 					secretExpiry: () => constant(""),
 					authorizeSecrets: unexpected,
@@ -1031,6 +1032,44 @@ it("given a Box of a chat deleted on 21 December, Global → Cubicle lists it wi
 
 	await waitFor(() => assert.equal(page.screen.queryByRole("table", { name: "Boxes of deleted chats" }), null));
 	assert.deepEqual(deletes, [{ id: chatBox.id }]);
+});
+
+it("given Global → Cubicle open when a chat is deleted, both Box tables list again without a reload", async () => {
+	const chatBox = { id: "chat-box-id", name: "chat-box", org: "studio", size: "small", state: "running" };
+	const deletedChat = { id: chatBox.id, name: chatBox.name, chatDeletedAt: "", deleteAfter: "" };
+	const atCubicle = { boxes: [chatBox], deletedChats: [] as (typeof deletedChat)[] };
+	const manage = {
+		configured: constant(true),
+		org: constant("studio"),
+		madeChanges: constant<number>(0),
+		checkConnection: async () => null,
+		listRemoteBoxes: async () => atCubicle.boxes,
+		deletedChatBoxes: async () => atCubicle.deletedChats,
+	};
+	// SAFETY: AccountSettings reads only the manage members given here.
+	const props = { held: { can: { manage } }, readOnly: false } as unknown as Parameters<typeof AccountSettings>[0];
+	let markMadeChanged = () => {};
+
+	/** The page, whose account's madeChanges moves when the test marks the made Boxes changed; `manage` stays the same object. */
+	function GlobalCubicle() {
+		const [madeChanges, setMadeChanges] = useState(0);
+		markMadeChanged = () => setMadeChanges((count) => count + 1);
+		manage.madeChanges = constant(madeChanges);
+
+		return <AccountSettings {...props} />;
+	}
+
+	page.render(<GlobalCubicle />);
+	const piRoamBoxes = async () => within(await page.screen.findByRole("table", { name: "Pi Roam Boxes" }));
+	assert.ok(await (await piRoamBoxes()).findByText("Running"));
+
+	// The chat's deletion pauses its Box and lists it among the Boxes of deleted chats.
+	atCubicle.boxes = [{ ...chatBox, state: "paused" }];
+	atCubicle.deletedChats = [deletedChat];
+	markMadeChanged();
+
+	assert.ok(await page.screen.findByRole("table", { name: "Boxes of deleted chats" }));
+	assert.ok(await (await piRoamBoxes()).findByText("Paused"));
 });
 
 it("given a person's token link for port 3000, the preview pane loads it and opens it in a new tab", async () => {

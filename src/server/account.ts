@@ -54,6 +54,7 @@ export function serveAccount(host: FacetHost<PiRoamPrincipal>): void {
 				defaultBaseImage: () => self.derive([value], ([stored]) => stored.defaultBaseImage),
 				gatewayFingerprint: () => self.derive([value], ([stored]) => gatewayFingerprintOf(stored.gatewayHostKeys)),
 				problem: () => self.derive([problem], ([last]) => last.problem),
+				madeChanges: () => self.derive([store.madeChanges.at("default")], ([changes]) => changes.count),
 				configure: (args, ctx) => access.configureAccount({ account: thing, args }, ctx),
 				disconnect: (_args, ctx) => access.disconnectAccount({ account: thing }, ctx),
 				listEnvironments: (_args, ctx) => access.listEnvironments({ account: thing }, ctx),

@@ -145,6 +145,8 @@ export const CubicleAccount = boxesPlugin.thing("account", {
 		defaultBaseImage: BaseImage,
 		gatewayFingerprint: str(),
 		problem: union([Problem, nul()]),
+		/** Moves on every change to the Boxes this Pi made, such as a chat's deletion or Delete now. */
+		madeChanges: int(),
 	},
 	methods: {
 		authorizeSecrets: method(obj({}), ApprovalLink),
@@ -196,6 +198,7 @@ export const CubicleAccount = boxesPlugin.thing("account", {
 				"defaultBaseImage",
 				"gatewayFingerprint",
 				"problem",
+				"madeChanges",
 				"configure",
 				"disconnect",
 				"listEnvironments",
@@ -504,6 +507,8 @@ export const CubicleProject = boxesPlugin.thing("project", {
 		change: method(ProjectChange, nul()),
 		build: method(obj({}), nul()),
 		snapshotQuota: method(obj({}), SnapshotQuota),
+		/** Cubicle's sizes and images, so every reader sees their names. */
+		boxOptions: method(obj({}), BoxOptions),
 		/** Builds again in the background if the branch head moved since the last build. */
 		checkBranch: method(obj({}), obj({ moved: bool() })),
 		/** Keeps the GitHub App's private key, in PEM, in the vault. */
@@ -515,7 +520,7 @@ export const CubicleProject = boxesPlugin.thing("project", {
 			label: messages.message("tickProjectRead"),
 			for: "people",
 			atLeast: viewer,
-			gives: ["settings", "snapshotQuota"],
+			gives: ["settings", "snapshotQuota", "boxOptions"],
 		},
 		edit: {
 			label: messages.message("tickProjectEdit"),

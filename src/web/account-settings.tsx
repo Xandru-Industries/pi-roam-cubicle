@@ -112,6 +112,13 @@ export function AccountSettings({ held, readOnly }: ThingSettingsProps<typeof Cu
 	const [editing, setEditing] = useState<ListedRemoteBox>();
 	const health = useAction(manage);
 	const [revision, refresh] = useState(0);
+	// Both Box tables list again when this Pi's made Boxes change, such as after Delete now or a chat's deletion.
+	const madeChanges = useWatch(manage?.madeChanges);
+	useEffect(() => {
+		if (madeChanges) {
+			refresh((n) => n + 1);
+		}
+	}, [madeChanges]);
 	const connectionKey = JSON.stringify([controllerUrl, org, fingerprint, revision]);
 	const [snapshot, setSnapshot] = useState<{ connectionKey: string; boxes: readonly ListedRemoteBox[] }>();
 	const remoteBoxes = snapshot?.connectionKey === connectionKey ? snapshot.boxes : undefined;

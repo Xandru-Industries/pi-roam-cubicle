@@ -20,7 +20,6 @@ import type { BaseImage, BoxSize, CubicleProject, ProjectChange, ProjectVariable
 import { messages } from "../messages.ts";
 import { useBoxOptions } from "./box-components.tsx";
 import styles from "./cubicle.module.css";
-import { useAccountManager } from "./environment-picker.tsx";
 import { SlotsLine } from "./snapshots.tsx";
 
 /** What the part reads: its registration's `read` (`web.tsx`). */
@@ -30,10 +29,11 @@ export const PROJECT_READ = ["settings"] as const;
 export function ProjectSettingsPart({
 	held,
 	readOnly,
-	workspace,
 }: ThingSettingsProps<typeof CubicleProject, typeof PROJECT_READ>) {
 	const { t } = useMessages(messages);
-	const options = useBoxOptions(useAccountManager(workspace));
+	const reader = held.can.read;
+	// Through the project, so a person who can't manage the account still sees Cubicle's names.
+	const options = useBoxOptions(reader);
 	const { settings } = held.data;
 	const { phase, log } = settings.build;
 	const building = !["idle", "ready", "setupFailed", "failed"].includes(phase);
@@ -42,7 +42,6 @@ export function ProjectSettingsPart({
 	const save = edit && ((change: ProjectChange) => void action.overlap((ctx) => edit.change(change, ctx)));
 	// Whether the last Check branch found the commit the last build cloned.
 	const [unmoved, setUnmoved] = useState(false);
-	const reader = held.can.read;
 	const quota = useAction();
 	const readQuota = quota.overlap;
 	const [slots, setSlots] = useState<SnapshotQuota>();
@@ -55,6 +54,9 @@ export function ProjectSettingsPart({
 			(read) => read.kind === "done" && setSlots(read.value),
 		);
 	}, [readQuota, reader, building]);
+	// A snapshot deleted at Cubicle is gone from its list, though this Pi still names it.
+	const missing = !building && settings.snapshot !== "" && slots?.holders.every(({ id }) => id !== settings.snapshot);
+	const recorded = building || phase === "setupFailed" || !settings.snapshot ? t(`build_${phase}`) : t("build_ready");
 
 	return (
 		<div className={styles.surface} data-cubicle-project-settings>
@@ -121,13 +123,11 @@ export function ProjectSettingsPart({
 				<ValueRow
 					label={t("projectSnapshotStatus")}
 					description={t("projectSnapshotHint")}
-					value={
-						building || phase === "setupFailed" || !settings.snapshot ? t(`build_${phase}`) : t("build_ready")
-					}
+					value={missing ? t("snapshotMissing") : recorded}
 				/>
 				{edit && (
 					<ActionRow
-						label={t("buildSnapshot")}
+						label={t(missing ? "rebuildSnapshot" : "buildSnapshot")}
 						disabled={building || !settings.repo}
 						onChoose={() => void action.overlap((ctx) => edit.build({}, ctx))}
 					/>

@@ -21,7 +21,7 @@ import { Secrets } from "@earendil-works/pi-roam/v1/server/secrets";
 import { CubicleProject, CubicleProjectId, type ProjectBuild, type ProjectSettings } from "../contract.ts";
 import { boxesPlugin } from "../plugin.ts";
 import { CubicleAccess } from "./access.ts";
-import { cubicleApi, snapshotQuota } from "./api.ts";
+import { boxOptions, cubicleApi, snapshotQuota } from "./api.ts";
 import type { CubicleClient } from "./client.ts";
 import { handProjectToken, pemOf, projectHead } from "./github.ts";
 import { installResume, installServices, run, setupState, startSetup } from "./on-box.ts";
@@ -72,6 +72,7 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 				},
 				snapshotQuota: (_args, ctx) =>
 					api.withCubicle(ctx, (client, account) => snapshotQuota(client, account.org)),
+				boxOptions: (_args, ctx) => api.withCubicle(ctx, (client, account) => boxOptions(client, account.org)),
 				build: async (_args, ctx) => {
 					await withRepo(ctx);
 					return startBuild(ctx);

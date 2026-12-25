@@ -80,10 +80,12 @@ async function chatInProject({
 	githubApp,
 	stdoutOf,
 	pauseMs,
+	pausesRefusedAsStarting,
 	variables = [],
 }: { environmentsAtCubicle: string[]; variables?: ProjectVariable[] } & GithubSetup &
-	Pick<Parameters<typeof fakeCubicle>[0], "stdoutOf" | "pauseMs">) {
-	const fake = await fakeCubicle({ connection, environments: environmentsAtCubicle, stdoutOf, pauseMs });
+	Pick<Parameters<typeof fakeCubicle>[0], "stdoutOf" | "pauseMs" | "pausesRefusedAsStarting">) {
+	const environments = environmentsAtCubicle;
+	const fake = await fakeCubicle({ connection, environments, stdoutOf, pauseMs, pausesRefusedAsStarting });
 	opened.cubicle = fake;
 	process.env.CUBICLE_API_URL = fake.url;
 	opened.staged = await stagePlugin();
@@ -213,6 +215,24 @@ test("given a Restart, then a Stop and Start, each between two ticks, the tick a
 	// One token at the make, one at the first tick, then one at each tick after an action.
 	const tokens = { afterRestart: tokensAfterRestart, afterStopAndStart: github.requests.length };
 	assert.deepEqual(tokens, { afterRestart: 3, afterStopAndStart: 4 });
+});
+
+test("given a chat's Box still starting, Pause on its Box page refuses in the plugin's words, not Cubicle's", async () => {
+	const { chat, sendMessage, madeRecord, asOwner } = await chatInProject({
+		environmentsAtCubicle: [projectEnvironment],
+		pausesRefusedAsStarting: 1,
+	});
+	await sendMessage();
+	// SAFETY: the chat's made record names its CubicleBox thing.
+	const thing = (await madeRecord(`chat-${chat.session}-1`))?.thing as CubicleBoxId;
+
+	// The page shows "This Box is still starting. Try Pause again in a few seconds."
+	const pauseWhileStarting = { namespace: "cubicle.boxes", key: "pauseWhileStarting", params: [] };
+	await asOwner(async (c) => {
+		const { pause } = await c.get(CubicleBox.contract, { workspace: chat.session, thing });
+
+		await assert.rejects(Promise.resolve(pause?.({}, c)), { details: { message: pauseWhileStarting } });
+	});
 });
 
 test("given a snapshot whose services file gives web port 3000 and worker none, the chat's first request opens one preview, of port 3000", async () => {
