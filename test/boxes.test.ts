@@ -27,6 +27,7 @@ async function setUp({ boxes = [] }: { boxes?: FakeBox[] }) {
 	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org, pollIntervalMs: fastPollMs });
 	const saved = new Map<string, StoredMade>();
 	const records = {
+		get: async (key: string) => saved.get(key),
 		set: async (key: string, made: StoredMade) => {
 			saved.set(key, made);
 		},
@@ -59,7 +60,14 @@ test("given two makes of one key at once, Cubicle holds one Box from the snapsho
 		both.map(({ id, environment }) => ({ id, environment })),
 		[madeBox, madeBox],
 	);
-	assert.deepEqual(saved.get(makeKey), { ...recordOfBoxThing, boxId: box?.id, org });
+	assert.deepEqual(saved.get(makeKey), {
+		...recordOfBoxThing,
+		boxId: box?.id,
+		org,
+		lastUsedAt: "",
+		chatDeletedAt: "",
+		keep: false,
+	});
 });
 
 test("given a Box an earlier make of the key left labelled, make returns it and creates none", async () => {

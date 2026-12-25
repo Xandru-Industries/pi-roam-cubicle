@@ -9,7 +9,8 @@ import type { CubicleBoxId } from "../src/contract.ts";
 import { wakeGate } from "../src/server/gate.ts";
 import { idleClocks, toolLeaseMs } from "../src/server/leases.ts";
 import { type PauseTick, pauseIdle } from "../src/server/loop.ts";
-import { type FakeBox, fakeCubicle } from "./fake-cubicle.ts";
+import { madeRecord } from "../src/server/store.ts";
+import { type FakeBox, fakeCubicle, memoryRecords } from "./fake-cubicle.ts";
 
 const org = "acme";
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: org }, permissions: ["boxes:write"] };
@@ -18,7 +19,8 @@ const madeKey = "chat-session-1-1";
 // SAFETY: a CubicleBoxId is a thing ID string; the loop only passes it back to `saw`.
 const chatMachine = "chat-box-thing" as CubicleBoxId;
 const minute = 60_000;
-const firstTick = Date.parse("2026-12-25T12:00:00Z");
+const firstTickIso = "2026-12-25T12:00:00.000Z";
+const firstTick = Date.parse(firstTickIso);
 
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
 
@@ -39,9 +41,11 @@ const box = ({ state = "running", labels = thisPisLabels } = {}): FakeBox => ({
 async function loopOver({
 	boxes,
 	pausesRefusedAsStarting = 0,
+	lastUsedAt = "",
 }: {
 	boxes: FakeBox[];
 	pausesRefusedAsStarting?: number;
+	lastUsedAt?: string;
 }) {
 	cubicle = await fakeCubicle({ connection, boxes, pausesRefusedAsStarting });
 	const clock = { now: firstTick };
@@ -50,15 +54,17 @@ async function loopOver({
 	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org, pollIntervalMs: 10 });
 	const pausedByLoop: CubicleBoxId[] = [];
 	const reported: string[] = [];
-	const machineOf = async (key: string) => (key === madeKey ? chatMachine : undefined);
+	const record = { ...madeRecord({ boxId: "", org, project: "", thing: chatMachine }), lastUsedAt };
+	const { saved, records } = memoryRecords({ [madeKey]: record });
 	const saw: PauseTick["saw"] = async (machine, _box, paused) => {
 		if (paused) pausedByLoop.push(machine);
 	};
 	const gate = wakeGate(now);
 	const refusals = new Map<string, number>();
 	const report = (what: string) => void reported.push(what);
-	const tick = () => pauseIdle({ client, installId, clocks, gate, machineOf, saw, refusals, now, report });
-	return { fake: cubicle, clock, clocks, tick, pausedByLoop, reported };
+	const tick = () => pauseIdle({ client, installId, clocks, gate, records, saw, refusals, now, report });
+	const lastUsedAtNow = () => saved.get(madeKey)?.lastUsedAt;
+	return { fake: cubicle, clock, clocks, tick, pausedByLoop, reported, lastUsedAtNow };
 }
 
 test("given a Box first seen at a tick, as after a server start or a make, it runs at 4 minutes and is paused at 6", async () => {
@@ -183,3 +189,34 @@ test("given an idle Box whose pause Cubicle refuses as starting, the first two r
 	assert.deepEqual(reportedAfterTwoRefusals, []);
 	assert.deepEqual(reported, [`cubicle: pausing idle box ${chatBox.id}`]);
 });
+
+test("given a Box held running, the record's last use is written at the first tick, kept at 9 minutes, and moved at 11", async () => {
+	const chatBox = box();
+	const { clock, clocks, tick, lastUsedAtNow } = await loopOver({ boxes: [chatBox] });
+	const leaseOfAnHour = 60 * minute;
+	clocks.hold(chatBox.id, "session-1/call-1", leaseOfAnHour);
+	const lastUseAtEachTick: (string | undefined)[] = [];
+	for (const minutesSinceLastTick of [0, 9, 2]) {
+		clock.now += minutesSinceLastTick * minute;
+		await tick();
+		lastUseAtEachTick.push(lastUsedAtNow());
+	}
+
+	const elevenMinutesAfterFirstTick = "2026-12-25T12:11:00.000Z";
+	assert.deepEqual(lastUseAtEachTick, [firstTickIso, firstTickIso, elevenMinutesAfterFirstTick]);
+});
+
+const eightDaysBeforeFirstTick = "2026-12-17T12:00:00.000Z";
+const pausedBoxRecords = [
+	{ which: "was last used 8 days ago", lastUsedAt: eightDaysBeforeFirstTick, expected: eightDaysBeforeFirstTick },
+	{ which: "has no last use, as one from before this version", lastUsedAt: "", expected: firstTickIso },
+];
+
+for (const { which, lastUsedAt, expected } of pausedBoxRecords)
+	test(`given a paused Box whose record ${which}, its last use after a tick is ${expected}`, async () => {
+		const { tick, lastUsedAtNow } = await loopOver({ boxes: [box({ state: "paused" })], lastUsedAt });
+
+		await tick();
+
+		assert.equal(lastUsedAtNow(), expected);
+	});

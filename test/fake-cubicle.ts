@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { text } from "node:stream/consumers";
+import type { MadeRecords } from "../src/server/boxes.ts";
+import type { StoredMade } from "../src/server/store.ts";
 
 /** The connection an application key carries on `GET /v1/me`. */
 export type FakeConnection = { id: string; applicationId: string; org: { name: string }; permissions: string[] };
@@ -34,6 +36,17 @@ type FakeOptions = {
 	/** How many pauses the fake answers with the Box starting, as when a reconnect woke it meanwhile. */
 	pausesRefusedAsStarting?: number;
 };
+
+/** The plugin's made records in a map, by make key, as the store keeps them. */
+export function memoryRecords(entries: Record<string, StoredMade> = {}) {
+	const saved = new Map(Object.entries(entries));
+	const records: MadeRecords = {
+		get: async (key) => saved.get(key),
+		set: async (key, made) => void saved.set(key, made),
+		retire: async (key) => void saved.delete(key),
+	};
+	return { saved, records };
+}
 
 /** Starts the fake on a free local port, answering for one application key with `connection`. */
 export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...options }: FakeOptions) {

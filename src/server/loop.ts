@@ -1,6 +1,7 @@
 // The pause loop (TDD D9): every 30 seconds it reads the Boxes this Pi made and pauses, with memory, each one past both
 // of its clocks' windows. Cubicle's own idle timer never fires under Pi Roam's traffic (R1.10), so this is the rule.
 // A Box kept awake gets a no-op command once Cubicle's last activity is 10 minutes old, so its backstop waits (R2.2).
+// The record keeps when each Box was last awake, for the 7-day sweep (PRD D7).
 
 import { type BoxInfo, CubicleBoxError } from "@cubicle-hq/sdk";
 import {
@@ -13,6 +14,7 @@ import {
 import type { CubicleBoxId } from "../contract.ts";
 import { boxesPlugin } from "../plugin.ts";
 import { CubicleAccess } from "./access.ts";
+import type { MadeRecords } from "./boxes.ts";
 import type { CubicleClient } from "./client.ts";
 import type { WakeGate } from "./gate.ts";
 import type { IdleClocks } from "./leases.ts";
@@ -20,6 +22,8 @@ import { run } from "./on-box.ts";
 
 const tickMs = 30_000;
 const touchAfterMs = 10 * 60_000;
+/** How far a Box's last use moves before the record is written again. */
+const usedStepMs = 10 * 60_000;
 /** Refused pauses in a row before one is reported (R2.8). */
 const refusalsReported = 3;
 
@@ -29,8 +33,8 @@ export type PauseTick = {
 	installId: string;
 	clocks: IdleClocks;
 	gate: WakeGate;
-	/** The CubicleBox thing the made record under make key `key` names, if any. */
-	machineOf(key: string): Promise<CubicleBoxId | undefined>;
+	/** The made records, by make key. */
+	records: MadeRecords;
 	/** Keeps what the loop saw of `machine`'s Box, `paused` once the loop paused it. */
 	saw(machine: CubicleBoxId, box: BoxInfo, paused: boolean): Promise<void>;
 	/** How many ticks in a row each Box, by Cubicle Box ID, refused its pause as starting. */
@@ -45,15 +49,24 @@ export type PauseTick = {
  * is tried next tick; one that refuses as starting is reported only after 3 ticks in a row.
  */
 export async function pauseIdle(tick: PauseTick) {
-	const { client, installId, clocks, gate, machineOf, saw, refusals, signal } = tick;
+	const { client, installId, clocks, gate, records, saw, refusals, signal } = tick;
 	const { now = Date.now, report = reportError } = tick;
 	// One list call; status reads aren't activity, so the loop itself keeps no Box awake.
 	for await (const box of client.boxes.list({ labels: { "pi-roam-made": installId }, signal })) {
-		// A project's builder carries no make key, and a failed or retired make no record.
+		// A project's builder carries no make key, and a failed or retired make names no thing.
 		const key = box.labels["pi-roam-key"];
-		const machine = key ? await machineOf(key) : undefined;
+		const record = key ? await records.get(key) : undefined;
 
-		if (machine === undefined) continue;
+		if (!key || !record?.thing) continue;
+
+		// SAFETY: a made record names the CubicleBox thing its make made.
+		const machine = record.thing as CubicleBoxId;
+		// Cubicle clears a paused Box's last activity (R2.34), so the record keeps the last use: a Box not paused is in
+		// use, and a record from before this version starts its 7 days at its first tick.
+		const lastUsed = Date.parse(record.lastUsedAt);
+		const inUse = box.state !== "paused" || Number.isNaN(lastUsed);
+		if (inUse && !(now() - lastUsed < usedStepMs))
+			await records.set(key, { ...record, lastUsedAt: new Date(now()).toISOString() });
 
 		gate.saw(box.id, box.state);
 		const idle = clocks.idle(box.id, box.state);

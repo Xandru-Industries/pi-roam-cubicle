@@ -46,3 +46,7 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 1. In the slice 8 project, start a chat, send a message, then leave the chat and the Box page closed for 21 minutes. **Global → Cubicle** shows the chat's Box **Paused**.
 2. Open the chat and its Box page, and wait 2 minutes without sending anything. Cubicle still lists the Box as paused (`GET https://api.cubicle.sh/v1/boxes/{id}`), and the composer shows **Wake**.
 3. Send a message. The Box runs, and the answer comes from it. It is still running 19 minutes later, and paused within a minute after 20.
+
+## Slice 14.1: deleting a chat pauses its Box
+
+1. In the slice 8 project, start a chat and send a message, then delete the chat. Within 5 seconds `GET https://api.cubicle.sh/v1/boxes/{id}` reads `paused`, and **Global → Cubicle** still lists the Box.

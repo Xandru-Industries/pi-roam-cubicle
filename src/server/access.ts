@@ -21,6 +21,7 @@ import {
 	type PiRoamPrincipal,
 	Problem,
 	type Reference,
+	reportError,
 	type Static,
 	str,
 	union,
@@ -59,7 +60,7 @@ import { messages } from "../messages.ts";
 import { CubicleTarget } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
 import { cubicleApi, type UseCubicle } from "./api.ts";
-import { make } from "./boxes.ts";
+import { type MadeRecords, make } from "./boxes.ts";
 import type { CubicleClient, CubicleClientFactory } from "./client.ts";
 import { desktopSocket } from "./desktop.ts";
 import { checkProxyEnvironment, describeEnvironment, readEnvironments } from "./environments.ts";
@@ -81,7 +82,7 @@ import {
 } from "./managed.ts";
 import { problemOf } from "./problems.ts";
 import { projectError, publishProject } from "./projects.ts";
-import { CubicleStore, emptyAccount, type StoredAccount, type StoredBox, type StoredMade } from "./store.ts";
+import { CubicleStore, emptyAccount, type StoredAccount, type StoredBox } from "./store.ts";
 
 /** Injectable hooks for `serveAccess` (used by unit tests). */
 export type AccessHooks = {
@@ -167,7 +168,7 @@ export const CubicleAccess = boxesPlugin.local("access", {
 		snapshotBox: method(obj({ machine: CubicleBoxId, name: str(), includeMemory: opt(bool()) }), SnapshotResult),
 		/** Permanently deletes the remote Box on Cubicle. */
 		deleteRemoteBox: method(obj({ machine: CubicleBoxId }), nul()),
-		/** Cleans up local store state when a `CubicleBox` thing is deleted in Roam. */
+		/** Cleans up local store state when a `CubicleBox` thing is deleted in Roam, pausing a made Box (PRD D7). */
 		forgetBox: method(obj({ machine: CubicleBoxId }), nul()),
 
 		/** Prepares an SSH connection target for a Box (pins SSH Gateway host key on first use). */
@@ -258,6 +259,15 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 		const gate = wakeGate();
 		const clocks = idleClocks(idleWindows());
 		const pauseRefusals = new Map<string, number>();
+		const madeRecords = (ctx: Ctx): MadeRecords => ({
+			get: (key) => store.made.get(key, ctx),
+			set: async (key, made) => {
+				await store.setMade({ key, made }, ctx);
+			},
+			retire: async (key) => {
+				await store.clearMade({ key }, ctx);
+			},
+		});
 		async function resetConnections(ctx: Ctx<PiRoamPrincipal>) {
 			await Promise.all([...machines].map((machine) => reconnectMachine(machine, ctx)));
 		}
@@ -874,16 +884,9 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 								await checkProxyEnvironment(client, environment, ctx.abortSignal);
 							const installId = await store.installId({}, ctx);
 							const labels = { ...ROAM_LABEL, "pi-roam-made": installId, "pi-roam-project": input.project };
-							const records = {
-								set: async (key: string, made: StoredMade) => {
-									await store.setMade({ key, made }, ctx);
-								},
-								retire: async (key: string) => {
-									await store.clearMade({ key }, ctx);
-								},
-							};
 							const record = { project: input.project, thing: machine };
 							const spec = { key: input.key, snapshot, size, environment, labels };
+							const records = madeRecords(ctx);
 							info = await make({ client, records, record, spec, signal: ctx.abortSignal });
 						} else {
 							const options = { signal: ctx.abortSignal };
@@ -968,11 +971,6 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				// A Pi that never made a Box has nothing to pause.
 				const installId = (await store.meta.get("default", ctx))?.installId;
 				if (!installId) return null;
-				const machineOf = async (key: string) => {
-					const thing = (await store.made.get(key, ctx))?.thing;
-					// SAFETY: a made record names the CubicleBox thing its make made, or "" without one.
-					return thing ? (thing as CubicleBoxId) : undefined;
-				};
 				// The stored state drives the composer's Wake, so a pause from outside shows it too.
 				const saw = async (machine: CubicleBoxId, info: BoxInfo, paused: boolean) => {
 					const box = await store.boxes.get(machine, ctx);
@@ -981,7 +979,8 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 					// The keeper reconnects, and the gate refuses it.
 					if (paused && machines.has(machine)) await reconnectMachine(machine, ctx);
 				};
-				const tick = { installId, clocks, gate, machineOf, saw, refusals: pauseRefusals, signal: ctx.abortSignal };
+				const records = madeRecords(ctx);
+				const tick = { installId, clocks, gate, records, saw, refusals: pauseRefusals, signal: ctx.abortSignal };
 				await withClient(undefined, (client) => pauseIdle({ ...tick, client }), ctx);
 				return null;
 			},
@@ -1049,6 +1048,20 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 
 			forgetBox: async ({ machine }, ctx) => {
 				machines.delete(machine);
+				// Deleting a chat pauses its Box and keeps the record, so the sweep deletes the Box 7 days after its last use.
+				// Pi Roam retries this hook from the start, so each step is safe to repeat. A failed pause is only reported:
+				// throwing would block the chat's deletion, and the loop pauses the Box once it's idle.
+				for (const key of await store.madeOf({ thing: machine }, ctx)) {
+					const record = await store.made.get(key, ctx);
+					if (!record || record.boxId === "") continue;
+					gate.paused(record.boxId);
+					const options = { includeMemory: true, signal: ctx.abortSignal };
+					await withClient(undefined, (client) => client.boxes.pause(record.boxId, options), ctx).catch((error) =>
+						reportError(`cubicle: pausing box ${record.boxId} of a deleted chat`, error),
+					);
+					if (record.chatDeletedAt === "")
+						await store.setMade({ key, made: { ...record, chatDeletedAt: new Date().toISOString() } }, ctx);
+				}
 				await store.clearBox({ thing: machine }, ctx);
 				await boxProblems.retire(machine, ctx);
 				return null;

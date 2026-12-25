@@ -8,6 +8,7 @@ import { cubicle, liveLabels, liveRun } from "./live.ts";
 
 const saved = new Map<string, StoredMade>();
 const records = {
+	get: async (key: string) => saved.get(key),
 	set: async (key: string, made: StoredMade) => {
 		saved.set(key, made);
 	},
