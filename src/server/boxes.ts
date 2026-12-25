@@ -55,7 +55,7 @@ export type Make = {
 	signal?: AbortSignal | undefined;
 };
 
-type Copy = Pick<Make, "client" | "records" | "signal"> & {
+type Copy = Pick<Make, "client" | "records" | "prepare" | "signal"> & {
 	snapshot: string;
 	key: string;
 	labels: Labels;
@@ -104,7 +104,7 @@ export async function make({ client, records, record, spec, prepare, create, sig
 }
 
 /** Makes a Box under `key` from `snapshot`, at its size, with its source Box's Environment and project. */
-export async function copy({ snapshot, key, labels, thing, client, records, signal }: Copy) {
+export async function copy({ snapshot, key, labels, thing, client, records, prepare, signal }: Copy) {
 	const from = await client.snapshots.get(snapshot, { signal });
 	const source = await client.boxes.get(from.box.id, { signal });
 	const project = source.labels["pi-roam-project"] ?? "";
@@ -117,7 +117,7 @@ export async function copy({ snapshot, key, labels, thing, client, records, sign
 	// A memory snapshot boots only at its source's size (R2.19), and a Box from a snapshot has no Environment (R1.20).
 	const spec = { key, snapshot, size: from.size, environment: source.environment ?? "", labels: copyLabels };
 
-	return make({ client, records, record: { project, thing }, spec, signal });
+	return make({ client, records, record: { project, thing }, spec, prepare, signal });
 }
 
 type Fork = Omit<Copy, "snapshot"> & { source: string };
@@ -126,7 +126,7 @@ type Fork = Omit<Copy, "snapshot"> & { source: string };
  * Forks Box `source` under `key`, keeping its memory, size, Environment and project, but none of the labels that tie it
  * to a chat, agent or owner, since a fork inherits every label (R2.21); its key label names its own make.
  */
-export async function fork({ source, key, labels, thing, client, records, signal }: Fork) {
+export async function fork({ source, key, labels, thing, client, records, prepare, signal }: Fork) {
 	const from = await client.boxes.get(source, { signal });
 	const project = from.labels["pi-roam-project"] ?? "";
 	const dropped = { "pi-roam-chat": null, "pi-roam-agent": null, "pi-roam-owner": null };
@@ -136,7 +136,7 @@ export async function fork({ source, key, labels, thing, client, records, signal
 	const create = async (forkLabels: Labels) =>
 		(await client.boxes.fork(source, { labels: { ...dropped, ...forkLabels } }, options)).info({ signal });
 
-	return make({ client, records, record: { project, thing }, spec, create, signal });
+	return make({ client, records, record: { project, thing }, spec, create, prepare, signal });
 }
 
 type Reset = Make & {

@@ -232,6 +232,13 @@ async function onUnit(runner: BoxRunner, boxId: string, name: string, argv: stri
 export const restartService = (runner: BoxRunner, boxId: string, name: string) =>
 	onUnit(runner, boxId, name, ["systemctl", "restart"], "Restarting");
 
+// Restarts the unit in $1 if the Box has it: a copy of a Box made before a plugin added its service has none.
+const restartIfThere = 'if systemctl cat "$1" >/dev/null 2>&1; then systemctl restart "$1"; fi';
+
+/** Restarts service `name` on Box `boxId` if it's installed there. A paused Box refuses, so the caller wakes it first. */
+export const restartIfInstalled = (runner: BoxRunner, boxId: string, name: string) =>
+	onUnit(runner, boxId, name, ["sh", "-c", restartIfThere, "sh"], "Restarting");
+
 const lastLogLines = ["journalctl", "-q", "--no-pager", "-o", "short-iso", "-n", "100", "-u"];
 
 /** Service `name`'s last 100 log lines on Box `boxId`, oldest first. A paused Box refuses, so the caller wakes it first. */
