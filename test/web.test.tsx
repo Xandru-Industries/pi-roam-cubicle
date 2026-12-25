@@ -19,6 +19,7 @@ import { PreviewIcon } from "../src/web/preview-icon.tsx";
 import { PreviewTab } from "../src/web/preview-tab.tsx";
 import { PreviewHistory, PreviewZoom } from "../src/web/preview-view.tsx";
 import { Projects } from "../src/web/projects.tsx";
+import { BoxServices } from "../src/web/services.tsx";
 import boxesWeb from "../src/web.tsx";
 
 const pi = ids.workspace("pi");
@@ -802,6 +803,7 @@ it("given a small Box, choosing Medium and Change size resizes it to default and
 		boxState: constant("running"),
 		resize: async (args: { size: string }) => resizes.push(args),
 		deletion: async () => null,
+		services: async () => null,
 	};
 	const props = { held: { can: { edit } }, readOnly: false, workspace: pi, thing: ids.thing("box") };
 	// SAFETY: BoxSettings reads only the edit members given here.
@@ -823,6 +825,7 @@ it("given a Box unused until 27 December, its page says when it's deleted, and K
 		boxState: constant("paused"),
 		deletion: async () => (keeps.length ? kept : unusedUntil27December),
 		keep: async (args: { keep: boolean }) => keeps.push(args),
+		services: async () => null,
 	};
 	const props = { held: { can: { edit } }, readOnly: false, workspace: pi, thing: ids.thing("box") };
 	// SAFETY: BoxSettings reads only the edit members given here.
@@ -835,6 +838,36 @@ it("given a Box unused until 27 December, its page says when it's deleted, and K
 	assert.ok(await page.screen.findByText("Kept: this Box isn't deleted for being unused."));
 	assert.deepEqual(keeps, [{ keep: true }]);
 	assert.ok(page.screen.getByRole("button", { name: "Stop keeping" }));
+});
+
+it("given web restarting 6 times in 10 minutes and api running, the Box page lists both, with Logs and Restart for web", async () => {
+	const restarts: { name: string }[] = [];
+	const webLog = "2026-12-25T10:00:00+0000 box web.sh[401]: Error: port 3000 is in use";
+	const edit = {
+		services: async () => [
+			{ name: "web", state: "activating", restarts: 7, recentRestarts: 6, healthy: false },
+			{ name: "api", state: "active", restarts: 0, recentRestarts: 0, healthy: true },
+		],
+		restartService: async (args: { name: string }) => {
+			restarts.push(args);
+			return null;
+		},
+		serviceLogs: async () => webLog,
+	};
+	page.render(<BoxServices edit={edit} boxState="running" readOnly={false} />);
+
+	const table = await page.screen.findByRole("table", { name: "Services" });
+	const [, webRow, apiRow] = within(table).getAllByRole("row");
+	assert.ok(webRow && apiRow);
+	const firstThreeCells = (row: HTMLElement) => [...row.children].slice(0, 3).map((cell) => cell.textContent);
+	assert.deepEqual(
+		{ web: firstThreeCells(webRow), api: firstThreeCells(apiRow) },
+		{ web: ["web", "Unhealthy: 6 restarts in 10 minutes", "7"], api: ["api", "active", "0"] },
+	);
+	await page.user.click(within(webRow).getByRole("button", { name: "Logs" }));
+	assert.ok(await page.screen.findByText(webLog));
+	await page.user.click(within(webRow).getByRole("button", { name: "Restart" }));
+	await waitFor(() => assert.deepEqual(restarts, [{ name: "web" }]));
 });
 
 it("given a Box of a chat deleted on 21 December, Global → Cubicle lists it with its dates, and Delete now deletes it", async () => {

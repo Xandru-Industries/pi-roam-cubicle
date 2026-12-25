@@ -25,6 +25,7 @@ import { messages } from "../messages.ts";
 import { CopyField, Resources, specs } from "./box-components.tsx";
 import styles from "./cubicle.module.css";
 import { EnvironmentPicker } from "./environment-picker.tsx";
+import { BoxServices } from "./services.tsx";
 
 export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsProps<typeof CubicleBox>) {
 	const { t } = useMessages(messages);
@@ -149,6 +150,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 						</div>
 					) : null}
 					<ErrorLine text={keeping.error} />
+					<BoxServices edit={edit} boxState={boxState} readOnly={readOnly} />
 					<ErrorLine
 						text={
 							problemText ? (problem?.details ? `${problemText} (${problem.details})` : problemText) : undefined

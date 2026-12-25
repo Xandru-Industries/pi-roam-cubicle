@@ -13,6 +13,7 @@ import { CubicleAccess } from "./access.ts";
 import { cubicleApi, resize } from "./api.ts";
 import { listeningPorts } from "./listening-ports.ts";
 import { deleteAfter } from "./loop.ts";
+import { restartService, serviceHealth, serviceLogs } from "./services.ts";
 import { CubicleStore } from "./store.ts";
 
 /** Serves the `CubicleBox` kind on `host`. */
@@ -39,6 +40,20 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 				}
 
 				return undefined;
+			};
+			/** This thing's Cubicle Box ID; throws while it has none. */
+			const boxIdOf = async (ctx: Ctx) => {
+				const boxId = (await store.boxes.get(thing, ctx))?.boxId;
+
+				if (!boxId) throw invalid("args", `cubicle: box ${thing} has no Cubicle Box`);
+
+				return boxId;
+			};
+			/** This thing's Cubicle Box ID, once a person's or an agent's call woke the Box through the gate (TDD D8). */
+			const woken = async (ctx: Ctx) => {
+				await access.startBox({ machine: thing }, ctx);
+
+				return boxIdOf(ctx);
 			};
 
 			return {
@@ -107,6 +122,24 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 					if (!found) throw invalid("args", "cubicle: only a Box the plugin made can be kept");
 					await store.setMade({ key: found.key, made: { ...found.record, keep } }, ctx);
 					return null;
+				},
+				services: async (_args, ctx) => {
+					if (!(await access.isRunning({ machine: thing }, ctx))) return null;
+
+					const boxId = await boxIdOf(ctx);
+
+					return api.withCubicle(ctx, (client) => serviceHealth(client, boxId));
+				},
+				restartService: async ({ name }, ctx) => {
+					const boxId = await woken(ctx);
+					await api.withCubicle(ctx, (client) => restartService(client, boxId, name));
+
+					return null;
+				},
+				serviceLogs: async ({ name }, ctx) => {
+					const boxId = await woken(ctx);
+
+					return api.withCubicle(ctx, (client) => serviceLogs(client, boxId, name));
 				},
 			};
 		},
