@@ -5,16 +5,19 @@
 // A running Box gets a fresh git token once the loop sees it come back, and again every 45 minutes (TDD D12).
 // The loop never pauses a Box while a job holds its lock in the wake gate (TDD D9).
 
-import { type BoxInfo, CubicleBoxError } from "@cubicle-hq/sdk";
+import type { BoxInfo } from "@cubicle-hq/sdk";
 import {
 	BACKGROUND_CONTEXT,
 	contribute,
 	type FacetHost,
+	lit,
+	obj,
 	type PiRoamPrincipal,
 	reportError,
 } from "@earendil-works/pi-roam/v1";
-import type { CubicleBoxId } from "../contract.ts";
+import { CubicleBoxId } from "../contract.ts";
 import { boxesPlugin } from "../plugin.ts";
+import { fits } from "../shared/fits.ts";
 import { CubicleAccess } from "./access.ts";
 import { deleteMade, type MadeRecords } from "./boxes.ts";
 import type { CubicleClient } from "./client.ts";
@@ -77,6 +80,9 @@ export type TokenHands = {
 	hand(record: StoredMade, boxId: string): Promise<void>;
 };
 
+/** The SDK's "box is starting" refusal of a pause. */
+const Superseded = obj({ name: lit("CubicleBoxError"), code: lit("box_superseded") }, { open: true });
+
 /**
  * One tick: pauses every running made Box past both windows, and touches each one kept awake. A Box that fails to pause
  * is tried next tick; one that refuses as starting is reported only after 3 ticks in a row. A failed sweep is tried at
@@ -92,12 +98,11 @@ export async function pauseIdle(tick: PauseTick) {
 		const key = box.labels["pi-roam-key"];
 		const record = key ? await records.get(key) : undefined;
 
-		if (!key || !record?.thing) {
+		if (!key || !record?.thing || !fits(CubicleBoxId, record.thing)) {
 			continue;
 		}
 
-		// SAFETY: a made record names the CubicleBox thing its make made.
-		const machine = record.thing as CubicleBoxId;
+		const machine = record.thing;
 		// Cubicle clears a paused Box's last activity (R2.34), so the record keeps the last use: a Box not paused is in
 		// use, and a record from before this version starts its 7 days at its first tick.
 		const lastUsed = Date.parse(record.lastUsedAt);
@@ -158,7 +163,7 @@ export async function pauseIdle(tick: PauseTick) {
 			await saw(machine, paused, true);
 		} catch (error) {
 			// The SDK's "box is starting": something else, most likely a reconnect, started the Box (research §6).
-			const starting = error instanceof CubicleBoxError && error.code === "box_superseded";
+			const starting = fits(Superseded, error);
 			const inARow = (refusals.get(box.id) ?? 0) + 1;
 			refusals.set(box.id, starting ? inARow : 0);
 

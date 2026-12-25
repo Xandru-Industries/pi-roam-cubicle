@@ -12,9 +12,10 @@ import {
 } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { ComposerFooterViewProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ComponentProps, isValidElement, type ReactNode } from "react";
-import type { CubicleProjectId } from "../contract.ts";
+import { CubicleProjectId } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { CubicleChatBox, CubicleChats } from "../own.ts";
+import { fits, messageOf } from "../shared/fits.ts";
 import { BoxBadge, useBox } from "./box-badge.tsx";
 import styles from "./composer-footer.module.css";
 import { ThreadLocation } from "./thread-location.tsx";
@@ -76,14 +77,9 @@ function BoxLocation({ session, conversation, children }: LocationProps & { chil
 					<BoxBadge name={label} title={at?.step === "failed" ? at.reason : undefined} />
 				</span>
 			</span>
-			{at?.step === "failed" && configure && where.kind === "ready" && (
-				// SAFETY: a step names the CubicleProject thing its chat's ensure came from.
-				<TryAgain
-					chat={session}
-					project={at.project as CubicleProjectId}
-					conversation={where.key}
-					configure={configure}
-				/>
+			{at?.step === "failed" && configure && where.kind === "ready" && fits(CubicleProjectId, at.project) && (
+				// A step names the CubicleProject thing its chat's ensure came from.
+				<TryAgain chat={session} project={at.project} conversation={where.key} configure={configure} />
 			)}
 			{name && boxState === "paused" && edit && <Wake edit={edit} />}
 		</>
@@ -135,7 +131,7 @@ function TryAgain({ chat, project, conversation, configure }: TryAgainProps) {
 			try {
 				await configure.moveLocation({ conversation, location }, ctx);
 			} catch (error) {
-				await moved({ failure: error instanceof Error ? error.message : String(error) }, ctx);
+				await moved({ failure: messageOf(error) }, ctx);
 				throw error;
 			}
 

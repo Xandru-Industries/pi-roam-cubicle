@@ -22,6 +22,7 @@ import {
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { CubiclePreview, CubiclePreviewId } from "../contract.ts";
 import { boxesPlugin } from "../plugin.ts";
+import { fits } from "../shared/fits.ts";
 import { CubicleAccess } from "./access.ts";
 import { previewTitle } from "./preview-title.ts";
 import { problemOf } from "./problems.ts";
@@ -140,9 +141,9 @@ export function servePreview(host: FacetHost<PiRoamPrincipal>): void {
 				for await (const thing of shares.keys(ctx)) {
 					const until = (await shares.get(thing, ctx))?.until ?? "";
 
-					// SAFETY: shares are keyed by the CubiclePreview thing they belong to.
-					if (until !== "" && until <= dueBy) {
-						due.push(thing as CubiclePreviewId);
+					// Shares are keyed by the CubiclePreview thing they belong to.
+					if (until !== "" && until <= dueBy && fits(CubiclePreviewId, thing)) {
+						due.push(thing);
 					}
 				}
 

@@ -14,8 +14,8 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
-import type { BoxOptions, BoxSize, CubicleAccountId, SnapshotQuota } from "../contract.ts";
-import { IMAGES, SIZES } from "../contract.ts";
+import type { BoxOptions, BoxSize, SnapshotQuota } from "../contract.ts";
+import { CubicleAccountId, IMAGES, SIZES } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { fits } from "../shared/fits.ts";
 import { apiEndpoint, type CubicleClient, type CubicleClientFactory, defaultClientFactory } from "./client.ts";
@@ -39,13 +39,13 @@ export function cubicleApi(self: Self<PiRoamPrincipal>, factory: CubicleClientFa
 	async function findAccountId(ctx: Ctx): Promise<CubicleAccountId> {
 		const meta = await store.meta.get("default", ctx);
 
-		if (meta === undefined || meta.activeAccount === "") {
+		if (meta === undefined || meta.activeAccount === "" || !fits(CubicleAccountId, meta.activeAccount)) {
 			throw invalid("args", "cubicle: no Cubicle account configured", {
 				message: messages.message("notConfigured"),
 			});
 		}
 
-		return meta.activeAccount as CubicleAccountId;
+		return meta.activeAccount;
 	}
 
 	async function readAccount(accountId: CubicleAccountId, ctx: Ctx): Promise<StoredAccount> {

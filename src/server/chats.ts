@@ -27,10 +27,11 @@ import {
 	Things,
 } from "@earendil-works/pi-roam/v1/server";
 import { reconnectMachine } from "@earendil-works/pi-roam/v1/server/environments";
-import { CubicleBox, type CubicleBoxId, CubicleProject, type CubicleProjectId } from "../contract.ts";
+import { CubicleBox, CubicleBoxId, CubicleProject, type CubicleProjectId } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { ChatStep, CubicleChatBox, CubicleChats, chatFolder } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
+import { fits, messageOf } from "../shared/fits.ts";
 import { CubicleAccess } from "./access.ts";
 import { CubicleStore, madeRecord } from "./store.ts";
 
@@ -92,9 +93,14 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 				}
 
 				const record = await recordOf(attempt);
+				// A made record names the CubicleBox thing its make made, or "" before the thing exists.
+				const machine = record?.thing ?? "";
 
-				// SAFETY: a made record names the CubicleBox thing its make made, or "" before the thing exists.
-				return { attempt, record, machine: (record?.thing ?? "") as CubicleBoxId };
+				if (!fits(CubicleBoxId, machine)) {
+					throw new Error(`cubicle: chat ${session}'s made record names no CubicleBox thing`);
+				}
+
+				return { attempt, record, machine };
 			}
 
 			async function ensure(ctx: Ctx<PiRoamPrincipal>) {
@@ -150,10 +156,7 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 
 							return at;
 						} catch (error) {
-							await setStep(
-								{ step: "failed", reason: error instanceof Error ? error.message : String(error) },
-								ctx,
-							);
+							await setStep({ step: "failed", reason: messageOf(error) }, ctx);
 							throw error;
 						}
 					};

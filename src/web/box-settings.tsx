@@ -20,8 +20,9 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { MachineSettingsExtras } from "@earendil-works/pi-roam/v1/web/environments";
 import { useEffect, useState } from "react";
-import type { BoxSize, CubicleBox } from "../contract.ts";
+import { BoxSize, type CubicleBox } from "../contract.ts";
 import { messages } from "../messages.ts";
+import { fits } from "../shared/fits.ts";
 import { CopyField, Resources, useBoxOptions } from "./box-components.tsx";
 import styles from "./cubicle.module.css";
 import { EnvironmentPicker, useAccountManager } from "./environment-picker.tsx";
@@ -297,7 +298,13 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 									<select
 										className={styles.select}
 										disabled={busy}
-										onChange={(event) => setNextSize(event.target.value as BoxSize)}
+										onChange={(event) => {
+											const picked = event.target.value;
+
+											if (fits(BoxSize, picked)) {
+												setNextSize(picked);
+											}
+										}}
 										value={nextSize ?? size}
 									>
 										{options.sizes.map(({ value: id, label }) => (

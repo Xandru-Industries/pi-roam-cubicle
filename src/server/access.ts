@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { type BoxInfo, CubicleApiError, CubicleBoxError } from "@cubicle-hq/sdk";
+import { type BoxInfo, CubicleApiError, type CubicleBoxError } from "@cubicle-hq/sdk";
 import {
 	arr,
 	bool,
@@ -14,6 +14,7 @@ import {
 	int,
 	invalid,
 	keyed,
+	lit,
 	method,
 	nul,
 	obj,
@@ -43,7 +44,7 @@ import {
 	CubicleAccountId,
 	CubicleBoxId,
 	CubicleBoxInput,
-	type CubicleProjectId,
+	CubicleProjectId,
 	DesktopInfo,
 	ListedRemoteBox,
 	PollConnect,
@@ -60,6 +61,7 @@ import {
 import { messages } from "../messages.ts";
 import { CubicleTarget } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
+import { fits } from "../shared/fits.ts";
 import { cubicleApi, restart, restoreSnapshot, routeSsh, type UseCubicle, type UseRunner } from "./api.ts";
 import { copy, type Make, make, nextKey, reset, storedRecords } from "./boxes.ts";
 import type { CubicleClient, CubicleClientFactory } from "./client.ts";
@@ -221,9 +223,15 @@ export function gatewayFingerprintOf(keys: readonly string[]): string {
 	return `${keyType} SHA256:${hash}`;
 }
 
+/** The SDK's refusal of a pause because the Box is still starting. */
+const StartingRefusal = obj(
+	{ name: lit("CubicleBoxError"), code: lit("box_superseded"), box: obj({ state: lit("starting") }, { open: true }) },
+	{ open: true },
+);
+
 /** Whether Cubicle refused a pause because the Box is still starting. */
 function stillStarting(error: unknown): error is CubicleBoxError {
-	return error instanceof CubicleBoxError && error.code === "box_superseded" && error.box.state === "starting";
+	return fits(StartingRefusal, error);
 }
 
 /** Serves `CubicleAccess` on `host`. */
@@ -1114,7 +1122,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				const { boxId, revision } = await readBox(machine, ctx);
 				const record = await store.made.get(key, ctx);
 
-				if (!record?.project || record.boxId !== boxId) {
+				if (!record?.project || record.boxId !== boxId || !fits(CubicleProjectId, record.project)) {
 					throw invalid("args", "cubicle: only a Box made from a project snapshot can be reset");
 				}
 
@@ -1124,8 +1132,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 					next = nextKey(next);
 				}
 
-				// SAFETY: a made record's project names the CubicleProject thing its Box was made for.
-				const project = record.project as CubicleProjectId;
+				const project = record.project;
 				const swap = (box: BoxInfo) => saveBoxFromInfo(machine, box, revision, ctx);
 				await withRunner(
 					undefined,
@@ -1196,12 +1203,14 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 
 				const pause = (runner: BoxRunner, client: CubicleClient) => {
 					const hand = async ({ project }: StoredMade, boxId: string) => {
-						// SAFETY: a made record's project names the CubicleProject thing its Box was made for.
-						const thing = project as CubicleProjectId;
-						const settings = thing ? await store.projects.get(thing, ctx) : undefined;
+						if (!project || !fits(CubicleProjectId, project)) {
+							return;
+						}
+
+						const settings = await store.projects.get(project, ctx);
 
 						if (settings) {
-							await handProjectToken({ runner, secrets, thing, project: settings }, boxId, ctx);
+							await handProjectToken({ runner, secrets, thing: project, project: settings }, boxId, ctx);
 						}
 					};
 
@@ -1224,11 +1233,8 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 					tokenHands.delete(box.boxId);
 				}
 
-				const options: { includeMemory?: boolean; signal: AbortSignal | undefined } = { signal: ctx.abortSignal };
-
-				if (includeMemory !== undefined) {
-					options.includeMemory = includeMemory;
-				}
+				const signal = ctx.abortSignal;
+				const options = includeMemory === undefined ? { signal } : { includeMemory, signal };
 
 				// Under the Box's lock, a reconnect waits for the pause, then admit refuses it. The kept connection closes
 				// first: pi-env reconnects by itself once the pause drops it, and the gateway would wake the Box.

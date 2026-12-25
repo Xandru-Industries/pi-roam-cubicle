@@ -11,6 +11,7 @@ import { againWhen, SessionHarness, thingHarness } from "@earendil-works/pi-roam
 import { type CubicleBoxId, CubicleProject } from "../contract.ts";
 import { CubicleChats, chatFolder } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
+import { messageOf } from "../shared/fits.ts";
 
 /** Where a conversation stands with its chat's Box: moved there, or the step that failed and why. */
 export type ChatBoxStep = { step: "ready"; machine: CubicleBoxId } | { step: "making" | "moving"; reason: string };
@@ -34,8 +35,6 @@ export function refusal({ at, location }: { at: ChatBoxStep | undefined; locatio
 
 /** How often a running tool call renews its hold on the chat's Box; the hold lapses 3 minutes after the last. */
 const renewMs = 60_000;
-
-const reasonOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
 /** What the agent is told about its Box before each request. */
 export function boxSection(at: ChatBoxStep | undefined): string {
@@ -105,7 +104,7 @@ export function chatBoxPart(
 							}
 						} catch (error) {
 							// Tell the composer why the move failed; the tool gate tells the agent.
-							await chats.moved({ failure: reasonOf(error) }, ctx).catch((cause) => {
+							await chats.moved({ failure: messageOf(error) }, ctx).catch((cause) => {
 								reportError("cubicle: telling the composer the move failed", cause, context);
 							});
 							throw error;
@@ -117,7 +116,7 @@ export function chatBoxPart(
 					}, context).catch((error): ChatBoxStep => {
 						reportError("cubicle: the chat's Box", error, context);
 
-						return { step: failing, reason: reasonOf(error) };
+						return { step: failing, reason: messageOf(error) };
 					});
 
 					steps.set(conversation, at);

@@ -3,12 +3,12 @@
 
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { CubicleApiError } from "@cubicle-hq/sdk";
 import {
 	type Ctx,
 	contribute,
 	type FacetHost,
 	invalid,
+	lit,
 	method,
 	nul,
 	obj,
@@ -20,6 +20,7 @@ import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { Secrets } from "@earendil-works/pi-roam/v1/server/secrets";
 import { CubicleProject, CubicleProjectId, type ProjectBuild, type ProjectSettings } from "../contract.ts";
 import { boxesPlugin } from "../plugin.ts";
+import { fits, messageOf } from "../shared/fits.ts";
 import { CubicleAccess } from "./access.ts";
 import { boxOptions, cubicleApi, snapshotQuota } from "./api.ts";
 import type { CubicleClient } from "./client.ts";
@@ -369,12 +370,12 @@ export async function forgetProject({ client, project, boxesLeft, signal }: Forg
 		throw new Error(`cubicle: Environment ${environment} waits for ${boxesLeft} Boxes to go`);
 	}
 
-	await client.environments.delete(environment, { signal }).catch((error: unknown) => {
-		if (!(error instanceof CubicleApiError && error.code === "insufficient_permission")) {
-			return unlessNotFound(error);
+	await client.environments.delete(environment, { signal }).catch((cause: unknown) => {
+		if (!fits(PermissionRefusal, cause)) {
+			return unlessNotFound(cause);
 		}
 
-		reportError(`cubicle: leaving Environment ${environment} of a deleted project`, error);
+		reportError(`cubicle: leaving Environment ${environment} of a deleted project`, cause);
 	});
 }
 
@@ -391,8 +392,6 @@ export async function checkBranch({ build, readHead, start }: CheckBranch) {
 	return { moved };
 }
 
-const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
-
 /** Deletes the builder, trying again every `retryMs` for up to 2 minutes while Cubicle refuses. */
 async function deleteBuilder(client: CubicleClient, builder: string, retryMs: number, signal?: AbortSignal) {
 	for (let waited = 0; ; waited += retryMs) {
@@ -408,9 +407,14 @@ async function deleteBuilder(client: CubicleClient, builder: string, retryMs: nu
 	}
 }
 
+/** The SDK's refusals: one for want of a permission, and a 404. */
+const PermissionRefusal = obj({ name: lit("CubicleApiError"), code: lit("insufficient_permission") }, { open: true });
+
+const NotFound = obj({ name: lit("CubicleApiError"), status: lit(404) }, { open: true });
+
 /** A `catch` that lets a 404 pass: what it deleted is gone already. */
-const unlessNotFound = (error: unknown) => {
-	if (!(error instanceof CubicleApiError && error.status === 404)) {
-		throw error;
+const unlessNotFound = (cause: unknown) => {
+	if (!fits(NotFound, cause)) {
+		throw cause;
 	}
 };
