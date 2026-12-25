@@ -21,6 +21,8 @@ export type FakeBox = { id: string; name: string; size: string; state: string; l
 	snapshotId?: string;
 	pauseOnIdleSeconds?: number;
 	lastActivityAt?: string;
+	/** When Cubicle's own idle pause falls due. */
+	pauseAt?: string;
 	environment?: string;
 };
 
@@ -41,6 +43,8 @@ type FakeOptions = {
 	deletesRefusedWhileUploading?: number;
 	/** How many pauses the fake answers with the Box starting, as when a reconnect woke it meanwhile. */
 	pausesRefusedAsStarting?: number;
+	/** How long a pause takes before the Box reads paused; at once by default. */
+	pauseMs?: number;
 	/** What a command prints; nothing by default. */
 	stdoutOf?: (argv: string[]) => string;
 	/** What a command exits with; 0 by default. */
@@ -87,6 +91,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 	const restores: string[] = []; // the ID of each snapshot the plugin restored, in order
 	const createsByIdempotencyKey = new Map<string, FakeBox>();
 	const deviceScopes: string[][] = []; // the scope of each sign-in the plugin started, in order
+	const pauseAsked = Promise.withResolvers<void>(); // settles at the first pause request, before the pause takes effect
 
 	const server = createServer(async (req, res) => {
 		const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -210,6 +215,8 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		if (box && method === "POST" && action === "pause" && pausesToRefuse-- > 0)
 			return json(200, { labels: {}, ...box, state: "starting", org: { name: org }, failure: null });
 		if (box && method === "POST" && action === "pause") {
+			pauseAsked.resolve();
+			await new Promise((resolve) => setTimeout(resolve, options.pauseMs ?? 0));
 			box.state = "paused";
 			return json(200, { labels: {}, ...box, org: { name: org }, memorySaved: true, failure: null });
 		}
@@ -280,6 +287,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		previews,
 		restores,
 		deviceScopes,
+		firstPauseAsked: pauseAsked.promise,
 		refuseDeletes(count: number) {
 			deletesToRefuse = count;
 		},

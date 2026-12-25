@@ -3,6 +3,7 @@
 // A Box kept awake gets a no-op command once Cubicle's last activity is 10 minutes old, so its backstop waits (R2.2).
 // The record keeps when each Box was last awake, and a sweep deletes a paused Box unused for 7 days (PRD D7).
 // A running Box gets a fresh git token once the loop sees it come back, and again every 45 minutes (TDD D12).
+// The loop never pauses a Box while a job holds its lock in the wake gate (TDD D9).
 
 import { type BoxInfo, CubicleBoxError } from "@cubicle-hq/sdk";
 import {
@@ -53,6 +54,8 @@ export type PauseTick = {
 	sweep?: boolean;
 	/** Keeps what the loop saw of `machine`'s Box, `paused` once the loop paused it. */
 	saw(machine: CubicleBoxId, box: BoxInfo, paused: boolean): Promise<void>;
+	/** Runs under the Box's lock just before the loop pauses `machine`'s Box. */
+	pausing?(machine: CubicleBoxId): Promise<void>;
 	/** How many ticks in a row each Box, by Cubicle Box ID, refused its pause as starting. */
 	refusals: Map<string, number>;
 	/** Hands a running Box its git token: when the loop sees it come back, and every 45 minutes. */
@@ -118,10 +121,19 @@ export async function pauseIdle(tick: PauseTick) {
 			continue;
 		}
 
+		// A job holding the lock may be connecting, and the gateway would wake the Box it reaches; try at the next tick.
+		if (gate.held(box.id)) continue;
+
 		gate.paused(box.id);
 
 		try {
-			const paused = await client.boxes.pause(box.id, { includeMemory: true, signal });
+			const pause = async () => {
+				await tick.pausing?.(machine);
+
+				return client.boxes.pause(box.id, { includeMemory: true, signal });
+			};
+
+			const paused = await gate.withBox(box.id, pause);
 			gate.saw(box.id, paused.state);
 			await saw(machine, paused, true);
 		} catch (error) {

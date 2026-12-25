@@ -89,3 +89,8 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 2. Start a chat and send a message. On the chat Box's Settings, **Services** lists `web`; choose **Restart** on it, then **Logs**. The log ends with its new start.
 3. With the slice 16 GitHub App set, ask the agent to run the slice 16 push and search. The push succeeds, the search prints nothing, and `ls -l /run/cubicle-pi/git-token` shows `-rw------- cubicle`.
 4. `GET https://api.cubicle.sh/v1/boxes/{id}/commands` with the org API key lists none of these jobs.
+
+## Slice R3: the Box lock and the re-check after connect
+
+1. On a Pi signed in with **Connect Cubicle**, start a chat in the slice 20 project and ask the agent to run `sleep 720`. Every minute, `GET https://api.cubicle.sh/v1/boxes/{id}` with the org API key: write down whether `lastActivityAt` moves when the loop's SSH touch runs (about 10 minutes in). The Box keeps running for the whole call.
+2. Open the chat Box's Settings, choose **Pause**, and keep the page and chat open. For 2 minutes, `GET https://api.cubicle.sh/v1/boxes/{id}` reads `paused`; before this slice, the Pi's own reconnect woke it about 3 seconds after the pause.

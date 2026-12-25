@@ -865,7 +865,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 						}
 						if (change.kind === "pause") {
 							gate.paused(id);
-							return client.boxes.pause(id, options);
+							return gate.withBox(id, () => client.boxes.pause(id, options));
 						}
 						gate.intent(id);
 						return gate.admit(client, id, options.signal);
@@ -1101,17 +1101,21 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				const installId = (await store.meta.get("default", ctx))?.installId;
 				if (!installId) return null;
 				// The stored state drives the composer's Wake, so a pause from outside shows it too.
-				const saw = async (machine: CubicleBoxId, info: BoxInfo, paused: boolean) => {
+				const saw = async (machine: CubicleBoxId, info: BoxInfo) => {
 					const box = await store.boxes.get(machine, ctx);
 					if (box?.boxId === info.id && box.boxState !== info.state)
 						await saveBoxFromInfo(machine, info, box.revision, ctx);
-					// The keeper reconnects, and the gate refuses it.
-					if (paused && machines.has(machine)) await reconnectMachine(machine, ctx);
 				};
+
+				// As for a person's Pause: the kept connection closes first, and its reconnect waits at the lock.
+				const pausing = async (machine: CubicleBoxId) => {
+					if (machines.has(machine)) await reconnectMachine(machine, ctx);
+				};
+
 				const sweep = Date.now() - sweptAt >= sweepEveryMs;
 				if (sweep) sweptAt = Date.now();
 				const records = madeRecords(ctx);
-				const tick = { installId, clocks, gate, records, saw, refusals: pauseRefusals, signal: ctx.abortSignal };
+				const tick = { installId, clocks, gate, records, saw, pausing, refusals: pauseRefusals };
 				const pause = (runner: BoxRunner, client: CubicleClient) => {
 					const hand = async ({ project }: StoredMade, boxId: string) => {
 						// SAFETY: a made record's project names the CubicleProject thing its Box was made for.
@@ -1121,7 +1125,9 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 						if (settings) await handProjectToken({ runner, secrets, thing, project: settings }, boxId, ctx);
 					};
 
-					return pauseIdle({ ...tick, sweep, client, runner, rehand: { handed: tokenHands, hand } });
+					const rehand = { handed: tokenHands, hand };
+
+					return pauseIdle({ ...tick, sweep, client, runner, rehand, signal: ctx.abortSignal });
 				};
 
 				await withRunner(undefined, pause, ctx);
@@ -1135,16 +1141,19 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				// A Stop drops /run, token and all, as a Restart does.
 				if (includeMemory === false) tokenHands.delete(box.boxId);
 
+				const options: { includeMemory?: boolean; signal: AbortSignal | undefined } = { signal: ctx.abortSignal };
+				if (includeMemory !== undefined) options.includeMemory = includeMemory;
+
+				// Under the Box's lock, a reconnect waits for the pause, then admit refuses it. The kept connection closes
+				// first: pi-env reconnects by itself once the pause drops it, and the gateway would wake the Box.
+				const pause = async () => {
+					if (machines.has(machine)) await reconnectMachine(machine, ctx);
+
+					return withClient(undefined, (client) => client.boxes.pause(box.boxId, options), ctx);
+				};
+
 				try {
-					const info = await withClient(
-						undefined,
-						(client) =>
-							client.boxes.pause(box.boxId, {
-								...(includeMemory === undefined ? {} : { includeMemory }),
-								signal: ctx.abortSignal,
-							}),
-						ctx,
-					);
+					const info = await gate.withBox(box.boxId, pause);
 					await saveBoxFromInfo(machine, info, box.revision, ctx);
 				} catch (error) {
 					await setBoxProblem(machine, problemOf(error), ctx);
@@ -1217,8 +1226,8 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			prepareTarget: async ({ machine }, ctx) => {
 				// The keeper's and workers' connections both come here, and the SSH gateway wakes any Box it reaches.
 				const { boxId } = await readBox(machine, ctx);
-				await withClient(undefined, (client) => gate.admit(client, boxId, ctx.abortSignal), ctx);
-				return exclusive(async () => {
+
+				const prepared = async () => {
 					const box = await readBox(machine, ctx);
 					const accountId = await findAccountId(ctx);
 					let account = await readAccount(accountId, ctx);
@@ -1307,6 +1316,13 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 						hostKeyAlias,
 						revision: revision + account.revision,
 					};
+				};
+
+				// Under the Box's lock, a Pause waits until this target is out, and a reconnect during a Pause reads it paused.
+				return gate.withBox(boxId, async () => {
+					await withClient(undefined, (client) => gate.admit(client, boxId, ctx.abortSignal), ctx);
+
+					return exclusive(prepared);
 				});
 			},
 

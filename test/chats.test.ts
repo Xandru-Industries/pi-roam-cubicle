@@ -79,10 +79,11 @@ async function chatInProject({
 	environmentsAtCubicle,
 	githubApp,
 	stdoutOf,
+	pauseMs,
 	variables = [],
 }: { environmentsAtCubicle: string[]; variables?: ProjectVariable[] } & GithubSetup &
-	Pick<Parameters<typeof fakeCubicle>[0], "stdoutOf">) {
-	const fake = await fakeCubicle({ connection, environments: environmentsAtCubicle, stdoutOf });
+	Pick<Parameters<typeof fakeCubicle>[0], "stdoutOf" | "pauseMs">) {
+	const fake = await fakeCubicle({ connection, environments: environmentsAtCubicle, stdoutOf, pauseMs });
 	opened.cubicle = fake;
 	process.env.CUBICLE_API_URL = fake.url;
 	opened.staged = await stagePlugin();
@@ -322,6 +323,27 @@ test("given the chat's Box paused, a connection without a wake intent is refused
 	await sendMessage();
 
 	assert.deepEqual({ starts: fake.starts, state: chatBox.state }, { starts: [chatBox.id], state: "running" });
+});
+
+test("given a person's Pause still under way at Cubicle, a reconnect waits for it and is refused, and nothing starts the Box", async () => {
+	const cubiclePauseMs = 300;
+	const { fake, chat, root, sendMessage, madeRecord, asOwner } = await chatInProject({
+		environmentsAtCubicle: [projectEnvironment],
+		pauseMs: cubiclePauseMs,
+	});
+	await sendMessage();
+	// SAFETY: the chat's made record names its CubicleBox thing.
+	const machine = (await madeRecord(`chat-${chat.session}-1`))?.thing as CubicleBoxId;
+	const boxPage = (c: Ctx) => c.get(CubicleBox.contract, { workspace: chat.session, thing: machine });
+
+	const pause = asOwner(async (c) => (await boxPage(c)).pause?.({}, c));
+	await fake.firstPauseAsked;
+	// Without the lock, admit would read the Box still running and let a connect through, which wakes it once paused.
+	const reconnect = root(async (c) => (await c.get(CubicleAccess, {})).prepareTarget({ machine }, c));
+
+	await assert.rejects(reconnect, /is paused and nobody asked to wake it/);
+	await pause;
+	assert.deepEqual({ state: fake.made[0]?.state, starts: fake.starts }, { state: "paused", starts: [] });
 });
 
 test("given the chat's Box paused, its services read as none without waking it, and Restart and Logs wake it first", async () => {

@@ -54,18 +54,28 @@ const connectSeconds = 30;
 
 /** Runs jobs over SSH, each under `timeout` on the Box, and writes from stdin; leaves no entry in Cubicle's history. */
 export function sshRunner({ gate, client, targetOf, launch }: SshRunnerInput): BoxRunner {
-	const exec = async (boxId: string, argv: string[], timeoutSeconds: number, stdin: string | Uint8Array = "") => {
-		// Background jobs carry no intent, so admit refuses a paused Box instead of letting the gateway wake it (TDD D8).
-		const target = await targetOf(await gate.admit(client, boxId));
-		const command = ["timeout", "-k", String(killAfterSeconds), String(timeoutSeconds), ...argv]
-			.map(quoted)
-			.join(" ");
-		const result = await launch(target, command, stdin, (timeoutSeconds + connectSeconds) * 1000);
+	// The Box's lock keeps the loop and a person's Pause from pausing it between admit and the job's end (TDD D4).
+	const exec = (boxId: string, argv: string[], timeoutSeconds: number, stdin: string | Uint8Array = "") =>
+		gate.withBox(boxId, async () => {
+			// Background jobs carry no intent, so admit refuses a paused Box instead of letting the gateway wake it (D8).
+			const box = await gate.admit(client, boxId);
+			const target = await targetOf(box);
 
-		if (result.exitCode === timedOut) throw new Error(`cubicle: a job on box ${boxId} ran past ${timeoutSeconds} s`);
+			const command = ["timeout", "-k", String(killAfterSeconds), String(timeoutSeconds), ...argv]
+				.map(quoted)
+				.join(" ");
 
-		return result;
-	};
+			const connectedAt = Date.now();
+			const result = await launch(target, command, stdin, (timeoutSeconds + connectSeconds) * 1000);
+
+			// Cubicle's own idle pause may have landed between admit and the connect; the plugin's pauses wait for the lock.
+			await gate.recheck(client, box, connectedAt);
+
+			if (result.exitCode === timedOut)
+				throw new Error(`cubicle: a job on box ${boxId} ran past ${timeoutSeconds} s`);
+
+			return result;
+		});
 
 	return {
 		run: (boxId, { argv, timeoutSeconds, root = false }) =>

@@ -85,7 +85,7 @@ async function loopOver({
 		pauseIdle({ client, runner, installId, clocks, gate, records, saw, refusals, rehand, now, report });
 
 	const lastUsedAtNow = () => saved.get(madeKey)?.lastUsedAt;
-	return { fake: cubicle, clock, clocks, tick, pausedByLoop, reported, lastUsedAtNow, handed };
+	return { fake: cubicle, clock, clocks, gate, tick, pausedByLoop, reported, lastUsedAtNow, handed };
 }
 
 test("given a Box first seen at a tick, as after a server start or a make, it runs at 4 minutes and is paused at 6", async () => {
@@ -284,4 +284,21 @@ test("given a token hand that fails, the tick reports it and the next tick hands
 	assert.deepEqual(handedAfterFailure, []);
 	assert.deepEqual(reported, [`cubicle: handing box ${chatBox.id} its git token`]);
 	assert.deepEqual(handed, [chatBox.id]);
+});
+
+test("given a job holding the Box's lock when its windows end, the loop leaves it running, then pauses it once the job is done", async () => {
+	const chatBox = box();
+	const { gate, clock, tick } = await loopOver({ boxes: [chatBox] });
+	await tick();
+	const { promise: jobEnded, resolve: endJob } = Promise.withResolvers<void>();
+	const sshJob = gate.withBox(chatBox.id, () => jobEnded);
+
+	clock.now += 6 * minute;
+	await tick();
+	assert.equal(chatBox.state, "running");
+
+	endJob();
+	await sshJob;
+	await tick();
+	assert.equal(chatBox.state, "paused");
 });
