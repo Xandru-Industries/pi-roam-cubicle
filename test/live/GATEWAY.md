@@ -82,3 +82,10 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 1. In the slice 20 project, start a chat and ask the agent to open a preview of `web`'s port, then for its URL. The agent's answer is the Box's preview address with no `_cubicle/auth` and no token.
 2. Open the preview pane beside the chat. The app loads, and **Open in new tab** opens it too.
 3. Ask the agent to forward the same port with Pi's ports tool. The forward's address it quotes carries no token either.
+
+## Slice R2: a sign-in runs the plugin's jobs over SSH through the wake gate
+
+1. On a Pi signed in with **Connect Cubicle** (slice 2.1), build the slice 20 project to **Ready**. The build log shows `Head: <sha>` and the services install, though the sign-in lacks `boxes:exec`.
+2. Start a chat and send a message. On the chat Box's Settings, **Services** lists `web`; choose **Restart** on it, then **Logs**. The log ends with its new start.
+3. With the slice 16 GitHub App set, ask the agent to run the slice 16 push and search. The push succeeds, the search prints nothing, and `ls -l /run/cubicle-pi/git-token` shows `-rw------- cubicle`.
+4. `GET https://api.cubicle.sh/v1/boxes/{id}/commands` with the org API key lists none of these jobs.
