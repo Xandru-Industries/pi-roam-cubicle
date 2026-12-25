@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { Cubicle } from "@cubicle-hq/sdk";
 import type { ProjectBuild } from "../src/contract.ts";
-import { buildProject } from "../src/server/project.ts";
+import { type BuildJob, buildProject } from "../src/server/project.ts";
 import { type FakeBox, type FakeSnapshot, fakeCubicle } from "./fake-cubicle.ts";
 
 const org = "acme";
@@ -19,10 +19,11 @@ const fastMs = 10;
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
 afterEach(() => cubicle?.close());
 
-type BuildSetup = { build: ProjectBuild; snapshot?: string } & Omit<Parameters<typeof fakeCubicle>[0], "connection">;
+type FakeSetup = Omit<Parameters<typeof fakeCubicle>[0], "connection">;
+type BuildSetup = { build: ProjectBuild; snapshot?: string } & Pick<BuildJob, "prepare"> & FakeSetup;
 
 /** Runs Hello World's `build` against a fake holding the rest of the setup; returns the fake and what was saved. */
-async function built({ build, snapshot = "", ...fake }: BuildSetup) {
+async function built({ build, snapshot = "", prepare, ...fake }: BuildSetup) {
 	cubicle = await fakeCubicle({ connection, ...fake });
 	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org, pollIntervalMs: fastMs });
 	const saved = { build, snapshot };
@@ -31,7 +32,8 @@ async function built({ build, snapshot = "", ...fake }: BuildSetup) {
 	};
 
 	const project = helloWorld;
-	await buildProject({ client, project, build, snapshot, save, labels: {}, name: snapshotName, retryMs: fastMs });
+	const labelsAndName = { labels: {}, name: snapshotName };
+	await buildProject({ client, project, build, snapshot, save, prepare, ...labelsAndName, retryMs: fastMs });
 	return { fake: cubicle, saved };
 }
 
@@ -66,4 +68,13 @@ test("given a build cut off after setup, the rerun makes no Box, runs nothing an
 	assert.deepEqual(fake.boxes, []);
 	assert.deepEqual(fake.snapshots, [{ id: saved.snapshot, name: snapshotName, includeMemory: false }]);
 	assert.equal(saved.build.phase, "ready");
+});
+
+test("given a prepare step, such as the git token's hand-off, it readies the builder before the clone runs", async () => {
+	const prepared: { builder: string; commandsBefore?: number }[] = [];
+	const prepare = async (builder: string) => void prepared.push({ builder, commandsBefore: cubicle?.commands.length });
+	const { fake } = await built({ build: { ...notBuilt, phase: "making", id: buildId }, prepare });
+
+	assert.deepEqual(prepared, [{ builder: fake.made[0]?.id, commandsBefore: 0 }]);
+	assert.deepEqual(fake.commands[0]?.slice(-2), [helloWorld.repo, helloWorld.branch]);
 });

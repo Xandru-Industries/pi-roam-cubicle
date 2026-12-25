@@ -10,7 +10,7 @@ export async function run(client: CubicleClient, boxId: string, argv: string[], 
 }
 
 /** Where a Box keeps its git token: `/run` is tmpfs, so the token never reaches the disk or a disk snapshot. */
-const gitTokenPath = "/run/cubicle-pi/git-token";
+export const gitTokenPath = "/run/cubicle-pi/git-token";
 
 // What git runs for github.com credentials: it answers with GitHub's App user and the token in `gitTokenPath`.
 const credentialHelper = `!f() { test "$1" = get && echo username=x-access-token && echo "password=$(cat ${gitTokenPath})"; }; f`;

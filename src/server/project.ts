@@ -20,7 +20,7 @@ import { CubicleProject, CubicleProjectId, type ProjectBuild, type ProjectSettin
 import { boxesPlugin } from "../plugin.ts";
 import { cubicleApi } from "./api.ts";
 import type { CubicleClient } from "./client.ts";
-import { pemOf } from "./github.ts";
+import { handProjectToken, pemOf } from "./github.ts";
 import { run } from "./on-box.ts";
 import { CubicleStore } from "./store.ts";
 
@@ -68,6 +68,7 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 
 	host.serve(ProjectBuilds, (_params, self) => {
 		const store = self.get(CubicleStore, {});
+		const secrets = self.get(Secrets, {});
 		const api = cubicleApi(self);
 		const job = self.job(BuildRun, {
 			run: async ({ thing, id }, ctx) => {
@@ -88,9 +89,12 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 
 				const signal = ctx.abortSignal;
 				await api
-					.withCubicle(ctx, (client) =>
-						buildProject({ client, project: saved, build, snapshot: saved.snapshot, save, labels, name, signal }),
-					)
+					.withCubicle(ctx, (client) => {
+						const prepare = (boxId: string) =>
+							handProjectToken({ client, secrets, thing, project: saved }, boxId, ctx);
+						const job = { client, project: saved, build, snapshot: saved.snapshot, save, labels, name, prepare };
+						return buildProject({ ...job, signal });
+					})
 					.catch(async (error: Error) => {
 						// The server stopping cuts the build off; the rerun after its start carries on.
 						if (signal?.aborted) throw error;
@@ -135,6 +139,8 @@ export type BuildJob = {
 	save: (build: ProjectBuild, snapshot?: string) => Promise<void>;
 	labels: Record<string, string>;
 	name: string;
+	/** Readies the builder before the clone, such as handing it the git token. */
+	prepare?: (builderId: string) => Promise<void>;
 	/** How long to wait between tries to delete the builder while Cubicle still uploads its snapshot (R1.18). */
 	retryMs?: number;
 	/** Stops the build where it is, cleaning nothing up, so that a rerun carries on. */
@@ -143,7 +149,7 @@ export type BuildJob = {
 
 /** Runs `build` from its saved phase until it is ready or failed, so a build a restart cut off carries on. */
 export async function buildProject(job: BuildJob) {
-	const { client, project, snapshot, save, labels, name, retryMs = 4000, signal } = job;
+	const { client, project, snapshot, save, labels, name, prepare, retryMs = 4000, signal } = job;
 	let { build } = job;
 	const step = (change: Partial<ProjectBuild>, newSnapshot?: string) => {
 		build = { ...build, ...change };
@@ -157,6 +163,7 @@ export async function buildProject(job: BuildJob) {
 				const builder = await client.boxes.create(params, { idempotencyKey: `pi-roam-build-${build.id}` });
 				await step({ phase: "setup", builder: builder.id });
 			} else if (build.phase === "setup") {
+				await prepare?.(build.builder);
 				const setup = ["sh", "-c", cloneAndSetup, "sh", project.repo, project.branch];
 				const { exitCode, log } = await run(client, build.builder, setup, setupLimitSeconds);
 				await step({ log: log.slice(-logLimit) });
