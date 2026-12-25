@@ -62,7 +62,8 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 	const restoring = held.can.restoring;
 	const resetting = useAction(restoring);
 	const [resetAsked, setResetAsked] = useState(false);
-	const deleting = useAction(edit);
+	const remover = held.can.deleting;
+	const deleting = useAction(remover);
 	// The name typed to confirm Delete; undefined until Delete is pressed.
 	const [typedName, setTypedName] = useState<string>();
 	const keeping = useAction(edit);
@@ -341,7 +342,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 									) : null}
 								</div>
 							) : null}
-							{typedName === undefined ? (
+							{remover === undefined ? null : typedName === undefined ? (
 								<div className={styles.actionsRow}>
 									<Button
 										disabled={busy}
@@ -366,7 +367,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 										<Button
 											disabled={busy || typedName !== deleteName}
 											hierarchy="primary"
-											onClick={() => deleting.run((ctx) => edit.deleteRemote({}, ctx))}
+											onClick={() => deleting.run((ctx) => remover.deleteRemote({}, ctx))}
 											pending={deleting.pending}
 											semantic="negative"
 										>

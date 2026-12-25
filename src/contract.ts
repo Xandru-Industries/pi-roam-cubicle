@@ -325,6 +325,8 @@ export const CubicleBox = boxesPlugin.thing("box", {
 		reset: method(obj({}), nul()),
 	},
 	ticks: {
+		// People only, so agents can't delete a Box (PRD D16).
+		deleting: { label: messages.message("tickDelete"), for: "people", atLeast: editor, gives: ["deleteRemote"] },
 		restoring: {
 			label: messages.message("tickSnapshots"),
 			for: "people",
@@ -363,7 +365,6 @@ export const CubicleBox = boxesPlugin.thing("box", {
 				"resize",
 				"restart",
 				"tryIt",
-				"deleteRemote",
 				"deletion",
 				"keep",
 				"services",

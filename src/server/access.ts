@@ -923,6 +923,8 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			},
 
 			makeBox: async ({ machine, input, agent }, ctx) => {
+				if (agent !== "" && input.mode === "attach")
+					throw invalid("args", "cubicle: agents can't attach Boxes; ask the person to attach it");
 				await withRunner(
 					undefined,
 					async (runner, client, account) => {

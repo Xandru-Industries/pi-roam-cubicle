@@ -49,6 +49,7 @@ export const messages = boxesPlugin.messages({
 		tickManage: "Manage Cubicle connection",
 		tickEdit: "Manage Box",
 		tickSnapshots: "Restore, copy and delete this Box's snapshots, and reset it",
+		tickDelete: "Delete this Box at Cubicle",
 		tickPreviewRead: "View live preview",
 		tickPreviewEdit: "Navigate live preview",
 		tickPreviewLook: "Open live preview",

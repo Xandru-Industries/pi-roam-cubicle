@@ -857,10 +857,10 @@ it("given a Box named chat-box, Delete asks for its name and deletes it only onc
 		boxState: constant("running"),
 		deletion: async () => null,
 		services: async () => null,
-		deleteRemote: async (args: unknown) => deletes.push(args),
 	};
-	const props = { held: { can: { edit } }, readOnly: false, workspace: pi, thing: ids.thing("box") };
-	// SAFETY: BoxSettings reads only the edit members given here.
+	const deleting = { deleteRemote: async (args: unknown) => deletes.push(args) };
+	const props = { held: { can: { edit, deleting } }, readOnly: false, workspace: pi, thing: ids.thing("box") };
+	// SAFETY: BoxSettings reads only the edit and deleting members given here.
 	page.render(<BoxSettings {...(props as unknown as Parameters<typeof BoxSettings>[0])} />);
 
 	await page.user.click(await page.screen.findByRole("button", { name: "Delete…" }));
