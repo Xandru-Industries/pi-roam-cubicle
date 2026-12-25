@@ -60,7 +60,7 @@ import {
 import { messages } from "../messages.ts";
 import { CubicleTarget } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
-import { cubicleApi, restart, restoreSnapshot, type UseCubicle } from "./api.ts";
+import { cubicleApi, restart, restoreSnapshot, type UseCubicle, type UseRunner } from "./api.ts";
 import { copy, type Make, make, nextKey, reset, storedRecords } from "./boxes.ts";
 import type { CubicleClient, CubicleClientFactory } from "./client.ts";
 import { desktopSocket } from "./desktop.ts";
@@ -85,6 +85,7 @@ import {
 import { writeVariables } from "./on-box.ts";
 import { problemOf } from "./problems.ts";
 import { projectError, publishProject } from "./projects.ts";
+import type { BoxRunner } from "./runner.ts";
 import { openServicePreviews } from "./services.ts";
 import { CubicleStore, emptyAccount, type StoredAccount, type StoredBox, type StoredMade } from "./store.ts";
 
@@ -300,11 +301,14 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 
 		const withClient = <T>(accountId: CubicleAccountId | undefined, use: UseCubicle<T>, ctx: Ctx) =>
 			api.withCubicle(ctx, use, accountId);
+		const withRunner = <T>(accountId: CubicleAccountId | undefined, use: UseRunner<T>, ctx: Ctx) =>
+			api.withRunner(ctx, use, accountId);
 
 		/** How to make `machine`'s Box under `key` from `project`'s snapshot, with its variables, git token and previews. */
 		async function fromProject(
 			made: {
 				client: CubicleClient;
+				runner: BoxRunner;
 				account: StoredAccount;
 				machine: CubicleBoxId;
 				project: CubicleProjectId;
@@ -312,7 +316,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			},
 			ctx: Ctx,
 		): Promise<Make> {
-			const { client, account, machine, project: thing, key } = made;
+			const { client, runner, account, machine, project: thing, key } = made;
 			const project = await store.projects.get(thing, ctx);
 
 			if (!project?.snapshot) throw invalid("args", "cubicle: build the project snapshot first");
@@ -326,7 +330,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			const prepare = async (boxId: string) => {
 				if (variables.length > 0 || environment) await writeVariables(client, boxId, variables);
 				await handProjectToken(hand, boxId, ctx);
-				await openServicePreviews(client, boxId);
+				await openServicePreviews(runner, client, boxId);
 			};
 
 			const spec = { key, snapshot, size, environment, labels };
@@ -889,9 +893,9 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			},
 
 			makeBox: async ({ machine, input }, ctx) => {
-				await withClient(
+				await withRunner(
 					undefined,
-					async (client, account) => {
+					async (runner, client, account) => {
 						let info: BoxInfo;
 						if (input.mode === "create") {
 							const environment = input.environment?.trim();
@@ -916,7 +920,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 							info = await created.info();
 						} else if (input.mode === "snapshot") {
 							const { project, key } = input;
-							info = await make(await fromProject({ client, account, machine, project, key }, ctx));
+							info = await make(await fromProject({ client, runner, account, machine, project, key }, ctx));
 						} else if (input.mode === "copy") {
 							const labels = { ...ROAM_LABEL, "pi-roam-made": await store.installId({}, ctx) };
 							const { snapshot, key } = input;
@@ -1043,10 +1047,10 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				// SAFETY: a made record's project names the CubicleProject thing its Box was made for.
 				const project = record.project as CubicleProjectId;
 				const swap = (box: BoxInfo) => saveBoxFromInfo(machine, box, revision, ctx);
-				await withClient(
+				await withRunner(
 					undefined,
-					async (client, account) => {
-						const made = await fromProject({ client, account, machine, project, key: next }, ctx);
+					async (runner, client, account) => {
+						const made = await fromProject({ client, runner, account, machine, project, key: next }, ctx);
 						await reset({ ...made, old: { key, record }, swap });
 					},
 					ctx,

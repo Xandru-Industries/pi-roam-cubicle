@@ -3,6 +3,7 @@
 
 import { parse } from "yaml";
 import type { CubicleClient } from "./client.ts";
+import type { BoxRunner } from "./runner.ts";
 
 type Env = Record<string, string>;
 
@@ -115,8 +116,8 @@ export const readServicesFile = `test ! -e ${servicesFile} || cat ${servicesFile
  * Gives each service port on Box `boxId` a private preview, which only org members and holders of its token reach. Reads
  * the services file on the Box, which comes from the project snapshot. Returns the previews, tokens included.
  */
-export async function openServicePreviews(client: CubicleClient, boxId: string) {
-	const { stdout } = await client.boxes.exec(boxId, ["sh", "-c", readServicesFile], { timeoutSeconds: 30 });
+export async function openServicePreviews(runner: BoxRunner, client: CubicleClient, boxId: string) {
+	const { stdout } = await runner.run(boxId, { argv: ["sh", "-c", readServicesFile], timeoutSeconds: 30 });
 	if (stdout.trim() === "") return [];
 	const ports = parseServices(stdout).services.flatMap(({ port }) => (port === undefined ? [] : [port]));
 	return Promise.all(ports.map((port) => client.boxes.previews(boxId).create(port)));
@@ -140,9 +141,10 @@ done`;
 export type ServiceHealth = { name: string; state: string; restarts: number; recentRestarts: number; healthy: boolean };
 
 /** The health of each service installed on Box `boxId`. A paused Box refuses, since commands never wake one. */
-export async function serviceHealth(client: CubicleClient, boxId: string): Promise<ServiceHealth[]> {
-	const argv = ["sudo", "sh", "-c", readRestarts];
-	const { exitCode, stdout, stderr } = await client.boxes.exec(boxId, argv, { timeoutSeconds: 30 });
+export async function serviceHealth(runner: BoxRunner, boxId: string): Promise<ServiceHealth[]> {
+	const job = { argv: ["sh", "-c", readRestarts], timeoutSeconds: 30, root: true };
+	const { exitCode, stdout, stderr } = await runner.run(boxId, job);
+
 	if (exitCode !== 0) throw new Error(`Reading the services' restarts failed: ${stdout}${stderr}`);
 
 	return [...stdout.matchAll(/^(\S+) (\d+) (\d+) (\S+)$/gm)].map(([, name = "", restarts, recent, state = ""]) => {
@@ -153,11 +155,12 @@ export async function serviceHealth(client: CubicleClient, boxId: string): Promi
 }
 
 /** Runs `argv` as root on Box `boxId`, ending with service `name`'s unit, and returns its output; throws if it fails. */
-async function onUnit(client: CubicleClient, boxId: string, name: string, argv: string[], failure: string) {
+async function onUnit(runner: BoxRunner, boxId: string, name: string, argv: string[], failure: string) {
 	if (!serviceName.test(name)) throw new Error(`"${name}" isn't a service name`);
 
 	const unit = `cubicle-svc-${name}.service`;
-	const { exitCode, stdout, stderr } = await client.boxes.exec(boxId, ["sudo", ...argv, unit], { timeoutSeconds: 60 });
+	const job = { argv: [...argv, unit], timeoutSeconds: 60, root: true };
+	const { exitCode, stdout, stderr } = await runner.run(boxId, job);
 
 	if (exitCode !== 0) throw new Error(`${failure} ${name} failed: ${stdout}${stderr}`);
 
@@ -165,11 +168,11 @@ async function onUnit(client: CubicleClient, boxId: string, name: string, argv: 
 }
 
 /** Restarts service `name` on Box `boxId`. A paused Box refuses, so the caller wakes it first. */
-export const restartService = (client: CubicleClient, boxId: string, name: string) =>
-	onUnit(client, boxId, name, ["systemctl", "restart"], "Restarting");
+export const restartService = (runner: BoxRunner, boxId: string, name: string) =>
+	onUnit(runner, boxId, name, ["systemctl", "restart"], "Restarting");
 
 const lastLogLines = ["journalctl", "-q", "--no-pager", "-o", "short-iso", "-n", "100", "-u"];
 
 /** Service `name`'s last 100 log lines on Box `boxId`, oldest first. A paused Box refuses, so the caller wakes it first. */
-export const serviceLogs = (client: CubicleClient, boxId: string, name: string) =>
-	onUnit(client, boxId, name, lastLogLines, "Reading the logs of");
+export const serviceLogs = (runner: BoxRunner, boxId: string, name: string) =>
+	onUnit(runner, boxId, name, lastLogLines, "Reading the logs of");

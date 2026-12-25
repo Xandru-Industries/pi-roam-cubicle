@@ -151,18 +151,18 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 
 					const boxId = await boxIdOf(ctx);
 
-					return api.withCubicle(ctx, (client) => serviceHealth(client, boxId));
+					return api.withRunner(ctx, (runner) => serviceHealth(runner, boxId));
 				},
 				restartService: async ({ name }, ctx) => {
 					const boxId = await woken(ctx);
-					await api.withCubicle(ctx, (client) => restartService(client, boxId, name));
+					await api.withRunner(ctx, (runner) => restartService(runner, boxId, name));
 
 					return null;
 				},
 				serviceLogs: async ({ name }, ctx) => {
 					const boxId = await woken(ctx);
 
-					return api.withCubicle(ctx, (client) => serviceLogs(client, boxId, name));
+					return api.withRunner(ctx, (runner) => serviceLogs(runner, boxId, name));
 				},
 				snapshots: (_args, ctx) => api.withCubicle(ctx, (client, account) => snapshotQuota(client, account.org)),
 				restore: async ({ snapshot }, ctx) => {

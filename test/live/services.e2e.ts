@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { installServices, run } from "../../src/server/on-box.ts";
 import { openServicePreviews, parseServices, serviceHealth } from "../../src/server/services.ts";
-import { cubicle, liveLabels } from "./live.ts";
+import { cubicle, liveLabels, runner } from "./live.ts";
 
 const startsFile = "/home/cubicle/starts";
 // Each start appends a line; inline in a unit, systemd would turn %T into /tmp and run only the first statement.
@@ -58,7 +58,7 @@ test("given web on a port and crash exiting 1, web's preview answers 200 and cra
 	await installServices(cubicle, box.id, parseServices(previewAndCrashFile).services);
 	await run(cubicle, box.id, ["sudo", "systemctl", "start", "cubicle-pi.target"], 30);
 
-	const [preview] = await openServicePreviews(cubicle, box.id);
+	const [preview] = await openServicePreviews(runner, cubicle, box.id);
 	assert.ok(preview, "web's port has no preview");
 	// The preview answers 200 only once the server listens.
 	const fetchPreview = async () => {
@@ -67,7 +67,7 @@ test("given web on a port and crash exiting 1, web's preview answers 200 and cra
 	};
 	let status = await fetchPreview();
 	for (let poll = 0; poll < polls && status !== 200; poll++) status = await sleep(pollMs).then(fetchPreview);
-	const crashHealth = async () => (await serviceHealth(cubicle, box.id)).find(({ name }) => name === "crash");
+	const crashHealth = async () => (await serviceHealth(runner, box.id)).find(({ name }) => name === "crash");
 	let crash = await crashHealth();
 	for (let poll = 0; poll < polls && crash?.healthy !== false; poll++) crash = await sleep(pollMs).then(crashHealth);
 	t.diagnostic(`preview ${preview.port} answered ${status}; crash: ${JSON.stringify(crash)}`);

@@ -1,5 +1,6 @@
 // A fake Cubicle API for server tests (TDD D19). Each slice adds the routes its tests call; server.test.ts keeps its own.
 
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -46,6 +47,8 @@ type FakeOptions = {
 	exitCodeOf?: (argv: string[]) => number;
 	/** Refuses every command, as Cubicle does for a connection not granted boxes:exec. */
 	refuseCommands?: boolean;
+	/** Runs each command on this machine, ending it as timed out after its `timeoutSeconds`. */
+	runCommands?: boolean;
 	/** Refuses every snapshot delete, as Cubicle might while it's busy. */
 	refuseSnapshotDeletes?: boolean;
 	/** How many snapshots the org may keep; unlimited by default. */
@@ -213,6 +216,17 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		if (box && method === "POST" && action === "commands" && options.refuseCommands) {
 			const message = "this connection was not granted boxes:exec; reconnect to request it";
 			return json(403, { error: { code: "insufficient_permission", message, required: "boxes:exec" } });
+		}
+		if (box && method === "POST" && action === "commands" && options.runCommands) {
+			const { argv, timeoutSeconds } = JSON.parse(await text(req));
+			const ran = spawnSync(argv[0], argv.slice(1), { encoding: "utf8", timeout: timeoutSeconds * 1000 });
+
+			// spawnSync ends a command past its timeout with SIGTERM.
+			const ended = ran.signal
+				? { state: "timeout", failure: "timed out" }
+				: { state: "complete", exitCode: ran.status };
+
+			return json(200, { id: randomUUID(), argv, ...ended, stdout: ran.stdout, stderr: ran.stderr });
 		}
 		if (box && method === "POST" && action === "commands") {
 			const { argv } = JSON.parse(await text(req));

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import { Cubicle } from "@cubicle-hq/sdk";
+import { commandsRunner } from "../src/server/runner.ts";
 import { parseServices, type Service, serviceHealth, serviceScript, serviceUnit } from "../src/server/services.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
 
@@ -91,7 +92,7 @@ async function healthOfWeb({ printed }: { printed: string }) {
 	const stdoutOf = (argv: string[]) => (argv.join(" ").includes("NRestarts") ? printed : "");
 	cubicle = await fakeCubicle({ connection, boxes: [box], stdoutOf });
 	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org: connection.org.name });
-	return serviceHealth(client, box.id);
+	return serviceHealth(commandsRunner(client), box.id);
 }
 
 const restartCases = [

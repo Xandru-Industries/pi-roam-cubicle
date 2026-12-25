@@ -4,6 +4,7 @@ import { after } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type BoxInfo, Cubicle, CubicleApiError, type Snapshot } from "@cubicle-hq/sdk";
 import { apiEndpoint } from "../../src/server/client.ts";
+import { commandsRunner } from "../../src/server/runner.ts";
 
 const apiKey = process.env.CUBICLE_LIVE_API_KEY;
 
@@ -13,6 +14,8 @@ if (!apiKey) {
 
 export const liveKey = { apiUrl: apiEndpoint(), apiKey };
 export const cubicle = new Cubicle(liveKey);
+/** Runs the plugin's jobs through the commands API, as the plugin does with an org API key. */
+export const runner = commandsRunner(cubicle);
 
 /** Every Box the live suite makes carries this label key. */
 export const liveLabelKey = "pi-roam-live";
