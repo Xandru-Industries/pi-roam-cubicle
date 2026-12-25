@@ -119,3 +119,9 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 2. Delete a project's snapshot at Cubicle (`DELETE https://api.cubicle.sh/v1/snapshots/{id}` with the org API key), then open the project's settings. **Status** reads **Missing**, and **Rebuild** builds it again to **Ready**.
 3. Keep Global → Cubicle open in one tab. Delete a chat in another: within a few seconds its Box reads **Paused** under Pi Roam Boxes and shows under **Boxes of deleted chats**, with no reload. Choose **Delete now**: the Box leaves both tables.
 4. Open the project's settings as a Viewer. **Size** and **Base image** read as a Member sees them, such as "Small · 2 vCPU, 4 GiB, 40 GiB disk" and "Debian server", not `small` or `debian-cloud`.
+
+## Slice 31: the allow-list is shown and editable
+
+1. Open a project's settings as an Editor. Under **Network allow-list**, a warning says the list isn't enforced yet, and **Allowed by default** lists 24 hosts, from `registry.npmjs.org` to `gitlab.com`.
+2. Under **Added for this project**, type `api.example.com` and leave the field. Restart the Pi; the host is still there. Typing `https://example.com` instead names that line and saves nothing.
+3. Open the same settings as a Viewer: the warning, the 24 hosts and `api.example.com` show, with no field to change them.

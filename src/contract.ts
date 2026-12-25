@@ -479,6 +479,13 @@ export const ProjectVariable = obj({
 });
 export type ProjectVariable = Static<typeof ProjectVariable>;
 
+/** A lowercase host name with at least one dot, optionally `*.` for every name under it. */
+export const EGRESS_HOST_PATTERN =
+	"^(\\*\\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$";
+
+/** A host the person adds to the project's allow-list, which nothing enforces yet (PRD D15). */
+export const EgressHost = str({ max: 253, pattern: EGRESS_HOST_PATTERN });
+
 /** How a Box-per-chat project makes its chats' Boxes: the repo and branch they check out, and the Box's settings. */
 export const ProjectSettings = obj({
 	repo: str({ max: 256 }),
@@ -489,6 +496,8 @@ export const ProjectSettings = obj({
 	perChat: bool(),
 	environment: str({ max: 128 }),
 	variables: arr(ProjectVariable, { max: 100 }),
+	/** The person's additions to the default allow-list (`shared/egress.ts`). */
+	egress: arr(EgressHost, { max: 200 }),
 	/** The GitHub App installation whose one-hour tokens git uses on the project's Boxes (TDD D12). */
 	githubAppId: str({ max: 32 }),
 	githubInstallation: str({ max: 32 }),
@@ -509,6 +518,7 @@ export const ProjectChange = obj({
 	perChat: opt(bool()),
 	environment: opt(str({ max: 128 })),
 	variables: opt(arr(ProjectVariable, { max: 100 })),
+	egress: opt(arr(EgressHost, { max: 200 })),
 	githubAppId: opt(str({ max: 32 })),
 	githubInstallation: opt(str({ max: 32 })),
 });

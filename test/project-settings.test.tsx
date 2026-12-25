@@ -33,6 +33,7 @@ const newProject: ProjectSettings = {
 	perChat: false,
 	environment: "",
 	variables: [],
+	egress: [],
 	githubAppId: "",
 	githubInstallation: "",
 	githubKey: "",
@@ -154,6 +155,42 @@ it("given an editor, a line without = names the line and saves nothing", async (
 	await on.user.tab();
 
 	assert.ok(await on.screen.findByText(/"GREETING" isn't NAME=value/));
+	assert.deepEqual(changesSent(on), []);
+});
+
+it("given a viewer and one added host, the allow-list shows the not-enforced banner, the 24 defaults and the added host", async () => {
+	const addedHost = "api.example.com";
+	const on = await opened({ settings: { ...newProject, egress: [addedHost] }, ticks: viewerTicks });
+
+	assert.ok(await on.screen.findByText(/Not enforced yet: Cubicle has no egress rules/));
+	const defaults = on.screen.getByRole("list", { name: "Allowed by default" });
+	const defaultHostCount = 24;
+	const firstDefaultHost = "registry.npmjs.org";
+	const lastDefaultHost = "gitlab.com";
+	assert.equal(defaults.querySelectorAll("li").length, defaultHostCount);
+	assert.equal(defaults.firstElementChild?.textContent, firstDefaultHost);
+	assert.equal(defaults.lastElementChild?.textContent, lastDefaultHost);
+	assert.equal(on.screen.getByRole("list", { name: "Added for this project" }).textContent, addedHost);
+});
+
+it("given an editor, typing two hosts and leaving the field saves both as the project's additions", async () => {
+	const on = await opened({ settings: newProject, ticks: editorTicks });
+	const addedField = await on.screen.findByRole("textbox", { name: "Added for this project" });
+	const apiHost = "api.example.com";
+	const everyInternalHost = "*.internal.example.com";
+	await on.user.type(addedField, `${apiHost}{Enter}${everyInternalHost}`);
+	await on.user.tab();
+
+	await waitFor(() => assert.deepEqual(changesSent(on), [{ egress: [apiHost, everyInternalHost] }]));
+});
+
+it("given an editor, a line that isn't a host name names the line and saves nothing", async () => {
+	const on = await opened({ settings: newProject, ticks: editorTicks });
+	const urlNotHost = "https://example.com";
+	await on.user.type(await on.screen.findByRole("textbox", { name: "Added for this project" }), urlNotHost);
+	await on.user.tab();
+
+	assert.ok(await on.screen.findByText(/"https:\/\/example.com" isn't a lowercase host name/));
 	assert.deepEqual(changesSent(on), []);
 });
 
