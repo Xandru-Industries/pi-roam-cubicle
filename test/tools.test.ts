@@ -1,0 +1,138 @@
+// The agents' service tools on a Box an agent made in a plain chat, against a fake Cubicle: what a code-mode script
+// gets back from `services`, `restart-service` and `service-logs`, and what the fake ran. A Box-per-chat chat can't run
+// tools here: the fake has no SSH gateway, so the chat never reaches its Box and every tool call is refused.
+
+import assert from "node:assert/strict";
+import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { BACKGROUND_CONTEXT as ctx, until } from "@earendil-works/pi-roam/v1";
+import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
+import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import {
+	owner,
+	TEST_MODEL_PROVIDER,
+	type TestHarness,
+	type TestServer,
+	testHarness,
+	testServer,
+} from "@earendil-works/pi-roam/v1/testing";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
+import { CubicleAccount, type CubicleAccountId } from "../src/contract.ts";
+import { CubicleStore } from "../src/server/store.ts";
+import { fakeCubicle } from "./fake-cubicle.ts";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: "acme" }, permissions: [] };
+
+type Closable = { close(): Promise<void> };
+/** What a test opened, closed after it. */
+const opened: { server?: TestServer; chat?: TestHarness; staged?: string; cubicle?: Closable } = {};
+
+afterEach(async () => {
+	await opened.chat?.close(ctx);
+	await opened.server?.close(ctx);
+	await opened.cubicle?.close();
+	await rm(opened.staged ?? "", { recursive: true, force: true });
+	delete process.env.CUBICLE_API_URL;
+});
+
+/** The plugin as a Pi loads it: its files and the Cubicle SDK, without the test's own Pi Roam. */
+async function stagePlugin() {
+	const dir = await mkdtemp(join(tmpdir(), "cubicle-tools-plugin-"));
+	for (const entry of await readdir(ROOT)) {
+		if (entry === "node_modules" || entry === "test" || entry.startsWith(".")) continue;
+		await cp(join(ROOT, entry), join(dir, entry), { recursive: true });
+	}
+	await cp(join(ROOT, "node_modules/@cubicle-hq"), join(dir, "node_modules/@cubicle-hq"), { recursive: true });
+	await cp(join(ROOT, "node_modules/yaml"), join(dir, "node_modules/yaml"), { recursive: true });
+	return dir;
+}
+
+/** A plain chat whose agent runs `script` in code mode against a signed-in fake Cubicle, and what the script returned. */
+async function agentRuns({
+	script,
+	stdoutOf,
+}: { script: string } & Pick<Parameters<typeof fakeCubicle>[0], "stdoutOf">) {
+	const fake = await fakeCubicle({ connection, stdoutOf });
+
+	opened.cubicle = fake;
+	process.env.CUBICLE_API_URL = fake.url;
+	opened.staged = await stagePlugin();
+	const server = await testServer({ plugins: [opened.staged, TEST_MODEL_PROVIDER] }, ctx);
+	opened.server = server;
+
+	await server.host.root(
+		async (c) => {
+			const pi = await (await c.get(Things, {})).pi({}, c);
+			// The API key goes into Pi's file vault, which seeds after the server starts.
+			await until((await c.get(OneThing, { kind: FileVaultKind.name })).thing, (v) => v !== "", c);
+			// SAFETY: the store seeds the active account with the CubicleAccount thing's id.
+			const account = (await (await c.get(CubicleStore, {})).meta.get("default", c))
+				?.activeAccount as CubicleAccountId;
+
+			await (await c.get(CubicleAccount.contract, { workspace: pi, thing: account })).configure!(
+				{ apiKey: fake.apiKey },
+				c,
+			);
+		},
+		ctx,
+		{ principal: await owner(server, ctx) },
+	);
+
+	const chat = await testHarness(server, { plugins: [opened.staged] }, ctx);
+	opened.chat = chat;
+	chat.respond([
+		fauxAssistantMessage([fauxToolCall("codemode", { code: script })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxText("Done.")]),
+	]);
+	await chat.ask("Check the web service.", ctx);
+	const answer = chat.results()[0]?.text ?? "";
+
+	return { fake, returned: JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1)) };
+}
+
+const makeBox = 'const { box } = await tools.cubicle__boxes__box__create({ name: "Web box" });';
+
+test("given a Box running web after 2 restarts, the agent lists it, restarts it and reads its logs", async () => {
+	const webLog = "2026-12-25T10:00:00+0000 box web.sh[401]: ready on 3000\n";
+	// What the services read prints per service: name, restarts, restarts in the last 10 minutes, systemd's state.
+	const webAfterTwoRestarts = "web 2 2 active\n";
+	const stdoutOf = (argv: string[]) => {
+		if (argv.includes("journalctl")) return webLog;
+
+		return argv.join(" ").includes("NRestarts") ? webAfterTwoRestarts : "";
+	};
+
+	const { fake, returned } = await agentRuns({
+		stdoutOf,
+		script:
+			`${makeBox} const { services } = await tools.cubicle__boxes__box__services({ box }); ` +
+			'await tools.cubicle__boxes__box__restart_service({ box, name: "web" }); ' +
+			'const { logs } = await tools.cubicle__boxes__box__service_logs({ box, name: "web" }); ' +
+			"return { services, logs };",
+	});
+
+	assert.deepEqual(
+		{ returned, restarts: fake.commands.filter((argv) => argv.includes("restart")) },
+		{
+			returned: {
+				services: [{ name: "web", state: "active", restarts: 2, recentRestarts: 2, healthy: true }],
+				logs: webLog,
+			},
+			restarts: [["sudo", "systemctl", "restart", "cubicle-svc-web.service"]],
+		},
+	);
+});
+
+test("given the agent's Box paused, its services answer null and Cubicle sees no start", async () => {
+	const { fake, returned } = await agentRuns({
+		script:
+			`${makeBox} await tools.cubicle__boxes__box__pause({ box }); ` +
+			"return await tools.cubicle__boxes__box__services({ box });",
+	});
+
+	assert.deepEqual({ returned, starts: fake.starts }, { returned: { services: null }, starts: [] });
+});
