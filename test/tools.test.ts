@@ -87,10 +87,9 @@ async function agentRuns({
 				CubicleAccount,
 			);
 
-			await (await c.get(CubicleAccount.contract, { workspace: pi, thing: account })).configure!(
-				{ apiKey: fake.apiKey },
-				c,
-			);
+			const { configure } = await c.get(CubicleAccount.contract, { workspace: pi, thing: account });
+			assert.ok(configure);
+			await configure({ apiKey: fake.apiKey }, c);
 		},
 		ctx,
 		{ principal: await owner(server, ctx) },
@@ -197,9 +196,10 @@ test("given an agent's preview of port 3000, the agent gets the bare address and
 
 	const browserLink = await server.host.root(
 		async (c) => {
-			const preview = await c.get(CubiclePreview.contract, { workspace: session, thing: returned.preview });
+			const { browserLink } = await c.get(CubiclePreview.contract, { workspace: session, thing: returned.preview });
+			assert.ok(browserLink);
 
-			return await until(preview.browserLink!, (link) => link !== "", c);
+			return await until(browserLink, (link) => link !== "", c);
 		},
 		ctx,
 		{ principal: await owner(server, ctx) },
@@ -232,25 +232,28 @@ test("given 1-hour shares, a tick now keeps one, a tick 2 hours on or Stop shari
 				await (await c.get(PreviewRegistry, {})).endShares({ dueBy }, c);
 			};
 
-			const shareOneHour = async () => {
-				await preview.share!({ hours: 1 }, c);
+			const { share, sharedUntil, browserLink, url, stopSharing } = preview;
+			assert.ok(share && sharedUntil && browserLink && url && stopSharing);
 
-				return until(preview.sharedUntil!, (at) => at !== "", c);
+			const shareOneHour = async () => {
+				await share({ hours: 1 }, c);
+
+				return until(sharedUntil, (at) => at !== "", c);
 			};
 
 			const ended = async () => ({
-				sharedUntil: await until(preview.sharedUntil!, (at) => at === "", c),
-				token: tokenOf(await now(preview.browserLink!)),
-				url: await now(preview.url!),
+				sharedUntil: await until(sharedUntil, (at) => at === "", c),
+				token: tokenOf(await now(browserLink)),
+				url: await now(url),
 			});
 
 			const hoursShared = Math.round((Date.parse(await shareOneHour()) - sharedAt) / hourMs);
 			await tickAt({ hoursFromNow: 0 });
-			const sharedAfterTickNow = (await now(preview.sharedUntil!)) !== "";
+			const sharedAfterTickNow = (await now(sharedUntil)) !== "";
 			await tickAt({ hoursFromNow: 2 });
 			const afterLaterTick = await ended();
 			await shareOneHour();
-			await preview.stopSharing!({}, c);
+			await stopSharing({}, c);
 
 			return { hoursShared, sharedAfterTickNow, afterLaterTick, afterStop: await ended() };
 		},
@@ -274,9 +277,14 @@ test("given a shared preview, deleting it opens its port again so the shared tok
 
 	await server.host.root(
 		async (c) => {
-			const preview = await c.get(CubiclePreview.contract, { workspace: session, thing: returned.preview });
-			await preview.share!({ hours: 1 }, c);
-			await until(preview.sharedUntil!, (at) => at !== "", c);
+			const { share, sharedUntil } = await c.get(CubiclePreview.contract, {
+				workspace: session,
+				thing: returned.preview,
+			});
+
+			assert.ok(share && sharedUntil);
+			await share({ hours: 1 }, c);
+			await until(sharedUntil, (at) => at !== "", c);
 		},
 		ctx,
 		{ principal: await owner(server, ctx) },

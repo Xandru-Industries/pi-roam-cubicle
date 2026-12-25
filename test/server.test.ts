@@ -462,7 +462,8 @@ describe("cubicle.boxes integration", () => {
 				const account = await c.get(CubicleAccount.contract, { workspace: pi, thing: accountId });
 				await account.disconnect!({}, c);
 				const approve = async () => {
-					const result = await account.beginConnect!({}, c);
+					assert.ok(account.beginConnect);
+					const result = await account.beginConnect({}, c);
 					assert.equal("deviceCode" in result, false);
 					await new Promise((resolve) => setTimeout(resolve, result.interval + 50));
 					return account.pollConnect!({ userCode: result.userCode }, c);
@@ -530,7 +531,8 @@ describe("cubicle.boxes integration", () => {
 			async (c) => {
 				const account = await c.get(CubicleAccount.contract, { workspace: pi, thing: accountId });
 				await account.disconnect!({}, c);
-				const approval = await account.beginConnect!({}, c);
+				assert.ok(account.beginConnect);
+				const approval = await account.beginConnect({}, c);
 				await new Promise((resolve) => setTimeout(resolve, approval.interval + 50));
 				assert.equal(await account.pollConnect!({ userCode: approval.userCode }, c), true);
 				const key = [...api.keys.values()][0]!;
@@ -557,21 +559,35 @@ describe("cubicle.boxes integration", () => {
 		const machine = await server.host.root(
 			async (c) => {
 				const account = await c.get(CubicleAccount.contract, { workspace: pi, thing: accountId });
-				await account.disconnect!({}, c);
-				const approval = await account.beginConnect!({}, c);
-				await new Promise((resolve) => setTimeout(resolve, approval.interval + pollMargin));
-				assert.equal(await account.pollConnect!({ userCode: approval.userCode }, c), true);
+
+				const {
+					disconnect,
+					beginConnect,
+					pollConnect,
+					checkConnection,
+					listRemoteBoxes,
+					problem: problems,
+				} = account;
+
+				assert.ok(disconnect && beginConnect && pollConnect && checkConnection && listRemoteBoxes && problems);
+				await disconnect({}, c);
+				const approval = await beginConnect({}, c);
+				await new Promise((resolve) => {
+					setTimeout(resolve, approval.interval + pollMargin);
+				});
+				assert.equal(await pollConnect({ userCode: approval.userCode }, c), true);
 				api.connection.permissions = grantAt761511e;
 
-				assert.equal(await account.checkConnection!({}, c), null);
-				await account.listRemoteBoxes!({}, c);
-				const problem = await until(account.problem!, (value) => value !== null, within("reconnect problem", c));
+				assert.equal(await checkConnection({}, c), null);
+				await listRemoteBoxes({}, c);
+				const problem = await until(problems, (value) => value !== null, within("reconnect problem", c));
 				assert.equal(problem?.message.key, "reconnectForPermissions");
 				assert.equal(problem?.details, "boxes:delete");
 
-				const ws = await c.get(Workspace, { workspace: pi });
+				const { makeThing } = await c.get(Workspace, { workspace: pi });
 				const input = { mode: "attach", boxRef: BOX_ID } as const;
-				const made = await ws.makeThing!({ kind: CubicleBox.name, name: "Old grant", input }, c);
+				assert.ok(makeThing);
+				const made = await makeThing({ kind: CubicleBox.name, name: "Old grant", input }, c);
 
 				return ids.thing(made.thing, CubicleBox);
 			},
@@ -593,7 +609,8 @@ describe("cubicle.boxes integration", () => {
 				const account = await c.get(CubicleAccount.contract, { workspace: pi, thing: accountId });
 				await account.disconnect!({}, c);
 				api.connection.permissions.push("environments:read", "environments:use");
-				const result = await account.beginConnect!({ allowEnvironments: true }, c);
+				assert.ok(account.beginConnect);
+				const result = await account.beginConnect({ allowEnvironments: true }, c);
 				await new Promise((resolve) => setTimeout(resolve, result.interval + 50));
 				assert.equal(await account.pollConnect!({ userCode: result.userCode }, c), true);
 				const ws = await c.get(Workspace, { workspace: pi });
@@ -786,15 +803,17 @@ describe("cubicle.boxes integration", () => {
 					workspace: pi,
 					thing: previewId as CubiclePreviewId,
 				});
+
+				assert.ok(preview.browserLink && preview.url);
 				await until(
-					preview.browserLink!,
+					preview.browserLink,
 					(v) => v.includes("/_cubicle/auth?next=%2Fdashboard#tok-3000"),
 					within("preview url", c),
 				);
-				assert.equal(await until(preview.url!, (v) => v !== "", c), "https://p3000.preview.cubicle.sh/dashboard");
+				assert.equal(await until(preview.url, (v) => v !== "", c), "https://p3000.preview.cubicle.sh/dashboard");
 				await preview.navigate!({ path: "/settings" }, c);
 				await until(
-					preview.browserLink!,
+					preview.browserLink,
 					(v) => v.includes("/_cubicle/auth?next=%2Fsettings#tok-3000"),
 					within("navigated preview url", c),
 				);

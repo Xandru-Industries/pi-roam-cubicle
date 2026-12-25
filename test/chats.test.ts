@@ -104,22 +104,20 @@ async function chatInProject({
 		async (c) => {
 			const store = await c.get(CubicleStore, {});
 			const account = ids.thing((await store.meta.get("default", c))?.activeAccount ?? "", CubicleAccount);
-			const cubicleAccount = await c.get(CubicleAccount.contract, { workspace: pi, thing: account });
-			await cubicleAccount.configure!({ apiKey: fake.apiKey }, c);
+			const { configure } = await c.get(CubicleAccount.contract, { workspace: pi, thing: account });
+			const { makeThing } = await c.get(Workspace, { workspace: pi });
+			assert.ok(configure && makeThing);
+			await configure({ apiKey: fake.apiKey }, c);
 			const input = { kind: CubicleProject.name, name: "Hello World", input: {} };
-
-			const thing = ids.thing(
-				(await (await c.get(Workspace, { workspace: pi })).makeThing!(input, c)).thing,
-				CubicleProject,
-			);
-
+			const thing = ids.thing((await makeThing(input, c)).thing, CubicleProject);
 			const settings = await c.get(CubicleProject.contract, { workspace: pi, thing });
-			await settings.change!({ perChat: true, environment: projectEnvironment, variables }, c);
+			assert.ok(settings.change && settings.setGithubKey);
+			await settings.change({ perChat: true, environment: projectEnvironment, variables }, c);
 
 			if (githubApp) {
 				const { repo, appId: githubAppId, installationId: githubInstallation, privateKey } = githubApp;
-				await settings.change!({ repo, githubAppId, githubInstallation }, c);
-				await settings.setGithubKey!({ privateKey }, c);
+				await settings.change({ repo, githubAppId, githubInstallation }, c);
+				await settings.setGithubKey({ privateKey }, c);
 			}
 
 			await store.setBuild({ thing, build: readyBuild, snapshot: projectSnapshot }, c);
@@ -492,9 +490,11 @@ test("given the chat's Box thing deleted with the chat, its Box is paused, and i
 	const machine = ids.thing((await madeRecord(firstKey))?.thing ?? "", CubicleBox);
 
 	// What deleting the chat does to each thing living in it; the things layer runs the deleted hook in the background.
-	await asOwner(async (c) =>
-		(await c.get(Workspace, { workspace: chat.session })).removeThing!({ thing: machine }, c),
-	);
+	await asOwner(async (c) => {
+		const { removeThing } = await c.get(Workspace, { workspace: chat.session });
+		assert.ok(removeThing);
+		await removeThing({ thing: machine }, c);
+	});
 
 	const recordAfterHook = await root(async (c) => {
 		const watch = await (await c.get(CubicleStore, {})).made.watch(firstKey, c);
@@ -728,11 +728,12 @@ test("given the chat's Box last used on 20 December, its page reads a delete dat
 	const boxPage = { workspace: chat.session, thing: ids.thing(record.thing, CubicleBox) };
 
 	const [beforeKeep, afterKeep] = await asOwner(async (c) => {
-		const box = await c.get(CubicleBox.contract, boxPage);
-		const before = await box.deletion!({}, c);
-		await box.keep!({ keep: true }, c);
+		const { deletion, keep } = await c.get(CubicleBox.contract, boxPage);
+		assert.ok(deletion && keep);
+		const before = await deletion({}, c);
+		await keep({ keep: true }, c);
 
-		return [before, await box.deletion!({}, c)];
+		return [before, await deletion({}, c)];
 	});
 
 	const sevenDaysAfterLastUse = "2026-12-27T10:00:00.000Z";
@@ -776,14 +777,26 @@ async function deletedChatOnAccountPage() {
 
 type AccountPage = Reference<typeof CubicleAccount.contract>;
 
+/** The deleted chats' Boxes the account page lists. */
+async function deletedChatBoxes({ deletedChatBoxes: list }: AccountPage, c: Ctx) {
+	assert.ok(list);
+
+	return list({}, c);
+}
+
 test("given a deleted chat's Box, Global → Cubicle lists it with its dates, and Delete now deletes it and empties the list", async () => {
 	const { fake, onAccountPage } = await deletedChatOnAccountPage();
 	const [chatBox] = fake.made;
 	assert.ok(chatBox);
 
-	const listed = await onAccountPage((account, c) => account.deletedChatBoxes!({}, c));
-	await onAccountPage((account, c) => account.deleteChatBox!({ id: chatBox.id }, c));
-	const listedAfterDelete = await onAccountPage((account, c) => account.deletedChatBoxes!({}, c));
+	const listed = await onAccountPage(deletedChatBoxes);
+
+	await onAccountPage(async ({ deleteChatBox }, c) => {
+		assert.ok(deleteChatBox);
+		await deleteChatBox({ id: chatBox.id }, c);
+	});
+
+	const listedAfterDelete = await onAccountPage(deletedChatBoxes);
 
 	const sweptOn27December = "2026-12-27T10:00:00.000Z";
 	assert.deepEqual(
@@ -810,10 +823,13 @@ test("given a deleted chat's Box attached again at Pi, it leaves the list and it
 	const attached = await onAccountPage(async (_account, c) => {
 		const pi = await (await c.get(Things, {})).pi({}, c);
 
-		return (await c.get(Workspace, { workspace: pi })).makeThing!(attach, c);
+		const { makeThing } = await c.get(Workspace, { workspace: pi });
+		assert.ok(makeThing);
+
+		return makeThing(attach, c);
 	});
 
-	const listed = await onAccountPage((account, c) => account.deletedChatBoxes!({}, c));
+	const listed = await onAccountPage(deletedChatBoxes);
 
 	const record = await madeRecord(firstKey);
 	assert.deepEqual(

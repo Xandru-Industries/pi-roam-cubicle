@@ -117,11 +117,13 @@ test("given a project's repo, branch and an allow-list host saved, a restart kee
 
 	const thing = await server.host.root(
 		async (c) => {
-			const workspace = await c.get(Workspace, { workspace: pi });
-			const made = await workspace.makeThing!({ kind: CubicleProject.name, name: "Checkout", input: {} }, c);
+			const { makeThing } = await c.get(Workspace, { workspace: pi });
+			assert.ok(makeThing);
+			const made = await makeThing({ kind: CubicleProject.name, name: "Checkout", input: {} }, c);
 			const project = ids.thing(made.thing, CubicleProject);
-			const ref = await c.get(CubicleProject.contract, { workspace: pi, thing: project });
-			await ref.change!({ repo: savedRepo, branch: savedBranch, egress: [savedEgressHost] }, c);
+			const { change } = await c.get(CubicleProject.contract, { workspace: pi, thing: project });
+			assert.ok(change);
+			await change({ repo: savedRepo, branch: savedBranch, egress: [savedEgressHost] }, c);
 
 			return project;
 		},
@@ -133,10 +135,11 @@ test("given a project's repo, branch and an allow-list host saved, a restart kee
 
 	const settings = await server.host.root(
 		async (c) => {
-			const project = await c.get(CubicleProject.contract, { workspace: pi, thing });
-			await until(project.settings!, (saved) => saved.repo !== "", within("the saved repo", c));
+			const { settings } = await c.get(CubicleProject.contract, { workspace: pi, thing });
+			assert.ok(settings);
+			await until(settings, (saved) => saved.repo !== "", within("the saved repo", c));
 
-			return project.settings!.value;
+			return settings.value;
 		},
 		ctx,
 		{ principal: me },

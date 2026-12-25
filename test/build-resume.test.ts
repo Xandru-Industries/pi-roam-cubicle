@@ -62,10 +62,11 @@ async function projectAt({ on, pi, thing, phase }: ProjectAt) {
 
 	return on.host.root(
 		async (c) => {
-			const project = await c.get(CubicleProject.contract, { workspace: pi, thing });
-			await until(project.settings!, (settings) => settings.build.phase === phase, within(phase, c));
+			const { settings } = await c.get(CubicleProject.contract, { workspace: pi, thing });
+			assert.ok(settings);
+			await until(settings, (value) => value.build.phase === phase, within(phase, c));
 
-			return project.settings!.value;
+			return settings.value;
 		},
 		ctx,
 		{ principal: me },
@@ -96,20 +97,19 @@ async function buildOnPi(fake: NonNullable<typeof cubicle>) {
 				thing: ids.thing(account ?? "", CubicleAccount),
 			});
 
-			await cubicleAccount.configure!({ apiKey: fake.apiKey }, c);
-
-			const made = await (await c.get(Workspace, { workspace: pi })).makeThing!(
-				{ kind: CubicleProject.name, name: "Hello World", input: {} },
-				c,
-			);
+			const { makeThing } = await c.get(Workspace, { workspace: pi });
+			assert.ok(cubicleAccount.configure && makeThing);
+			await cubicleAccount.configure({ apiKey: fake.apiKey }, c);
+			const made = await makeThing({ kind: CubicleProject.name, name: "Hello World", input: {} }, c);
 
 			const project = await c.get(CubicleProject.contract, {
 				workspace: pi,
 				thing: ids.thing(made.thing, CubicleProject),
 			});
 
-			await project.change!(helloWorld, c);
-			await project.build!({}, c);
+			assert.ok(project.change && project.build);
+			await project.change(helloWorld, c);
+			await project.build({}, c);
 
 			return ids.thing(made.thing, CubicleProject);
 		},
