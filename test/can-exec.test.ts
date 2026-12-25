@@ -8,6 +8,7 @@ import { emptyAccount } from "../src/server/store.ts";
 import { type FakeConnection, fakeCubicle } from "./fake-cubicle.ts";
 
 const org = "acme";
+
 const signInWithoutExec = ["boxes:read", "boxes:write", "boxes:connect", "boxes:delete"];
 
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;

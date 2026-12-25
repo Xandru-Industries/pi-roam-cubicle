@@ -64,11 +64,13 @@ type FakeOptions = {
 /** The plugin's made records in a map, by make key, as the store keeps them. */
 export function memoryRecords(entries: Record<string, StoredMade> = {}) {
 	const saved = new Map(Object.entries(entries));
+
 	const records: MadeRecords = {
 		get: async (key) => saved.get(key),
 		set: async (key, made) => void saved.set(key, made),
 		retire: async (key) => void saved.delete(key),
 	};
+
 	return { saved, records };
 }
 
@@ -95,6 +97,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 	const server = createServer(async (req, res) => {
 		const url = new URL(req.url ?? "/", "http://127.0.0.1");
 		const route = `${req.method} ${url.pathname}`;
+
 		const json = (status: number, data: unknown) => {
 			res.writeHead(status, { "content-type": "application/json" });
 			res.end(JSON.stringify(data));
@@ -105,8 +108,10 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			deviceScopes.push(scope);
 
 			// As Cubicle does: asking for boxes:exec refuses the whole sign-in.
-			if (scope.includes("boxes:exec"))
+			if (scope.includes("boxes:exec")) {
 				return json(400, { error: { code: "invalid_scope", message: "Pi Roam may not request boxes:exec" } });
+			}
+
 			const verificationUriComplete = "https://cubicle.sh/device?code=ABCD-1234";
 
 			return json(200, {
@@ -118,10 +123,11 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			});
 		}
 
-		if (req.headers.authorization !== `Bearer ${apiKey}`)
+		if (req.headers.authorization !== `Bearer ${apiKey}`) {
 			return json(401, { error: { code: "unauthenticated", message: "Invalid API key" } });
+		}
 
-		if (route === "GET /v1/me")
+		if (route === "GET /v1/me") {
 			return json(200, {
 				id: "key-1",
 				identity: `${org}/pi-roam`,
@@ -131,22 +137,36 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 					: { id: "key-1", orgId: "org-1", scope: "application", connection },
 				sshGateway: { host: "ssh.cubicle.sh", publicKey: fakeGatewayKey },
 			});
+		}
 
-		if (route === "GET /v1/box-sizes") return json(200, { items: options.sizes ?? [], next: null });
-		if (route === "GET /v1/base-images")
+		if (route === "GET /v1/box-sizes") {
+			return json(200, { items: options.sizes ?? [], next: null });
+		}
+
+		if (route === "GET /v1/base-images") {
 			return json(200, { items: [{ id: "debian-cloud", name: "Debian server", available: true }], next: null });
+		}
+
 		if (route === "GET /v1/boxes") {
 			const labels = url.searchParams.getAll("label").map((label) => label.split(":"));
 			const items = boxes.filter((box) => labels.every(([key = "", value]) => box.labels?.[key] === value));
+
 			return json(200, { items: items.map((box) => ({ ...box, org: { name: org } })), next: null });
 		}
+
 		if (route === "GET /v1/snapshots") {
 			const items = snapshots.map(({ box = { id: "", name: "" }, ...snapshot }) => ({ ...snapshot, box }));
+
 			return json(200, { items, next: null });
 		}
+
 		// Same Idempotency-Key, same Box, as Cubicle answers for 7 days.
 		const repeated = createsByIdempotencyKey.get(String(req.headers["idempotency-key"]));
-		if (route === "POST /v1/boxes" && repeated) return json(200, { ...repeated, org: { name: org } });
+
+		if (route === "POST /v1/boxes" && repeated) {
+			return json(200, { ...repeated, org: { name: org } });
+		}
+
 		if (route === "POST /v1/boxes") {
 			const { size, labels, snapshotId, pauseOnIdleSeconds } = JSON.parse(await text(req));
 			const name = `box-${made.length + 1}`;
@@ -155,29 +175,40 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			createsByIdempotencyKey.set(String(req.headers["idempotency-key"]), box);
 			boxes.push(box);
 			made.push(box);
+
 			return json(201, { ...box, org: { id: "org-1", name: org }, failure: null });
 		}
+
 		const snapshot = snapshots.find((each) => route === `DELETE /v1/snapshots/${each.id}`);
-		if (snapshot && options.refuseSnapshotDeletes)
+
+		if (snapshot && options.refuseSnapshotDeletes) {
 			return json(409, { error: { code: "box_busy", message: "snapshot is busy" } });
+		}
+
 		if (snapshot) {
 			snapshots.splice(snapshots.indexOf(snapshot), 1);
+
 			return res.writeHead(204).end();
 		}
+
 		const asked = snapshots.find((each) => url.pathname.startsWith(`/v1/snapshots/${each.id}`));
 		const source = boxes.find((each) => each.id === asked?.box?.id);
 
-		if (asked && req.method === "GET")
+		if (asked && req.method === "GET") {
 			return json(200, { box: { id: "", name: "" }, ...asked, state: "complete", memorySaved: asked.includeMemory });
+		}
 
 		if (asked && source && route.endsWith("/restore")) {
 			restores.push(asked.id);
+
 			return json(200, { labels: {}, ...source, org: { name: org }, memorySaved: false, failure: null });
 		}
 
 		const environment = /^DELETE \/v1\/orgs\/[^/]+\/environments\/([^/]+)$/.exec(route)?.[1] ?? "";
+
 		if (environments.includes(environment)) {
 			environments.splice(environments.indexOf(environment), 1);
+
 			return res.writeHead(204).end();
 		}
 
@@ -185,42 +216,66 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		const box = boxes.find((each) => each.id === id);
 		// With no SSH host, as made Boxes have, so no test reaches a gateway.
 		const info = (each: FakeBox) => ({ labels: {}, ssh: { host: null }, ...each, org: { name: org }, failure: null });
+
 		if (box && method === "GET") {
 			json(200, { ...info(box), memorySaved: false });
+
 			// A Box that was starting has booted by the next read.
-			if (box.state === "starting") box.state = "running";
+			if (box.state === "starting") {
+				box.state = "running";
+			}
+
 			return;
 		}
+
 		if (box && method === "PATCH") {
 			const { environment } = JSON.parse(await text(req));
-			if (!environments.includes(environment))
+
+			if (!environments.includes(environment)) {
 				return json(404, { error: { code: "not_found", message: "environment not found" } });
+			}
+
 			box.environment = environment;
+
 			return json(200, { ...box, org: { name: org } });
 		}
+
 		if (box && method === "POST" && action === "resize") {
 			const { size } = JSON.parse(await text(req));
 			box.size = size;
-			if (box.state === "running") box.state = "starting";
+
+			if (box.state === "running") {
+				box.state = "starting";
+			}
+
 			return json(202, { size, state: box.state, memorySaved: false });
 		}
+
 		if (box && method === "POST" && action === "start") {
 			starts.push(box.id);
 			box.state = "running";
+
 			return json(200, { ...info(box), memorySaved: false });
 		}
+
 		if (box && method === "POST" && action === "restart") {
 			box.state = "starting";
+
 			return json(202, { labels: {}, ...box, org: { name: org }, memorySaved: false, failure: null });
 		}
-		if (box && method === "POST" && action === "pause" && pausesToRefuse-- > 0)
+
+		if (box && method === "POST" && action === "pause" && pausesToRefuse-- > 0) {
 			return json(200, { labels: {}, ...box, state: "starting", org: { name: org }, failure: null });
+		}
+
 		if (box && method === "POST" && action === "pause") {
 			pauseAsked.resolve();
 			await new Promise((resolve) => setTimeout(resolve, options.pauseMs ?? 0));
 			box.state = "paused";
+
 			return json(200, { labels: {}, ...box, org: { name: org }, memorySaved: true, failure: null });
 		}
+
 		if (box && method === "POST" && action === "commands" && options.runCommands) {
 			const { argv, timeoutSeconds } = JSON.parse(await text(req));
 			const ran = spawnSync(argv[0], argv.slice(1), { encoding: "utf8", timeout: timeoutSeconds * 1000 });
@@ -232,20 +287,28 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 
 			return json(200, { id: randomUUID(), argv, ...ended, stdout: ran.stdout, stderr: ran.stderr });
 		}
+
 		if (box && method === "POST" && action === "commands") {
 			const { argv } = JSON.parse(await text(req));
 			commands.push(argv);
 			const stdout = options.stdoutOf?.(argv) ?? "";
 			const exitCode = options.exitCodeOf?.(argv) ?? 0;
+
 			return json(200, { id: randomUUID(), argv, state: "complete", exitCode, stdout, stderr: "" });
 		}
+
 		if (box && method === "PUT" && action === "files") {
 			const path = url.searchParams.get("path") ?? "";
 			const bytes = await text(req);
 			files.set(`${box.id}:${path}`, bytes);
-			if (options.runCommands) await writeFile(path, bytes, { mode: 0o600 });
+
+			if (options.runCommands) {
+				await writeFile(path, bytes, { mode: 0o600 });
+			}
+
 			return json(200, { name: path.split("/").at(-1), path, type: "file", mode: "0600" });
 		}
+
 		if (box && method === "POST" && action === "previews") {
 			const { port } = JSON.parse(await text(req));
 			previews.push({ boxId: box.id, port });
@@ -253,18 +316,25 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			// Opening a port again rotates its token, as Cubicle does: the nth open of a port gives token n.
 			const opens = previews.filter((open) => open.boxId === box.id && open.port === port).length;
 			const token = `preview-token-${port}-${opens}`;
+
 			return json(201, { port, url, token, browserUrl: `${url}/_cubicle/auth#${token}`, expiresAt: null });
 		}
+
 		if (box && method === "POST" && action === "snapshots") {
 			const { name, includeMemory } = JSON.parse(await text(req));
 			const snapshot = { id: randomUUID(), name, includeMemory };
 			snapshots.push(snapshot);
+
 			return json(201, { ...snapshot, state: "complete", memorySaved: includeMemory, box });
 		}
-		if (box && method === "DELETE" && deletesToRefuse-- > 0)
+
+		if (box && method === "DELETE" && deletesToRefuse-- > 0) {
 			return json(409, { error: { code: "box_busy", message: "snapshot still uploading to durable storage" } });
+		}
+
 		if (box && method === "DELETE") {
 			boxes.splice(boxes.indexOf(box), 1);
+
 			return res.writeHead(204).end();
 		}
 
@@ -294,6 +364,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		},
 		close() {
 			server.closeAllConnections();
+
 			return new Promise<void>((resolve) => server.close(() => resolve()));
 		},
 	};
@@ -327,13 +398,17 @@ export function setupUnit({
 			started.resolve();
 		}
 
-		if (!command.includes("systemctl show")) return "";
+		if (!command.includes("systemctl show")) {
+			return "";
+		}
 
 		const loaded = startedBefore || starts.length > 0;
 		const ends = exitStatus === 0 ? ["active", "exited"] : ["failed", "failed"];
 		const [active, sub] = !loaded ? ["inactive", "dead"] : ended ? ends : ["active", "running"];
 
-		if (sub === "running" && ++runningReads === 2) readTwiceRunning.resolve();
+		if (sub === "running" && ++runningReads === 2) {
+			readTwiceRunning.resolve();
+		}
 
 		const state = `LoadState=${loaded ? "loaded" : "not-found"}\nActiveState=${active}\nSubState=${sub}`;
 

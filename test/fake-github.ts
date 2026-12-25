@@ -17,14 +17,20 @@ type FakeGithubOptions = {
 /** Starts the fake on a free local port; every token request gets `token`. */
 export async function fakeGithub({ token, heads = {} }: FakeGithubOptions) {
 	const requests: TokenRequest[] = [];
+
 	const server = createServer(async (req, res) => {
 		const head = heads[req.url ?? ""];
-		if (req.method === "GET") return res.writeHead(head ? 200 : 404).end(head ?? "No commit found");
+
+		if (req.method === "GET") {
+			return res.writeHead(head ? 200 : 404).end(head ?? "No commit found");
+		}
+
 		const body = JSON.parse(await text(req));
 		requests.push({ path: `${req.method} ${req.url}`, authorization: req.headers.authorization ?? "", body });
 		res.writeHead(201, { "content-type": "application/json" });
 		res.end(JSON.stringify({ token }));
 	});
+
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 	// SAFETY: a server listening on a TCP port reports an AddressInfo.
 	const { port } = server.address() as AddressInfo;

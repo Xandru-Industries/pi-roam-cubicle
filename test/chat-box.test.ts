@@ -7,7 +7,9 @@ import { boxSection, refusal } from "../src/worker/chat-box.ts";
 
 // SAFETY: a test stand-in for the id of the chat's CubicleBox thing.
 const chatBox = "box-of-this-chat" as CubicleBoxId;
+
 const thisDevice = "this-device";
+
 const readyOnChatBox = { step: "ready", machine: chatBox } as const;
 
 test("given a conversation whose Box isn't made yet, a tool call is refused", () => {

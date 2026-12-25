@@ -12,11 +12,17 @@ import { type FakeBox, type FakeSnapshot, fakeCubicle, setupUnit } from "./fake-
 import { fakeGithub } from "./fake-github.ts";
 
 const org = "acme";
+
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: org }, permissions: ["boxes:exec"] };
+
 const helloWorld = { repo: "octocat/Hello-World", branch: "master", size: "small", image: "debian-cloud" } as const;
+
 const snapshotName = "pi-roam-hello-world";
+
 const buildId = "build-1";
+
 const notBuilt: ProjectBuild = { phase: "idle", id: "", builder: "", snapshot: "", log: "" };
+
 // Polls and retries every 10 ms, so a refused delete doesn't wait the build's 4 s.
 const fastMs = 10;
 
@@ -31,12 +37,16 @@ const runningBuilder = (): FakeBox => ({
 const previous: FakeSnapshot = { id: "snapshot-before", name: snapshotName, includeMemory: false };
 
 const masterHead = "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d";
+
 const olderHead = "553c2077f0edc3d5dc5d17262f6aa498e69d6f8e";
+
 /** The top of the setup script, which clones Hello World at master. */
 const clonesHelloWorldAtMaster = /set -- 'octocat\/Hello-World' 'master'\n/;
 
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
+
 let github: Awaited<ReturnType<typeof fakeGithub>> | undefined;
+
 afterEach(async () => {
 	await cubicle?.close();
 	await github?.close();
@@ -44,6 +54,7 @@ afterEach(async () => {
 });
 
 type FakeSetup = Omit<Parameters<typeof fakeCubicle>[0], "connection">;
+
 type BuildSetup = { build: ProjectBuild; snapshot?: string; setup?: ReturnType<typeof setupUnit> } & FakeSetup &
 	Pick<BuildJob, "prepare">;
 
@@ -52,6 +63,7 @@ async function built({ build, snapshot = "", prepare, setup = setupUnit(), ...fa
 	cubicle = await fakeCubicle({ connection, stdoutOf: setup.stdoutOf, ...fake });
 	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org, pollIntervalMs: fastMs });
 	const saved = { build, snapshot };
+
 	const save = async (next: ProjectBuild, newSnapshot = saved.snapshot) => {
 		Object.assign(saved, { build: next, snapshot: newSnapshot });
 	};
@@ -59,6 +71,7 @@ async function built({ build, snapshot = "", prepare, setup = setupUnit(), ...fa
 	const project = helloWorld;
 	const sameForEveryBuild = { labels: {}, name: snapshotName, runner: commandsRunner(client), pollMs: fastMs };
 	await buildProject({ client, project, build, snapshot, save, prepare, ...sameForEveryBuild, retryMs: fastMs });
+
 	return { fake: cubicle, saved, setup };
 }
 
@@ -120,6 +133,7 @@ test("given a repo with .amp/services.yaml, the builder enables its services and
 
 test("given .agents/setup exits 1, the build ends Setup failed with its log, the builder gone and the previous snapshot kept", async () => {
 	const setupOutput = "npm ERR! missing script: setup\n";
+
 	const { fake, saved } = await built({
 		build: { ...notBuilt, phase: "making", id: buildId },
 		snapshot: previous.id,
@@ -186,10 +200,13 @@ async function checkedAgainst({ lastBuildHead }: { lastBuildHead: string }) {
 	process.env.GITHUB_API_URL = github.url;
 	const lastBuild: ProjectBuild = { ...notBuilt, phase: "ready", id: buildId, head: lastBuildHead };
 	let buildsStarted = 0;
+
 	const start = async () => {
 		buildsStarted++;
 	};
+
 	const { moved } = await checkBranch({ build: lastBuild, readHead: () => branchHead(helloWorld), start });
+
 	return { moved, buildsStarted };
 }
 
@@ -206,12 +223,14 @@ test("given 3 slots held by two project snapshots and one taken from a Box, the 
 	const thisProjects: FakeSnapshot = { id: "snapshot-this", name: "pi-roam-project-a", includeMemory: false };
 	const otherProjects: FakeSnapshot = { id: "snapshot-other", name: "pi-roam-project-b", includeMemory: false };
 	const workbench = { id: "22222222-2222-4222-8222-222222222222", name: "workbench" };
+
 	const beforeChange: FakeSnapshot = {
 		id: "snapshot-mine",
 		name: "before-change",
 		includeMemory: true,
 		box: workbench,
 	};
+
 	const snapshots = [thisProjects, otherProjects, beforeChange];
 	cubicle = await fakeCubicle({ connection, snapshots, snapshotLimit: orgSnapshotLimit });
 	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org });

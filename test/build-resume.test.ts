@@ -15,13 +15,18 @@ import { CubicleStore } from "../src/server/store.ts";
 import { fakeCubicle, setupUnit } from "./fake-cubicle.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
+
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: "acme" }, permissions: ["boxes:exec"] };
+
 const helloWorld = { repo: "octocat/Hello-World", branch: "master" };
+
 // Enough refusals that the build still waits to delete its builder when the Pi restarts.
 const refusalsUntilRestart = 1000;
 
 let server: TestServer | undefined;
+
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
+
 let staged = "";
 
 afterEach(async () => {
@@ -34,12 +39,18 @@ afterEach(async () => {
 /** The plugin as a Pi loads it: its files and the Cubicle SDK, without the test's own Pi Roam. */
 async function stagePlugin() {
 	const dir = await mkdtemp(join(tmpdir(), "cubicle-build-plugin-"));
+
 	for (const entry of await readdir(ROOT)) {
-		if (entry === "node_modules" || entry === "test" || entry.startsWith(".")) continue;
+		if (entry === "node_modules" || entry === "test" || entry.startsWith(".")) {
+			continue;
+		}
+
 		await cp(join(ROOT, entry), join(dir, entry), { recursive: true });
 	}
+
 	await cp(join(ROOT, "node_modules/@cubicle-hq"), join(dir, "node_modules/@cubicle-hq"), { recursive: true });
 	await cp(join(ROOT, "node_modules/yaml"), join(dir, "node_modules/yaml"), { recursive: true });
+
 	return dir;
 }
 
@@ -48,10 +59,12 @@ type ProjectAt = { on: TestServer; pi: WorkspaceId; thing: CubicleProjectId; pha
 /** Hello World's project settings once its build reached `phase` on server `on`. */
 async function projectAt({ on, pi, thing, phase }: ProjectAt) {
 	const me = await owner(on, ctx);
+
 	return on.host.root(
 		async (c) => {
 			const project = await c.get(CubicleProject.contract, { workspace: pi, thing });
 			await until(project.settings!, (settings) => settings.build.phase === phase, within(phase, c));
+
 			return project.settings!.value;
 		},
 		ctx,
@@ -73,27 +86,34 @@ async function buildOnPi(fake: NonNullable<typeof cubicle>) {
 		const vault = await c.get(OneThing, { kind: FileVaultKind.name });
 		await until(vault.thing, (vaultThing) => vaultThing !== "", within("the file vault", c));
 	}, ctx);
+
 	const thing = await firstServer.host.root(
 		async (c) => {
 			const account = (await (await c.get(CubicleStore, {})).meta.get("default", c))?.activeAccount;
+
 			const cubicleAccount = await c.get(CubicleAccount.contract, {
 				workspace: pi,
 				thing: account as CubicleAccountId,
 			});
+
 			await cubicleAccount.configure!({ apiKey: fake.apiKey }, c);
+
 			const made = await (await c.get(Workspace, { workspace: pi })).makeThing!(
 				{ kind: CubicleProject.name, name: "Hello World", input: {} },
 				c,
 			);
+
 			// SAFETY: makeThing made a thing of the CubicleProject kind.
 			const project = await c.get(CubicleProject.contract, { workspace: pi, thing: made.thing as CubicleProjectId });
 			await project.change!(helloWorld, c);
 			await project.build!({}, c);
+
 			return made.thing as CubicleProjectId;
 		},
 		ctx,
 		{ principal: me },
 	);
+
 	return { firstServer, pi, thing };
 }
 
@@ -103,6 +123,7 @@ test("given a build waiting to delete its builder when the Pi restarts, it ends 
 		deletesRefusedWhileUploading: refusalsUntilRestart,
 		stdoutOf: setupUnit().stdoutOf,
 	});
+
 	const { firstServer, pi, thing } = await buildOnPi(fake);
 	await projectAt({ on: firstServer, pi, thing, phase: "deleting" });
 

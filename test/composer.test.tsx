@@ -183,6 +183,7 @@ async function composerOffItsBox({
 	const chatsStandIn = { ...chats, toolStarted: unexpected, toolEnded: unexpected };
 	// SAFETY: a stand-in for This device's machine id; no Box has it.
 	const thisDevice = { machine: ids.thing("this-device") as MachineId, folder: ids.folder("/home/me/project") };
+
 	const page = await pageStandIns(
 		{
 			tree: {
@@ -260,6 +261,7 @@ async function composerOffItsBox({
 		},
 		context,
 	);
+
 	page.render(
 		<ComposerFooterView
 			BuiltIn={({ location }) => <>{location}</>}
@@ -268,6 +270,7 @@ async function composerOffItsBox({
 			location={<SessionLocation session={session} look="icon" />}
 		/>,
 	);
+
 	return page;
 }
 
@@ -275,6 +278,7 @@ it("given a chat whose Box is being made, the composer shows each step, then the
 	const project = ids.thing("project");
 	const chatStep = standInValue<ChatStep>({ ...noStep, step: "making", project });
 	const page = await composerOffItsBox({ chatStep, agentTicks: ["read"] });
+
 	try {
 		const badge = () => document.querySelector("[data-cubicle-step]");
 		await waitFor(() => assert.equal(badge()?.textContent, "Making this chat's Box…"));
@@ -298,28 +302,34 @@ it("given a failed Box and a person who may move the chat, Try again ensures the
 		project: ids.thing("project"),
 		reason: "environment not found",
 	});
+
 	const chatBoxLocation = { machine: ids.thing("chat-box", CubicleBox), folder: "/home/cubicle/repo" };
 	const calls: string[] = [];
 	const moves: unknown[] = [];
+
 	const page = await composerOffItsBox({
 		chatStep,
 		agentTicks: ["read", "configure"],
 		moveLocation: async (args) => {
 			calls.push("moveLocation");
 			moves.push(args);
+
 			return null;
 		},
 		chats: {
 			ensure: async () => {
 				calls.push("ensure");
+
 				return chatBoxLocation;
 			},
 			moved: async () => {
 				calls.push("moved");
+
 				return null;
 			},
 		},
 	});
+
 	try {
 		await page.user.click(await page.screen.findByRole("button", { name: "Try again" }));
 
@@ -333,15 +343,19 @@ it("given a failed Box and a person who may move the chat, Try again ensures the
 it("given a chat on its running Box, the composer offers no Wake until the Box pauses, and Wake starts it", async () => {
 	const boxState = standInValue<string>("running");
 	let startCalls = 0;
+
 	const start = async () => {
 		startCalls++;
+
 		return null;
 	};
+
 	const page = await composerOffItsBox({
 		chatStep: standInValue(noStep),
 		agentTicks: ["read"],
 		onItsBox: { boxState, start },
 	});
+
 	try {
 		assert.ok(await page.screen.findByText("chat-box"));
 		assert.equal(page.screen.queryByRole("button", { name: "Wake" }), null);

@@ -8,17 +8,26 @@ import type { StoredMade } from "../src/server/store.ts";
 import { type FakeBox, fakeCubicle } from "./fake-cubicle.ts";
 
 const org = "acme";
+
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: org }, permissions: ["boxes:write"] };
+
 const projectSnapshot = "snapshot-of-checkout";
+
 const makeKey = "chat-session-1-1";
+
 const madeLabels = { "pi-roam": "true", "pi-roam-made": "install-1", "pi-roam-project": "checkout" };
+
 const labelsWithKey = { ...madeLabels, "pi-roam-key": makeKey };
+
 const recordOfBoxThing = { project: "checkout", thing: "box-thing-1" };
+
 const agentEnvironment = "agent";
+
 // Polls every 10 ms, so waits for a Box don't take the SDK's default second.
 const fastPollMs = 10;
 
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
+
 afterEach(() => cubicle?.close());
 
 /** A fake holding `boxes` and the agent Environment, the records kept in a map, and a make of `makeKey` against both. */
@@ -26,6 +35,7 @@ async function setUp({ boxes = [] }: { boxes?: FakeBox[] }) {
 	cubicle = await fakeCubicle({ connection, boxes, environments: [agentEnvironment] });
 	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org, pollIntervalMs: fastPollMs });
 	const saved = new Map<string, StoredMade>();
+
 	const records = {
 		get: async (key: string) => saved.get(key),
 		set: async (key: string, made: StoredMade) => {
@@ -35,19 +45,24 @@ async function setUp({ boxes = [] }: { boxes?: FakeBox[] }) {
 			saved.delete(key);
 		},
 	};
+
 	const makeFromSnapshot = ({ environment }: { environment: string }) => {
 		const spec = { key: makeKey, snapshot: projectSnapshot, size: "small", environment, labels: madeLabels } as const;
+
 		return make({ client, records, record: recordOfBoxThing, spec });
 	};
+
 	return { fake: cubicle, saved, makeFromSnapshot };
 }
 
 test("given two makes of one key at once, Cubicle holds one Box from the snapshot, with the backstop and its Environment", async () => {
 	const { fake, saved, makeFromSnapshot } = await setUp({});
+
 	const both = await Promise.all([
 		makeFromSnapshot({ environment: agentEnvironment }),
 		makeFromSnapshot({ environment: agentEnvironment }),
 	]);
+
 	const [box] = fake.boxes;
 	const madeBox = { id: box?.id, environment: agentEnvironment };
 
