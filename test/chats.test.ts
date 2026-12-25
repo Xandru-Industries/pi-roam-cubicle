@@ -21,7 +21,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { CubicleAccount, type CubicleAccountId, CubicleProject, type CubicleProjectId } from "../src/contract.ts";
-import { type ChatStep, CubicleChatBox } from "../src/own.ts";
+import { type ChatStep, CubicleChatBox, CubicleChats } from "../src/own.ts";
 import { CubicleStore } from "../src/server/store.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
 
@@ -93,17 +93,14 @@ async function chatInProject({ environmentsAtCubicle }: { environmentsAtCubicle:
 	};
 	const madeRecord = (key: string) => root(async (c) => (await c.get(CubicleStore, {})).made.get(key, c));
 	const principal = await owner(server, ctx);
+	const asOwner = <T>(use: Parameters<typeof server.host.root<T>>[0]) => server.host.root(use, ctx, { principal });
 	/** The chat's Box step, as its owner's composer shows it, once it stops making or moving. */
 	const settledStep = () =>
-		server.host.root(
-			async (c) => {
-				const chatBox = await c.get(CubicleChatBox, { workspace: chat.session });
-				return until(chatBox.step, ({ step }) => step !== "making" && step !== "moving", c);
-			},
-			ctx,
-			{ principal },
-		);
-	return { fake, chat, project, sendMessage, madeRecord, settledStep };
+		asOwner(async (c) => {
+			const chatBox = await c.get(CubicleChatBox, { workspace: chat.session });
+			return until(chatBox.step, ({ step }) => step !== "making" && step !== "moving", c);
+		});
+	return { fake, chat, project, sendMessage, madeRecord, asOwner, settledStep };
 }
 
 test("given a chat's first two requests, Cubicle holds one Box from the project snapshot under the chat's first key", async () => {
@@ -158,7 +155,7 @@ test("given a chat whose move onto its Box failed, both tool calls are refused, 
 		isError: true,
 		text:
 			`<harness>\n[error] Tool call blocked: This chat's Box isn't ready: moving failed (${moveFailure}). ` +
-			"Nothing ran. Sending another message tries again.\n</harness>",
+			"Nothing ran. The person can press Try again.\n</harness>",
 	};
 	assert.deepEqual(chat.results(), [refusalOfFailedMove, refusalOfFailedMove]);
 	assert.deepEqual(await settledStep(), { step: "failed", project, reason: moveFailure });
@@ -176,4 +173,24 @@ test("given a make that failed on a missing Environment, the composer's step say
 
 	const makeFailedOnEnvironment: ChatStep = { step: "failed", project, reason: "environment not found" };
 	assert.deepEqual(await settledStep(), makeFailedOnEnvironment);
+});
+
+test("given a make that failed on a missing Environment, the owner's Try again makes the chat's Box under its second key", async () => {
+	const environmentsAtCubicle: string[] = [];
+	const { fake, chat, project, sendMessage, asOwner, settledStep } = await chatInProject({ environmentsAtCubicle });
+	await sendMessage();
+	environmentsAtCubicle.push(projectEnvironment);
+
+	// What the composer's Try again calls, around its move of the chat.
+	await asOwner(async (c) => {
+		const chats = await c.get(CubicleChats, { workspace: chat.session, project });
+		await chats.ensure({}, c);
+		await chats.moved({}, c);
+	});
+
+	assert.deepEqual(
+		fake.boxes.map((box) => box.labels?.["pi-roam-key"]),
+		[`chat-${chat.session}-2`],
+	);
+	assert.deepEqual(await settledStep(), { step: "ready", project, reason: "" });
 });

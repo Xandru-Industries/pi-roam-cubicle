@@ -35,3 +35,8 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 
 1. In the slice 8 project, start a new chat and send a message. Within 2 seconds the Box badge beside the location button reads **Making this chat's Box…**, then **Moving to the Box…**, then the Box's name.
 2. Delete the project snapshot at Cubicle as in slice 9 and start another chat. The badge reads **The chat's Box failed**; hovering it shows the reason.
+
+## Slice 10.2: Try again
+
+1. With the snapshot deleted as in slice 10.1, start a chat and ask it to run `touch ~/slice-10-ran-here`. The agent says the person can press **Try again**, and the composer shows **Try again**. No `~/slice-10-ran-here` exists on the Pi.
+2. Build the snapshot again and press **Try again**. The badge reads **Making this chat's Box…**, then the Box's name, and the chat's location is `/home/cubicle/repo` on that Box. Ask the chat to run `hostname`; the answer is the Box's name.

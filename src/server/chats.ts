@@ -1,6 +1,6 @@
 // `CubicleChats` on the server (TDD D1): finds or makes the Box of a chat in a Box-per-chat project, from the project
 // snapshot, and wakes it, so the chat can move there before its agent acts. Each step goes to the in-memory `chat-steps`
-// document, which people's `CubicleChatBox` shows in the composer (TDD D3).
+// document, which people's `CubicleChatBox` shows in the composer; its Try again ensures through `CubicleChats` (TDD D3).
 
 import {
 	type AdmitSelf,
@@ -146,12 +146,14 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 const NOT_IN_CHAT = deny("cubicle: not an agent of this chat holding its project", messages.message("notAgent"));
 const IN_CHAT = allow({});
 
-/** Lets in the chat's own agents while they hold `project` with its chat tick. */
+/** Lets in the chat's own agents while they hold `project` with its chat tick, and people who may move the chat. */
 function admitChat(
 	{ workspace, project }: { workspace: WorkspaceId; project: CubicleProjectId },
 	principal: PiRoamPrincipal,
 	self: AdmitSelf,
 ) {
+	// Try again ensures the Box, then the person's page moves the chat as the agent's part would.
+	if (principal.kind === "person") return admitPerson({ workspace }, principal, self, "configure");
 	const caller = callerOfPrincipal(principal);
 	if (caller.kind !== "agent" || caller.session !== sessionOf(workspace)) return constant(NOT_IN_CHAT);
 	return self.derive([givesTo(self, workspace, caller)], ([answers]) => {
@@ -162,9 +164,14 @@ function admitChat(
 
 const NOT_IN_SESSION = deny("cubicle: no access to this chat");
 
-/** Lets in people let in on the chat's agent. */
-function admitPerson({ workspace }: { workspace: WorkspaceId }, principal: PiRoamPrincipal, self: AdmitSelf) {
+/** Lets in people holding `tick` on the chat's agent; every person let in on it holds read. */
+function admitPerson(
+	{ workspace }: { workspace: WorkspaceId },
+	principal: PiRoamPrincipal,
+	self: AdmitSelf,
+	tick = "read",
+) {
 	if (principal.kind !== "person") return constant(NOT_IN_SESSION);
 	const access = self.get(SessionAccess, { session: sessionOf(workspace), callerKey: callerKey(principal) });
-	return self.derive([access.answer], ([answer]) => (answer === null ? NOT_IN_SESSION : IN_CHAT));
+	return self.derive([access.answer], ([answer]) => (answer?.ticks.includes(tick) ? IN_CHAT : NOT_IN_SESSION));
 }

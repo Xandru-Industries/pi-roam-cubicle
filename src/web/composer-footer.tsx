@@ -1,15 +1,20 @@
-import { useComponent, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { Button } from "@earendil-works/elanor-react";
+import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { ErrorLine, useAction, useComponent, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useOpenCommandMenu } from "@earendil-works/pi-roam/v1/web/commands";
 import {
 	LocationPage,
+	type SessionAgent,
 	SessionLocation,
 	useConversationLocation,
 	useSessionAgent,
 } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { ComposerFooterViewProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ComponentProps, isValidElement, type ReactNode } from "react";
+import type { CubicleProjectId } from "../contract.ts";
 import { messages } from "../messages.ts";
-import { CubicleChatBox } from "../own.ts";
+import { CubicleChatBox, CubicleChats } from "../own.ts";
 import { BoxBadge, useBoxName } from "./box-badge.tsx";
 import styles from "./composer-footer.module.css";
 import { ThreadLocation } from "./thread-location.tsx";
@@ -59,11 +64,57 @@ function BoxLocation({ session, conversation, children }: LocationProps & { chil
 	const label = step ? t(`chatBox_${step}`) : name;
 	if (!label) return trigger;
 	return (
-		<span className={styles.location}>
-			{trigger}
-			<span className={styles.label} data-cubicle-location={name ? "" : undefined} data-cubicle-step={step}>
-				<BoxBadge name={label} title={at?.step === "failed" ? at.reason : undefined} />
+		<>
+			<span className={styles.location}>
+				{trigger}
+				<span className={styles.label} data-cubicle-location={name ? "" : undefined} data-cubicle-step={step}>
+					<BoxBadge name={label} title={at?.step === "failed" ? at.reason : undefined} />
+				</span>
 			</span>
-		</span>
+			{at?.step === "failed" && configure && where.kind === "ready" && (
+				// SAFETY: a step names the CubicleProject thing its chat's ensure came from.
+				<TryAgain
+					chat={session}
+					project={at.project as CubicleProjectId}
+					conversation={where.key}
+					configure={configure}
+				/>
+			)}
+		</>
+	);
+}
+
+type TryAgainProps = {
+	chat: WorkspaceId;
+	project: CubicleProjectId;
+	conversation: ConversationKey;
+	configure: NonNullable<SessionAgent["can"]["configure"]>;
+};
+
+/** Ensures the chat's Box again and moves the chat there, as the agent's part does before a request (TDD D3). */
+function TryAgain({ chat, project, conversation, configure }: TryAgainProps) {
+	const { t } = useMessages(messages);
+	const chats = useHeld(CubicleChats, { workspace: chat, project }, []);
+	const action = useAction(configure);
+	if (chats.kind !== "ready") return null;
+	const { ensure, moved } = chats.held.plain;
+	const tryAgain = () =>
+		action.run(async (ctx) => {
+			const location = await ensure({}, ctx);
+			try {
+				await configure.moveLocation({ conversation, location }, ctx);
+			} catch (error) {
+				await moved({ failure: error instanceof Error ? error.message : String(error) }, ctx);
+				throw error;
+			}
+			await moved({}, ctx);
+		});
+	return (
+		<>
+			<Button hierarchy="tertiary" disabled={action.pending} onClick={() => void tryAgain()}>
+				{t("tryAgain")}
+			</Button>
+			<ErrorLine text={action.error} />
+		</>
 	);
 }

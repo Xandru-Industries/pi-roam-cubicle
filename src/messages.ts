@@ -246,6 +246,7 @@ export const messages = boxesPlugin.messages({
 		chatBox_making: "Making this chat's Box…",
 		chatBox_moving: "Moving to the Box…",
 		chatBox_failed: "The chat's Box failed",
+		tryAgain: "Try again",
 
 		// Live preview view
 		previewPath: "Preview path",
