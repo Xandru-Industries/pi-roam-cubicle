@@ -10,10 +10,13 @@ import { openServicePreviews, parseServices, serviceHealth } from "../../src/ser
 import { cubicle, liveLabels, runner } from "./live.ts";
 
 const startsFile = "/home/cubicle/starts";
+
 // Each start appends a line; inline in a unit, systemd would turn %T into /tmp and run only the first statement.
 const servicesFile = `services:\n  web:\n    command: echo "%T started" >> ${startsFile}; exec sleep 600\n`;
+
 // A boot reaches the target a few seconds after Cubicle says running; this polls up to a minute.
 const polls = 12;
+
 const pollMs = 5000;
 
 // live.ts deletes this run's Boxes when the file ends.
@@ -22,8 +25,12 @@ test("given a service with %T and ;, a boot starts it as written and a kill brin
 	const onBox = async (argv: string[]) => (await run(runner, box.id, argv, 30)).log;
 	const isActive = async () => (await onBox(["systemctl", "is-active", "cubicle-svc-web.service"])).trim();
 	const starts = () => onBox(["sh", "-c", `cat ${startsFile} 2>/dev/null`]);
+
 	const startsOnceRunning = async ({ count }: { count: number }) => {
-		for (let poll = 0; poll < polls && (await starts()).split("\n").length <= count; poll++) await sleep(pollMs);
+		for (let poll = 0; poll < polls && (await starts()).split("\n").length <= count; poll++) {
+			await sleep(pollMs);
+		}
+
 		return (await isActive()) === "active" ? starts() : "not running";
 	};
 
@@ -43,6 +50,7 @@ test("given a service with %T and ;, a boot starts it as written and a kill brin
 });
 
 const webPort = 8080;
+
 const previewAndCrashFile = `services:
   web:
     command: exec python3 -m http.server "$PORT"
@@ -60,16 +68,27 @@ test("given web on a port and crash exiting 1, web's preview answers 200 and cra
 
 	const [preview] = await openServicePreviews(runner, cubicle, box.id);
 	assert.ok(preview, "web's port has no preview");
+
 	// The preview answers 200 only once the server listens.
 	const fetchPreview = async () => {
 		const options = { headers: { "X-Cubicle-Preview-Token": preview.token }, signal: AbortSignal.timeout(pollMs) };
+
 		return (await fetch(preview.url, options)).status;
 	};
+
 	let status = await fetchPreview();
-	for (let poll = 0; poll < polls && status !== 200; poll++) status = await sleep(pollMs).then(fetchPreview);
+
+	for (let poll = 0; poll < polls && status !== 200; poll++) {
+		status = await sleep(pollMs).then(fetchPreview);
+	}
+
 	const crashHealth = async () => (await serviceHealth(runner, box.id)).find(({ name }) => name === "crash");
 	let crash = await crashHealth();
-	for (let poll = 0; poll < polls && crash?.healthy !== false; poll++) crash = await sleep(pollMs).then(crashHealth);
+
+	for (let poll = 0; poll < polls && crash?.healthy !== false; poll++) {
+		crash = await sleep(pollMs).then(crashHealth);
+	}
+
 	t.diagnostic(`preview ${preview.port} answered ${status}; crash: ${JSON.stringify(crash)}`);
 
 	assert.deepEqual(

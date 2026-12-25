@@ -8,6 +8,7 @@ import type { StoredMade } from "../../src/server/store.ts";
 import { cubicle, liveLabels, liveRun } from "./live.ts";
 
 const saved = new Map<string, StoredMade>();
+
 const records = {
 	get: async (key: string) => saved.get(key),
 	set: async (key: string, made: StoredMade) => void saved.set(key, made),
@@ -25,9 +26,12 @@ test("given four makes from one chat at once, Cubicle holds three Boxes of that 
 	const settled = await Promise.allSettled(
 		calls.map((call) => makeForAgent({ ...spec, call, thing: `thing-${call}`, keys, client: cubicle, records })),
 	);
+
 	const atCubicle: string[] = [];
-	for await (const box of cubicle.boxes.list({ labels: { ...liveLabels, "pi-roam-agent": session } }))
+
+	for await (const box of cubicle.boxes.list({ labels: { ...liveLabels, "pi-roam-agent": session } })) {
 		atCubicle.push(box.labels["pi-roam-key"] ?? "");
+	}
 
 	const firstThreeKeys = [
 		`agent-${session}-toolu_live_1`,

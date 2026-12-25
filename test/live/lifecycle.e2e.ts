@@ -10,6 +10,7 @@ import { cubicle, liveKey, liveLabels, runner } from "./live.ts";
 
 // A boot reaches the target a few seconds after Cubicle says running; this polls up to a minute.
 const polls = 12;
+
 const pollMs = 5000;
 
 // live.ts deletes this run's Boxes when the file ends.
@@ -26,7 +27,10 @@ test("given a Box running a service, restart has it running within 20 s and the 
 	const restartMs = Date.now() - restartedAt;
 	let web = await isActive();
 
-	for (let poll = 0; poll < polls && web !== "active\n"; poll++) web = await sleep(pollMs).then(isActive);
+	for (let poll = 0; poll < polls && web !== "active\n"; poll++) {
+		web = await sleep(pollMs).then(isActive);
+	}
+
 	t.diagnostic(`restart took ${restartMs} ms; web is ${web.trim()}`);
 
 	assert.ok(restartMs < restartLimitMs, `restart took ${restartMs} ms`);

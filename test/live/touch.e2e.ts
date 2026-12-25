@@ -12,7 +12,9 @@ import { memoryRecords } from "../fake-cubicle.ts";
 import { cubicle, liveLabels, liveRun, runner } from "./live.ts";
 
 const minute = 60_000;
+
 const madeKey = `${liveRun}-chat`;
+
 // SAFETY: a CubicleBoxId is a thing ID string; the loop only passes it back to `saw`.
 const chatMachine = "chat-box-thing" as CubicleBoxId;
 

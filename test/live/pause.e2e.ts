@@ -11,7 +11,9 @@ import { memoryRecords } from "../fake-cubicle.ts";
 import { cubicle, liveLabels, liveRun, runner } from "./live.ts";
 
 const minute = 60_000;
+
 const madeKey = `${liveRun}-chat`;
+
 // SAFETY: a CubicleBoxId is a thing ID string; the loop only passes it back to `saw`.
 const chatMachine = "chat-box-thing" as CubicleBoxId;
 
@@ -23,6 +25,7 @@ test("given a made Box idle past both windows, a tick pauses it with memory, and
 	const clock = { now: 0 };
 	const clocks = idleClocks({ agentMs: 5 * minute, personMs: 20 * minute }, () => clock.now);
 	const statesSeen: string[] = [];
+
 	const tick = () =>
 		pauseIdle({
 			client: cubicle,

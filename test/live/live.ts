@@ -13,7 +13,9 @@ if (!apiKey) {
 }
 
 export const liveKey = { apiUrl: apiEndpoint(), apiKey };
+
 export const cubicle = new Cubicle(liveKey);
+
 /** Runs the plugin's jobs through the commands API, as the plugin does with an org API key. */
 export const runner = commandsRunner(cubicle);
 
@@ -41,7 +43,13 @@ export async function liveBoxes() {
 /** Snapshots this run made: snapshots carry no labels, so the suite names each one `liveRun`. */
 export async function liveSnapshots() {
 	const left: Snapshot[] = [];
-	for await (const snapshot of cubicle.snapshots.list()) if (snapshot.name === liveRun) left.push(snapshot);
+
+	for await (const snapshot of cubicle.snapshots.list()) {
+		if (snapshot.name === liveRun) {
+			left.push(snapshot);
+		}
+	}
+
 	return left;
 }
 
@@ -50,7 +58,10 @@ async function deleteBox(box: BoxInfo, triesLeft = 30): Promise<void> {
 	try {
 		await cubicle.boxes.delete(box.id);
 	} catch (error) {
-		if (triesLeft === 0 || !(error instanceof CubicleApiError && error.reason === "box_busy")) throw error;
+		if (triesLeft === 0 || !(error instanceof CubicleApiError && error.reason === "box_busy")) {
+			throw error;
+		}
+
 		await sleep(4000);
 		await deleteBox(box, triesLeft - 1);
 	}

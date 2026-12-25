@@ -7,6 +7,7 @@ import type { StoredMade } from "../../src/server/store.ts";
 import { cubicle, liveLabels, liveRun } from "./live.ts";
 
 const saved = new Map<string, StoredMade>();
+
 const records = {
 	get: async (key: string) => saved.get(key),
 	set: async (key: string, made: StoredMade) => {
@@ -16,13 +17,19 @@ const records = {
 		saved.delete(key);
 	},
 };
+
 const record = { project: "live-project", thing: "live-box-thing" };
+
 let snapshot = "";
 
 /** The IDs of this run's Boxes made under `key`. */
 async function madeUnder(key: string) {
 	const ids: string[] = [];
-	for await (const box of cubicle.boxes.list({ labels: { ...liveLabels, "pi-roam-key": key } })) ids.push(box.id);
+
+	for await (const box of cubicle.boxes.list({ labels: { ...liveLabels, "pi-roam-key": key } })) {
+		ids.push(box.id);
+	}
+
 	return ids;
 }
 

@@ -7,18 +7,24 @@ import { wakeGate } from "../../src/server/gate.ts";
 import { cubicle, liveLabels } from "./live.ts";
 
 const oneMinute = 60_000;
+
 const tenSeconds = 10_000;
 
 /** Box `boxId`'s state at each read, every ten seconds for a minute. */
 async function statesOverAMinute(boxId: string) {
 	const states: string[] = [];
 	const minuteOver = AbortSignal.timeout(oneMinute);
+
 	try {
-		for await (const _ of setInterval(tenSeconds, undefined, { signal: minuteOver }))
+		for await (const _ of setInterval(tenSeconds, undefined, { signal: minuteOver })) {
 			states.push((await cubicle.boxes.get(boxId, { signal: minuteOver })).state);
+		}
 	} catch (error) {
-		if (!minuteOver.aborted) throw error;
+		if (!minuteOver.aborted) {
+			throw error;
+		}
 	}
+
 	return new Set(states);
 }
 

@@ -8,10 +8,14 @@ import { barePreviewUrl } from "../../src/server/preview.ts";
 import { cubicle, liveLabels, runner } from "./live.ts";
 
 const webPort = 8080;
+
 // The server answers a few seconds after it starts; this polls up to a minute.
 const polls = 12;
+
 const pollMs = 5000;
+
 const answered = 200;
+
 const refused = 401;
 
 // live.ts deletes this run's Boxes when the file ends.

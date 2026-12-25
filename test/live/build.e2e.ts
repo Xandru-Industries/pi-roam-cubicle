@@ -19,9 +19,11 @@ const helloWorld = { repo: "octocat/Hello-World", branch: "master", size: "small
 function newBuild({ id, snapshot, jobRunner = runner }: { id: string; snapshot: string; jobRunner?: BoxRunner }) {
 	const build: ProjectBuild = { phase: "making", id, builder: "", snapshot: "", log: "" };
 	const saved = { build, snapshot };
+
 	const save = async (next: ProjectBuild, newSnapshot = saved.snapshot) => {
 		Object.assign(saved, { build: next, snapshot: newSnapshot });
 	};
+
 	return { build, snapshot, saved, save, runner: jobRunner };
 }
 
@@ -31,13 +33,16 @@ if [ -e .agents/setup ]`;
 
 /** A second live client whose commands get `failingSetup` in the build's clone script; every other call is unchanged. */
 const failingClient = new Cubicle(liveKey);
+
 const exec = failingClient.boxes.exec.bind(failingClient.boxes);
+
 failingClient.boxes.exec = (box, argv, options) =>
 	exec(
 		box,
 		argv.map((arg) => arg.replace("if [ -e .agents/setup ]", failingSetup)),
 		options,
 	);
+
 const failingRunner = commandsRunner(failingClient);
 
 // The last ready build, which Check branch compares with and the failing build must keep.

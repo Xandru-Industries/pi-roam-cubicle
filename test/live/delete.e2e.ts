@@ -22,12 +22,16 @@ async function stagePlugin() {
 	const dir = await mkdtemp(join(tmpdir(), "cubicle-live-delete-"));
 
 	for (const entry of await readdir(ROOT)) {
-		if (entry === "node_modules" || entry === "test" || entry.startsWith(".")) continue;
+		if (entry === "node_modules" || entry === "test" || entry.startsWith(".")) {
+			continue;
+		}
+
 		await cp(join(ROOT, entry), join(dir, entry), { recursive: true });
 	}
 
-	for (const dependency of ["@cubicle-hq", "yaml"])
+	for (const dependency of ["@cubicle-hq", "yaml"]) {
 		await cp(join(ROOT, "node_modules", dependency), join(dir, "node_modules", dependency), { recursive: true });
+	}
 
 	return dir;
 }
@@ -37,7 +41,10 @@ const stateOf = (id: string) =>
 	cubicle.boxes.get(id).then(
 		(box) => box.state,
 		(error) => {
-			if (error instanceof CubicleApiError && error.status === 404) return "gone";
+			if (error instanceof CubicleApiError && error.status === 404) {
+				return "gone";
+			}
+
 			throw error;
 		},
 	);
@@ -51,11 +58,13 @@ test("given a Box attached at Pi, Delete on its page leaves no Box at Cubicle an
 
 	try {
 		const principal = await owner(server, ctx);
+
 		const machineName = await server.host.root(
 			async (c) => {
 				const pi = await (await c.get(Things, {})).pi({}, c);
 				// The API key goes into Pi's file vault, which seeds after the server starts.
 				await until((await c.get(OneThing, { kind: FileVaultKind.name })).thing, (v) => v !== "", c);
+
 				// SAFETY: the store seeds the active account with the CubicleAccount thing's id.
 				const account = (await (await c.get(CubicleStore, {})).meta.get("default", c))
 					?.activeAccount as CubicleAccountId;
@@ -77,6 +86,7 @@ test("given a Box attached at Pi, Delete on its page leaves no Box at Cubicle an
 			ctx,
 			{ principal },
 		);
+
 		const state = await stateOf(box.id);
 		t.diagnostic(`Cubicle reads ${state}; Pi Roam names the machine ${machineName}`);
 

@@ -13,8 +13,11 @@ import { memoryRecords } from "../fake-cubicle.ts";
 import { cubicle, liveLabels, liveRun, runner } from "./live.ts";
 
 const minute = 60_000;
+
 const recordedKey = `${liveRun}-recorded`;
+
 const unrecordedKey = `${liveRun}-unrecorded`;
+
 // SAFETY: a CubicleBoxId is a thing ID string; the loop only passes it back to `saw`.
 const chatMachine = "chat-box-thing" as CubicleBoxId;
 
@@ -23,7 +26,10 @@ const stateOf = (id: string) =>
 	cubicle.boxes.get(id).then(
 		(box) => box.state,
 		(error) => {
-			if (error instanceof CubicleApiError && error.status === 404) return "gone";
+			if (error instanceof CubicleApiError && error.status === 404) {
+				return "gone";
+			}
+
 			throw error;
 		},
 	);
@@ -33,8 +39,10 @@ test("given a paused made Box last used 8 days ago and a paused one with the lab
 	// This run's ID stands in for the Pi's install ID, so the loop sees no other Box.
 	const madeUnder = (key: string) => {
 		const labels = { ...liveLabels, "pi-roam-made": liveRun, "pi-roam-key": key };
+
 		return cubicle.boxes.create({ size: "small", baseImage: "debian-cloud", labels });
 	};
+
 	const [recorded, unrecorded] = await Promise.all([madeUnder(recordedKey), madeUnder(unrecordedKey)]);
 	await Promise.all([recorded.id, unrecorded.id].map((id) => cubicle.boxes.pause(id)));
 	const eightDaysMs = 8 * 24 * 60 * minute;

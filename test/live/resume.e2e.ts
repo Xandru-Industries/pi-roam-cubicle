@@ -15,15 +15,23 @@ import { memoryRecords } from "../fake-cubicle.ts";
 import { cubicle, liveLabels, liveRun, runner } from "./live.ts";
 
 const minute = 60_000;
+
 const madeKey = `${liveRun}-chat`;
+
 // SAFETY: a CubicleBoxId is a thing ID string; the loop only passes it back to `saw`.
 const chatMachine = "chat-box-thing" as CubicleBoxId;
+
 const dummyToken = "dummy-token-for-the-live-suite";
+
 const resumeMarker = "/home/cubicle/resume-ran";
+
 const commandLimitSeconds = 30;
+
 // The unit runs once the boot reaches multi-user, a few seconds after Cubicle says running; this waits up to a minute.
 const markerPolls = 12;
+
 const markerPollMs = 5000;
+
 // Left without the executable bit, as a repo may commit it; the unit sets the bit.
 const writeResume = `mkdir -p /home/cubicle/repo/.agents
 printf '#!/bin/sh\\ndate > ${resumeMarker}\\n' > /home/cubicle/repo/.agents/resume`;

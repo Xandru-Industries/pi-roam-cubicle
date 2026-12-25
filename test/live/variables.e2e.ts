@@ -12,10 +12,15 @@ import { parseServices } from "../../src/server/services.ts";
 import { cubicle, liveLabels, liveRun, runner } from "./live.ts";
 
 const greetingFile = "/home/cubicle/greeting";
+
 const servicesFile = `services:\n  greet:\n    command: echo "$GREETING" > ${greetingFile}; exec sleep 600\n`;
+
 const greeting = { name: "GREETING", value: "hello from pi-roam" };
+
 const commandLimitSeconds = 30;
+
 const polls = 12;
+
 const pollMs = 5000;
 
 // live.ts deletes this run's Boxes when the file ends.
@@ -28,11 +33,18 @@ test("given a service started before the variables, writing them restarts it wit
 	await onBox("sudo systemctl start cubicle-pi.target");
 	await writeVariables(runner, box.id, [greeting]);
 	let printed = await onBox(`cat ${greetingFile}`);
-	for (let poll = 0; poll < polls && printed.trim() !== greeting.value; poll++)
+
+	for (let poll = 0; poll < polls && printed.trim() !== greeting.value; poll++) {
 		printed = await sleep(pollMs).then(() => onBox(`cat ${greetingFile}`));
+	}
+
 	const inLoginShell = await onBox("bash -lc 'echo $GREETING'");
 	const recordedArgvs: string[] = [];
-	for await (const command of cubicle.boxes.commands(box.id).list()) recordedArgvs.push(command.argv.join(" "));
+
+	for await (const command of cubicle.boxes.commands(box.id).list()) {
+		recordedArgvs.push(command.argv.join(" "));
+	}
+
 	const argvsWithTheValue = recordedArgvs.filter((argv) => argv.includes(greeting.value)).length;
 	t.diagnostic(`service printed ${JSON.stringify(printed)}; login shell ${JSON.stringify(inLoginShell)}`);
 	t.diagnostic(`${recordedArgvs.length} recorded commands, ${argvsWithTheValue} holding the value`);
@@ -46,12 +58,14 @@ test("given a service started before the variables, writing them restarts it wit
 test("given a deleted project's Environment on its Box, forgetting keeps it while the Box stays and deletes it once the Box goes", async (t) => {
 	const environment = `pi-roam-live-${liveRun}-project`;
 	await cubicle.environments.create(environment);
+
 	const box = await cubicle.boxes.create({
 		size: "small",
 		baseImage: "debian-cloud",
 		labels: liveLabels,
 		environment,
 	});
+
 	// If the test stops early: the Box first, as an Environment can't go while a Box uses it.
 	t.after(async () => {
 		await cubicle.boxes.delete(box.id).catch(() => {});
@@ -64,13 +78,16 @@ test("given a deleted project's Environment on its Box, forgetting keeps it whil
 		() => "passed",
 		(error: Error) => error.message,
 	);
+
 	const kept = (await cubicle.environments.get(environment)).name;
 	await cubicle.boxes.delete(box.id);
 	await forgetProject({ client: cubicle, project, boxesLeft: 0 });
+
 	const afterBoxGone = await cubicle.environments.get(environment).then(
 		() => "still there",
 		(error: CubicleApiError) => error.status,
 	);
+
 	t.diagnostic(`while the Box stayed: ${whileBoxLeft}; after it went: ${afterBoxGone}`);
 
 	assert.deepEqual(

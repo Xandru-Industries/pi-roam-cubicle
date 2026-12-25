@@ -45,7 +45,10 @@ test("given a memory snapshot of a small Box with an Environment, New Box from t
 		);
 	} finally {
 		// An Environment can't go while a Box uses it; live.ts deletes the Boxes when the file ends.
-		for (const box of await liveBoxes()) await cubicle.boxes.update(box.id, { environment: null });
+		for (const box of await liveBoxes()) {
+			await cubicle.boxes.update(box.id, { environment: null });
+		}
+
 		await cubicle.environments.delete(environment);
 	}
 });

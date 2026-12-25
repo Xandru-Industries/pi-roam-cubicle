@@ -10,6 +10,7 @@ import { buildProject } from "../../src/server/project.ts";
 import { cubicle, liveLabels as labels, liveRun, runner } from "./live.ts";
 
 const appJson = process.env.CUBICLE_LIVE_GITHUB_APP;
+
 const needsApp = { skip: appJson ? false : "set CUBICLE_LIVE_GITHUB_APP to a GitHub App installed on a private repo" };
 
 test(
@@ -23,13 +24,16 @@ test(
 			repo: string;
 			privateKey: string;
 		};
+
 		const token = await repoToken(app, app.repo);
 		const project = { repo: app.repo, branch: "", size: "small", image: "debian-cloud" } as const;
 		const build: ProjectBuild = { phase: "making", id: liveRun, builder: "", snapshot: "", log: "" };
 		const saved = { build, snapshot: "" };
+
 		const save = async (next: ProjectBuild, newSnapshot = saved.snapshot) => {
 			Object.assign(saved, { build: next, snapshot: newSnapshot });
 		};
+
 		const prepare = (builderId: string) => handToken(runner, builderId, token);
 
 		// live.ts deletes this run's Boxes and snapshots when the file ends.
