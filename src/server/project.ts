@@ -15,10 +15,12 @@ import {
 	str,
 } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import { Secrets } from "@earendil-works/pi-roam/v1/server/secrets";
 import { CubicleProject, CubicleProjectId, type ProjectBuild, type ProjectSettings } from "../contract.ts";
 import { boxesPlugin } from "../plugin.ts";
 import { cubicleApi } from "./api.ts";
 import type { CubicleClient } from "./client.ts";
+import { pemOf } from "./github.ts";
 import { run } from "./on-box.ts";
 import { CubicleStore } from "./store.ts";
 
@@ -40,10 +42,18 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 		implement: ({ thing, self }) => {
 			const store = self.get(CubicleStore, {});
 			const builds = self.get(ProjectBuilds, {});
+			const secrets = self.get(Secrets, {});
 			const value = store.projects.at(thing);
 			return {
 				settings: () => value,
 				change: (change, ctx) => store.setProject({ thing, change }, ctx),
+				setGithubKey: async ({ privateKey }, ctx) => {
+					const replaced = (await store.projects.get(thing, ctx))?.githubKey;
+					const value = new TextEncoder().encode(pemOf(privateKey));
+					await store.setProject({ thing, change: {}, githubKey: await secrets.put({ thing, value }, ctx) }, ctx);
+					if (replaced) await secrets.remove({ thing, token: replaced }, ctx);
+					return null;
+				},
 				build: async (_args, ctx) => {
 					if (!(await store.projects.get(thing, ctx))?.repo)
 						throw invalid("args", "cubicle: set the project's repository first");

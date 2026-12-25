@@ -3,6 +3,7 @@
 // gateway, so the move onto the Box fails, as it does for a Pi signed in with an org API key.
 
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
 import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,6 +33,7 @@ import { type ChatStep, CubicleChatBox, CubicleChats } from "../src/own.ts";
 import { CubicleAccess } from "../src/server/access.ts";
 import { CubicleStore, type StoredMade } from "../src/server/store.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
+import { fakeGithub } from "./fake-github.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: "acme" }, permissions: [] };
@@ -39,14 +41,17 @@ const projectSnapshot = "snapshot-of-hello-world";
 const projectEnvironment = "hello-world";
 const readyBuild = { phase: "ready", id: "build-1", builder: "", snapshot: "", log: "" } as const;
 
+type Closable = { close(): Promise<void> };
 /** What a test opened, closed after it. */
-const opened: { server?: TestServer; chat?: TestHarness; staged?: string; cubicle?: { close(): Promise<void> } } = {};
+const opened: { server?: TestServer; chat?: TestHarness; staged?: string; cubicle?: Closable; github?: Closable } = {};
 
 afterEach(async () => {
 	await opened.chat?.close(ctx);
 	await opened.server?.close(ctx);
 	await opened.cubicle?.close();
 	await rm(opened.staged ?? "", { recursive: true, force: true });
+	await opened.github?.close();
+	delete process.env.GITHUB_API_URL;
 	delete process.env.CUBICLE_API_URL;
 	delete process.env.CUBICLE_AGENT_IDLE_SECONDS;
 	delete process.env.CUBICLE_PERSON_IDLE_SECONDS;
@@ -63,8 +68,11 @@ async function stagePlugin() {
 	return dir;
 }
 
+/** A GitHub App the project's git uses, when a test gives one. */
+type GithubSetup = { githubApp?: { repo: string; appId: string; installationId: string; privateKey: string } };
+
 /** A chat below Pi whose project at Pi gives each chat a Box, from a built snapshot with Environment `projectEnvironment`. */
-async function chatInProject({ environmentsAtCubicle }: { environmentsAtCubicle: string[] }) {
+async function chatInProject({ environmentsAtCubicle, githubApp }: { environmentsAtCubicle: string[] } & GithubSetup) {
 	const fake = await fakeCubicle({ connection, environments: environmentsAtCubicle });
 	opened.cubicle = fake;
 	process.env.CUBICLE_API_URL = fake.url;
@@ -88,6 +96,11 @@ async function chatInProject({ environmentsAtCubicle }: { environmentsAtCubicle:
 				.thing as CubicleProjectId;
 			const settings = await c.get(CubicleProject.contract, { workspace: pi, thing });
 			await settings.change!({ perChat: true, environment: projectEnvironment }, c);
+			if (githubApp) {
+				const { repo, appId: githubAppId, installationId: githubInstallation, privateKey } = githubApp;
+				await settings.change!({ repo, githubAppId, githubInstallation }, c);
+				await settings.setGithubKey!({ privateKey }, c);
+			}
 			await store.setBuild({ thing, build: readyBuild, snapshot: projectSnapshot }, c);
 			return thing;
 		},
@@ -127,6 +140,25 @@ test("given a chat's first two requests, Cubicle holds one Box from the project 
 	const record = await madeRecord(firstKey);
 	assert.equal(record?.boxId, fake.made[0]?.id);
 	assert.notEqual(record?.thing, "");
+});
+
+test("given a project with a GitHub App, the chat's first request leaves a token for the repo on its Box for git", async () => {
+	const tokenFromGithub = "ghs_token_for_hello_world";
+	const github = await fakeGithub({ token: tokenFromGithub });
+	opened.github = github;
+	process.env.GITHUB_API_URL = github.url;
+	const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+	const appKey = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+	const githubApp = { repo: "octocat/Hello-World", appId: "1234567", installationId: "89012345", privateKey: appKey };
+	const { fake, sendMessage } = await chatInProject({ environmentsAtCubicle: [projectEnvironment], githubApp });
+
+	await sendMessage();
+
+	assert.deepEqual(
+		github.requests.map(({ body }) => body.repositories),
+		[["Hello-World"]],
+	);
+	assert.deepEqual([...fake.files], [[`${fake.made[0]?.id}:/run/cubicle-pi/git-token`, tokenFromGithub]]);
 });
 
 test("given a make that failed on a missing Environment, the next request makes the chat's Box under its second key", async () => {

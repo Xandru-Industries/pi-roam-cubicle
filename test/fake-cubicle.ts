@@ -56,6 +56,8 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 	let pausesToRefuse = options.pausesRefusedAsStarting ?? 0;
 	const made: FakeBox[] = [];
 	const commands: string[][] = [];
+	/** What the plugin wrote through the files API, by `<box id>:<path>`. */
+	const files = new Map<string, string>();
 	/** The ID of each Box the plugin started, in order. */
 	const starts: string[] = [];
 	const createsByIdempotencyKey = new Map<string, FakeBox>();
@@ -104,7 +106,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			return res.writeHead(204).end();
 		}
 
-		const [, method, id, action] = /^(GET|POST|PATCH|DELETE) \/v1\/boxes\/([^/]+)\/?(\w*)$/.exec(route) ?? [];
+		const [, method, id, action] = /^(GET|POST|PUT|PATCH|DELETE) \/v1\/boxes\/([^/]+)\/?(\w*)$/.exec(route) ?? [];
 		const box = boxes.find((each) => each.id === id);
 		if (box && method === "GET") {
 			json(200, { labels: {}, ...box, org: { name: org }, memorySaved: false, failure: null });
@@ -140,6 +142,11 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			commands.push(argv);
 			return json(200, { id: randomUUID(), argv, state: "complete", exitCode: 0, stdout: "", stderr: "" });
 		}
+		if (box && method === "PUT" && action === "files") {
+			const path = url.searchParams.get("path") ?? "";
+			files.set(`${box.id}:${path}`, await text(req));
+			return json(200, { name: path.split("/").at(-1), path, type: "file", mode: "0600" });
+		}
 		if (box && method === "POST" && action === "snapshots") {
 			const { name, includeMemory } = JSON.parse(await text(req));
 			const snapshot = { id: randomUUID(), name, includeMemory };
@@ -167,6 +174,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		snapshots,
 		made,
 		commands,
+		files,
 		starts,
 		refuseDeletes(count: number) {
 			deletesToRefuse = count;
