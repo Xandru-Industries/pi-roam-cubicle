@@ -792,6 +792,7 @@ it("given a small Box, choosing Medium and Change size resizes it to default and
 		size: constant("small"),
 		boxState: constant("running"),
 		resize: async (args: { size: string }) => resizes.push(args),
+		deletion: async () => null,
 	};
 	const props = { held: { can: { edit } }, readOnly: false, workspace: pi, thing: ids.thing("box") };
 	// SAFETY: BoxSettings reads only the edit members given here.
@@ -802,4 +803,27 @@ it("given a small Box, choosing Medium and Change size resizes it to default and
 	await page.user.click(page.screen.getByRole("button", { name: "Change size" }));
 
 	await waitFor(() => assert.deepEqual(resizes, [{ size: "default" }]));
+});
+
+it("given a Box unused until 27 December, its page says when it's deleted, and Keep this Box keeps it", async () => {
+	const keeps: { keep: boolean }[] = [];
+	const unusedUntil27December = { keep: false, deleteAfter: "2026-12-27T10:00:00.000Z" };
+	const kept = { keep: true, deleteAfter: "" };
+	const edit = {
+		boxId: constant("chat-box-id"),
+		boxState: constant("paused"),
+		deletion: async () => (keeps.length ? kept : unusedUntil27December),
+		keep: async (args: { keep: boolean }) => keeps.push(args),
+	};
+	const props = { held: { can: { edit } }, readOnly: false, workspace: pi, thing: ids.thing("box") };
+	// SAFETY: BoxSettings reads only the edit members given here.
+	page.render(<BoxSettings {...(props as unknown as Parameters<typeof BoxSettings>[0])} />);
+
+	const deletedOn = new Date(unusedUntil27December.deleteAfter).toLocaleDateString();
+	assert.ok(await page.screen.findByText(`Unused until ${deletedOn}, this Box is deleted`, { exact: false }));
+	await page.user.click(page.screen.getByRole("button", { name: "Keep this Box" }));
+
+	assert.ok(await page.screen.findByText("Kept: this Box isn't deleted for being unused."));
+	assert.deepEqual(keeps, [{ keep: true }]);
+	assert.ok(page.screen.getByRole("button", { name: "Stop keeping" }));
 });

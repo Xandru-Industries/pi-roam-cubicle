@@ -260,6 +260,10 @@ export const CubicleBox = boxesPlugin.thing("box", {
 		resize: method(obj({ size: BoxSize }), nul()),
 		/** Permanently deletes the remote Box on Cubicle. */
 		deleteRemote: method(obj({}), nul()),
+		/** For a Box the plugin made: whether it's kept, else when the sweep deletes it as unused ("" before the loop saw it). */
+		deletion: method(obj({}), union([obj({ keep: bool(), deleteAfter: str() }), nul()])),
+		/** Spares a Box the plugin made from the sweep, or stops sparing it (PRD D7). */
+		keep: method(obj({ keep: bool() }), nul()),
 	},
 	ticks: {
 		desktop: {
@@ -293,6 +297,8 @@ export const CubicleBox = boxesPlugin.thing("box", {
 				"snapshot",
 				"resize",
 				"deleteRemote",
+				"deletion",
+				"keep",
 			],
 		},
 	},

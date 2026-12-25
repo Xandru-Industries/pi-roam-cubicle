@@ -19,6 +19,7 @@ import type { CubicleClient } from "./client.ts";
 import type { WakeGate } from "./gate.ts";
 import type { IdleClocks } from "./leases.ts";
 import { run } from "./on-box.ts";
+import type { StoredMade } from "./store.ts";
 
 const tickMs = 30_000;
 const touchAfterMs = 10 * 60_000;
@@ -29,6 +30,10 @@ const unusedMs = 7 * 24 * 60 * 60_000;
 export const sweepEveryMs = 60 * 60_000;
 /** Refused pauses in a row before one is reported (R2.8). */
 const refusalsReported = 3;
+
+/** When the sweep deletes `record`'s Box: 7 days after its last use; "" when kept, or before the loop first saw it. */
+export const deleteAfter = ({ keep, lastUsedAt }: StoredMade) =>
+	keep || lastUsedAt === "" ? "" : new Date(Date.parse(lastUsedAt) + unusedMs).toISOString();
 
 export type PauseTick = {
 	client: CubicleClient;

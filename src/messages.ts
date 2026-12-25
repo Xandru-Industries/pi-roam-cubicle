@@ -220,6 +220,11 @@ export const messages = boxesPlugin.messages({
 		snapshotCreated: "Snapshot created.",
 		changeSize: "Change size",
 		changeSizeHint: "The Box restarts at the new size and loses what was in memory. Its ID, disk and links stay.",
+		deletesOn: (date: string) =>
+			`Unused until ${date}, this Box is deleted with any work not pushed. A new message makes the chat a new Box.`,
+		kept: "Kept: this Box isn't deleted for being unused.",
+		keepBox: "Keep this Box",
+		stopKeeping: "Stop keeping",
 		cancel: "Cancel",
 
 		// Project settings
