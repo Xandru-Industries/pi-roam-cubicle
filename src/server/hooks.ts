@@ -9,6 +9,7 @@ import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earend
 import {
 	BoxReadiness,
 	type BoxReadinessCheck,
+	BoxSecrets,
 	BoxServices,
 	type BoxView,
 	CubicleBoxHooks,
@@ -27,9 +28,14 @@ const retryMs = 500;
 /** Each readiness command's limit on the Box. */
 const commandSeconds = 30;
 
-/** Serves `BoxReadiness`, `BoxServices` and `CubicleBoxHooks` on `host`. */
+/** Serves `BoxReadiness`, `BoxServices`, `BoxSecrets` and `CubicleBoxHooks` on `host`. */
 export function serveHooks(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(BoxServices, { compose: (table) => table.map(({ plugin, value }) => ({ plugin, services: value })) });
+	// Reversed, so the first secret for a service is the one the map keeps.
+	host.serve(BoxSecrets, {
+		compose: (table) =>
+			new Map(table.flatMap(({ value }) => value.map((each) => [each.service, each] as const)).reverse()),
+	});
 	host.serve(BoxReadiness, {
 		compose(table) {
 			const checks = new Map<string, BoxReadinessCheck>();

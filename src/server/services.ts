@@ -114,9 +114,13 @@ Description=Services from the repo's .amp/services.yaml
 WantedBy=multi-user.target
 `;
 
+/** Where a Box keeps other plugins' secrets for their services, one `<service>.env` each: tmpfs, so never on disk. */
+export const secretsFolder = "/run/cubicle-pi/secrets";
+
 // A service's script: a login shell, so it reads the Box's Environment from /etc/profile.d as Amp's services do; a delay
-// that doubles, up to a minute, while it keeps exiting within 30 s (systemd 252 has no RestartSteps); the command.
-export function serviceScript({ command, cwd, port, env }: Service) {
+// that doubles, up to a minute, while it keeps exiting within 30 s (systemd 252 has no RestartSteps); the command. Its
+// secrets, if another plugin gave any, come before the delay.
+export function serviceScript({ name, command, cwd, port, env }: Service) {
 	const exports = Object.entries(env);
 
 	if (port !== undefined) {
@@ -124,7 +128,9 @@ export function serviceScript({ command, cwd, port, env }: Service) {
 	}
 
 	return `#!/bin/bash -l
-${exports.map(([key, value]) => `export ${key}=${quoted(value)}\n`).join("")}state="$RUNTIME_DIRECTORY/last-start"
+${exports.map(([key, value]) => `export ${key}=${quoted(value)}\n`).join("")}secrets=${secretsFolder}/${name}.env
+[ ! -e "$secrets" ] || { set -a; . "$secrets"; set +a; }
+state="$RUNTIME_DIRECTORY/last-start"
 read -r last delay 2>/dev/null < "$state" || last=0 delay=0
 if [ $(($(date +%s) - last)) -lt 30 ]; then delay=$((delay > 30 ? 60 : delay ? delay * 2 : 1)); else delay=0; fi
 sleep "$delay"

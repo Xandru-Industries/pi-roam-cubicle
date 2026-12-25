@@ -1,5 +1,5 @@
-// The plugin staged as a Pi loads it, a stand-in plugin that registers a readiness check and a service through
-// the public `contract.server`, and a Pi signed in to Cubicle with one Box attached, for the Box hooks' tests.
+// The plugin staged as a Pi loads it, a stand-in plugin that registers a readiness check, a service and its secret
+// through the public `contract.server`, and a Pi signed in to Cubicle with one Box attached, for the Box hooks' tests.
 
 import assert from "node:assert/strict";
 import { cp, mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
@@ -37,12 +37,14 @@ export async function stagePlugin() {
 	return plugin;
 }
 
-/** The stand-in's service. */
+/** The stand-in's service, and the secret it gives that service. */
 export const standInService = { name: "standin-agent", command: "exec standin-agent --serve" };
+
+export const standInSecret = { STANDIN_TOKEN: "standin-token-value" };
 
 /**
  * Stages, beside `plugin`, a stand-in whose check `readyCheck` passes once `readyCommand` exits 0 on the Box, and which
- * contributes `standInService`.
+ * contributes `standInService` with `standInSecret`.
  */
 export async function stageStandIn(
 	plugin: string,
@@ -81,13 +83,14 @@ export async function stageStandIn(
 	await writeFile(
 		join(standIn, "src/server.ts"),
 		`import { defineFacet } from "@earendil-works/pi-roam/v1";
-import { BoxReadiness, BoxServices } from "@cubicle-hq/pi-roam-cubicle/contract.server";
+import { BoxReadiness, BoxSecrets, BoxServices } from "@cubicle-hq/pi-roam-cubicle/contract.server";
 export default defineFacet((_host, self) => {
 	self.contribute(BoxReadiness, [{
 		name: ${JSON.stringify(readyCheck)},
 		check: async (_box, run) => (await run(${JSON.stringify(readyCommand)})).exitCode === 0,
 	}]);
 	self.contribute(BoxServices, [${JSON.stringify(standInService)}]);
+	self.contribute(BoxSecrets, [{ service: "${standInService.name}", values: async () => (${JSON.stringify(standInSecret)}) }]);
 });`,
 	);
 
