@@ -2,12 +2,22 @@
 
 import { join } from "node:path";
 import { CubicleApiError } from "@cubicle-hq/sdk";
-import { type Ctx, invalid, type PiRoamPrincipal, type Self } from "@earendil-works/pi-roam/v1";
+import {
+	type Ctx,
+	invalid,
+	obj,
+	opt,
+	type PiRoamPrincipal,
+	type Schema,
+	type Self,
+	str,
+} from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import type { BoxOptions, BoxSize, CubicleAccountId, SnapshotQuota } from "../contract.ts";
 import { IMAGES, SIZES } from "../contract.ts";
 import { messages } from "../messages.ts";
+import { fits } from "../shared/fits.ts";
 import { apiEndpoint, type CubicleClient, type CubicleClientFactory, defaultClientFactory } from "./client.ts";
 import { type BoxRunner, commandsRunner } from "./runner.ts";
 import { CubicleStore, emptyAccount, type StoredAccount } from "./store.ts";
@@ -122,23 +132,42 @@ export async function canExec(client: CubicleClient, account: StoredAccount): Pr
 	return can;
 }
 
-/** A JSON request the SDK has no method for; a refusal throws the SDK's `CubicleApiError`. */
-export async function raw<T>(key: CubicleKey, method: "GET" | "POST", path: string, body?: object): Promise<T> {
-	const response = await fetch(`${key.apiUrl}${path}`, {
+/** A refusal's JSON: its code, message and reason, and any other field as its detail. */
+const Refusal = obj(
+	{ error: opt(obj({ code: opt(str()), message: opt(str()), reason: opt(str()) }, { open: true })) },
+	{ open: true },
+);
+
+/**
+ * A JSON request the SDK has no method for, its answer checked against `answer`; only a POST sends `body`. A refusal
+ * throws the SDK's `CubicleApiError`, as does an answer `answer` doesn't fit.
+ */
+export async function raw<S extends Schema>(
+	key: CubicleKey,
+	method: "GET" | "POST",
+	path: string,
+	answer: S,
+	body?: { size: BoxSize },
+) {
+	const init = {
 		method,
-		redirect: "error",
+		redirect: "error" as const,
 		headers: { authorization: `Bearer ${key.apiKey}`, "content-type": "application/json" },
-		body: body ? JSON.stringify(body) : null,
-	});
+	};
 
-	const data = await response.json().catch(() => ({}));
+	const response = await fetch(
+		`${key.apiUrl}${path}`,
+		method === "POST" && body ? { ...init, body: JSON.stringify(body) } : init,
+	);
 
-	// SAFETY: Cubicle answers each route with the JSON shape the caller names as T.
-	if (response.ok) {
-		return data as T;
+	const data: unknown = await response.json().catch(() => ({}));
+
+	if (response.ok && fits(answer, data)) {
+		return data;
 	}
 
-	const { code = "http_error", message = response.statusText, reason, ...detail } = data.error ?? {};
+	const refusal = fits(Refusal, data) ? data.error : undefined;
+	const { code = "http_error", message = response.statusText, reason, ...detail } = refusal ?? {};
 	throw new CubicleApiError(response.status, code, message, reason, detail, undefined);
 }
 
@@ -197,7 +226,7 @@ export async function boxOptions(client: CubicleClient, org: string): Promise<Bo
 
 /** Boots a Box fresh from disk, dropping its memory, and waits until it runs; its disk, previews and Environment stay. */
 export async function restart(client: CubicleClient, key: CubicleKey, boxId: string, signal?: AbortSignal) {
-	await raw(key, "POST", `/v1/boxes/${encodeURIComponent(boxId)}/restart`);
+	await raw(key, "POST", `/v1/boxes/${encodeURIComponent(boxId)}/restart`, obj({}, { open: true }));
 
 	return client.boxes.waitUntilReady(boxId, { signal });
 }
@@ -207,7 +236,7 @@ type Resize = { boxId: string; size: BoxSize; signal?: AbortSignal | undefined }
 /** Resizes a Box in place, losing its memory; a running Box boots again, a paused one stays paused. */
 export async function resize(client: CubicleClient, key: CubicleKey, { boxId, size, signal }: Resize) {
 	const path = `/v1/boxes/${encodeURIComponent(boxId)}/resize`;
-	const { state } = await raw<{ state: string }>(key, "POST", path, { size });
+	const { state } = await raw(key, "POST", path, obj({ state: opt(str()) }, { open: true }), { size });
 
 	return state === "paused" ? client.boxes.get(boxId, { signal }) : client.boxes.waitUntilReady(boxId, { signal });
 }

@@ -29,6 +29,7 @@ import {
 	ProjectSettings,
 } from "../contract.ts";
 import { boxesPlugin } from "../plugin.ts";
+import { fits } from "../shared/fits.ts";
 
 export const ManagedIdentity = obj({
 	writer: opt(obj({ token: str(), expiresAt: str() })),
@@ -218,16 +219,18 @@ export const madeRecord = (fields: Pick<StoredMade, "boxId" | "org" | "project" 
 	keep: false,
 });
 
+/** What made v1 held: only the Box, org, project and thing. */
+const MadeV1 = obj({ boxId: str(), org: str(), project: str(), thing: str() });
+
 const Made = boxesPlugin.document("made", {
 	schema: StoredMade,
 	version: 2,
 	migrate(old, from) {
-		if (from !== 1) {
+		if (from !== 1 || !fits(MadeV1, old)) {
 			throw new Error("Unsupported Cubicle made version");
 		}
 
-		// SAFETY: made v1 held only the Box, org, project and thing; Chord checks the result against v2.
-		return madeRecord(old as Parameters<typeof madeRecord>[0]);
+		return madeRecord(old);
 	},
 	keyed: true,
 	persist: true,
@@ -248,16 +251,18 @@ const MadeChanges = boxesPlugin.document("made-changes", {
 /** `installId` names this Pi on the Boxes it makes; "" until `CubicleStore.installId` first reads it. */
 const StoredMeta = obj({ activeAccount: str(), installId: str() });
 
+/** What meta v1 held: only the active account. */
+const MetaV1 = obj({ activeAccount: str() });
+
 const Meta = boxesPlugin.document("meta", {
 	schema: StoredMeta,
 	version: 2,
 	migrate(old, from) {
-		if (from !== 1) {
+		if (from !== 1 || !fits(MetaV1, old)) {
 			throw new Error("Unsupported Cubicle meta version");
 		}
 
-		// SAFETY: meta v1 held only activeAccount; Chord checks the result against v2.
-		return { ...(old as { activeAccount: string }), installId: "" };
+		return { ...old, installId: "" };
 	},
 	keyed: true,
 	persist: true,

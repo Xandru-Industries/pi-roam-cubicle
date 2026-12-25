@@ -1,7 +1,9 @@
 // Services from the repo's .amp/services.yaml (PRD D10, TDD D11). Each runs as a systemd unit that runs a generated
 // script, so `%` and `;` mean what a shell means (R2.14); the unit restarts it within a second of any exit (R2.13).
 
+import { map, str, unknown } from "@earendil-works/pi-roam/v1";
 import { parse } from "yaml";
+import { fits } from "../shared/fits.ts";
 import type { CubicleClient } from "./client.ts";
 import type { BoxRunner } from "./runner.ts";
 
@@ -13,10 +15,10 @@ export type Service = { name: string; command: string; cwd: string; port: number
 // Amp's fields this plugin reads, though it doesn't use health, portal or portals yet; it names any other as skipped.
 const readFields = new Set(["command", "cwd", "port", "env", "platforms", "health", "portal", "portals"]);
 
-const isMap = (value: unknown): value is Record<string, unknown> =>
-	typeof value === "object" && value !== null && !Array.isArray(value);
+/** A YAML mapping, and a YAML string. */
+const Mapping = map(unknown());
 
-const isText = (value: unknown): value is string => typeof value === "string";
+const Text = str();
 
 const isPort = (value: unknown): value is number =>
 	Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 65535;
@@ -32,7 +34,7 @@ const serviceName = /^[a-z0-9][a-z0-9-]{0,31}$/;
 export function parseServices(text: string) {
 	const file: unknown = parse(text);
 
-	if (!isMap(file) || !isMap(file.services) || Object.keys(file.services).length === 0) {
+	if (!fits(Mapping, file) || !fits(Mapping, file.services) || Object.keys(file.services).length === 0) {
 		throw invalid("it needs a nonempty services mapping");
 	}
 
@@ -44,7 +46,7 @@ export function parseServices(text: string) {
 			throw invalid(`"${name}" isn't a service name: lowercase letters, numbers and hyphens, up to 32`);
 		}
 
-		if (!isMap(fields) || !isText(fields.command) || fields.command.trim() === "") {
+		if (!fits(Mapping, fields) || !fits(Text, fields.command) || fields.command.trim() === "") {
 			throw invalid(`${name} needs a command`);
 		}
 
@@ -59,7 +61,7 @@ export function parseServices(text: string) {
 			continue;
 		}
 
-		if (!isText(cwd) || cwd.startsWith("/") || cwd.split("/").includes("..")) {
+		if (!fits(Text, cwd) || cwd.startsWith("/") || cwd.split("/").includes("..")) {
 			throw invalid(`${name}'s cwd must be a folder inside the repo`);
 		}
 
@@ -67,14 +69,14 @@ export function parseServices(text: string) {
 			throw invalid(`${name}'s port must be a number from 1 to 65535`);
 		}
 
-		if (!isMap(env)) {
+		if (!fits(Mapping, env)) {
 			throw invalid(`${name}'s env must be a mapping`);
 		}
 
 		const kept: Env = {};
 
 		for (const [key, value] of Object.entries(env)) {
-			if (!/^[A-Za-z_]\w*$/.test(key) || /^(PORT|PUBLIC_URL|AMP_THREAD_ID)$/.test(key) || !isText(value)) {
+			if (!/^[A-Za-z_]\w*$/.test(key) || /^(PORT|PUBLIC_URL|AMP_THREAD_ID)$/.test(key) || !fits(Text, value)) {
 				throw invalid(`${name}'s env ${key} must be a string, and not PORT, PUBLIC_URL or AMP_THREAD_ID`);
 			}
 

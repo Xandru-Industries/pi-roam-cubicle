@@ -2,11 +2,12 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { arr, obj, unknown } from "@earendil-works/pi-roam/v1";
 import { boxOptions, raw } from "../../src/server/api.ts";
 import { cubicle, liveKey } from "./live.ts";
 
 test("given the xapids org, the plugin's sizes equal GET /v1/box-sizes, and only small and default are allowed", async () => {
-	const { items: listed } = await raw<{ items: unknown[] }>(liveKey, "GET", "/v1/box-sizes");
+	const { items: listed } = await raw(liveKey, "GET", "/v1/box-sizes", obj({ items: arr(unknown()) }, { open: true }));
 
 	const { sizes } = await boxOptions(cubicle, "");
 
