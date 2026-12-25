@@ -61,7 +61,7 @@ import { messages } from "../messages.ts";
 import { CubicleTarget } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
 import { cubicleApi, restart, restoreSnapshot, type UseCubicle } from "./api.ts";
-import { copy, make, storedRecords } from "./boxes.ts";
+import { copy, type Make, make, nextKey, reset, storedRecords } from "./boxes.ts";
 import type { CubicleClient, CubicleClientFactory } from "./client.ts";
 import { desktopSocket } from "./desktop.ts";
 import { checkProxyEnvironment, describeEnvironment, readEnvironments } from "./environments.ts";
@@ -163,6 +163,8 @@ export const CubicleAccess = boxesPlugin.local("access", {
 		restartBox: method(obj({ machine: CubicleBoxId }), nul()),
 		/** Restores one of a Box's snapshots onto it, and has the loop's next tick hand its git token again. */
 		restoreBox: method(obj({ machine: CubicleBoxId, snapshot: str() }), nul()),
+		/** Swaps a fresh Box from the project snapshot in for the Box made under `key`, then deletes that Box. */
+		resetBox: method(obj({ machine: CubicleBoxId, key: str() }), nul()),
 		/** The agent, and the person when `person`, just used the Box (TDD D7). */
 		used: method(obj({ machine: CubicleBoxId, person: bool() }), nul()),
 		/** A chat's tool call holds the Box awake under `lease` while `held`, or ends its hold (TDD D7). */
@@ -297,6 +299,39 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 
 		const withClient = <T>(accountId: CubicleAccountId | undefined, use: UseCubicle<T>, ctx: Ctx) =>
 			api.withCubicle(ctx, use, accountId);
+
+		/** How to make `machine`'s Box under `key` from `project`'s snapshot, with its git token and service previews. */
+		async function fromProject(
+			made: {
+				client: CubicleClient;
+				account: StoredAccount;
+				machine: CubicleBoxId;
+				project: CubicleProjectId;
+				key: string;
+			},
+			ctx: Ctx,
+		): Promise<Make> {
+			const { client, account, machine, project: thing, key } = made;
+			const project = await store.projects.get(thing, ctx);
+
+			if (!project?.snapshot) throw invalid("args", "cubicle: build the project snapshot first");
+			const { snapshot, size, environment } = project;
+
+			if (environment && account.managed) await checkProxyEnvironment(client, environment, ctx.abortSignal);
+			const installId = await store.installId({}, ctx);
+			const labels = { ...ROAM_LABEL, "pi-roam-made": installId, "pi-roam-project": thing };
+			const hand = { client, secrets, thing, project };
+
+			const prepare = async (boxId: string) => {
+				await handProjectToken(hand, boxId, ctx);
+				await openServicePreviews(client, boxId);
+			};
+
+			const spec = { key, snapshot, size, environment, labels };
+			const record = { project: thing, thing: machine };
+
+			return { client, records: madeRecords(ctx), record, spec, prepare, signal: ctx.abortSignal };
+		}
 
 		async function describeDesktop(
 			client: CubicleClient,
@@ -878,22 +913,8 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 							);
 							info = await created.info();
 						} else if (input.mode === "snapshot") {
-							const project = await store.projects.get(input.project, ctx);
-							if (!project?.snapshot) throw invalid("args", "cubicle: build the project snapshot first");
-							const { snapshot, size, environment } = project;
-							if (environment && account.managed)
-								await checkProxyEnvironment(client, environment, ctx.abortSignal);
-							const installId = await store.installId({}, ctx);
-							const labels = { ...ROAM_LABEL, "pi-roam-made": installId, "pi-roam-project": input.project };
-							const record = { project: input.project, thing: machine };
-							const spec = { key: input.key, snapshot, size, environment, labels };
-							const records = madeRecords(ctx);
-							const hand = { client, secrets, thing: input.project, project };
-							const prepare = async (boxId: string) => {
-								await handProjectToken(hand, boxId, ctx);
-								await openServicePreviews(client, boxId);
-							};
-							info = await make({ client, records, record, spec, prepare, signal: ctx.abortSignal });
+							const { project, key } = input;
+							info = await make(await fromProject({ client, account, machine, project, key }, ctx));
 						} else if (input.mode === "copy") {
 							const labels = { ...ROAM_LABEL, "pi-roam-made": await store.installId({}, ctx) };
 							const { snapshot, key } = input;
@@ -1004,6 +1025,31 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				// The snapshot's /run, if any, holds an old token or none.
 				tokenHands.delete(boxId);
 				await saveBoxFromInfo(machine, info, revision, ctx);
+
+				return null;
+			},
+
+			resetBox: async ({ machine, key }, ctx) => {
+				const { boxId, revision } = await readBox(machine, ctx);
+				const record = await store.made.get(key, ctx);
+
+				if (!record?.project || record.boxId !== boxId)
+					throw invalid("args", "cubicle: only a Box made from a project snapshot can be reset");
+				let next = nextKey(key);
+
+				while (await store.made.get(next, ctx)) next = nextKey(next);
+				// SAFETY: a made record's project names the CubicleProject thing its Box was made for.
+				const project = record.project as CubicleProjectId;
+				const swap = (box: BoxInfo) => saveBoxFromInfo(machine, box, revision, ctx);
+				await withClient(
+					undefined,
+					async (client, account) => {
+						const made = await fromProject({ client, account, machine, project, key: next }, ctx);
+						await reset({ ...made, old: { key, record }, swap });
+					},
+					ctx,
+				);
+				tokenHands.delete(boxId);
 
 				return null;
 			},
