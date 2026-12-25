@@ -20,7 +20,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { MachineSettingsExtras } from "@earendil-works/pi-roam/v1/web/environments";
 import { useEffect, useState } from "react";
-import { BoxSize, type CubicleBox } from "../contract.ts";
+import { type AwakeHolder, BoxSize, type CubicleBox } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { fits } from "../shared/fits.ts";
 import { CopyField, Resources, useBoxOptions } from "./box-components.tsx";
@@ -68,18 +68,23 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 	// The name typed to confirm Delete; undefined until Delete is pressed.
 	const [typedName, setTypedName] = useState<string>();
 	const keeping = useAction(edit);
-	// Its own action, so reading the date as the page opens disables no other control.
+	// Its own action, so reading the date and holders as the page opens disables no other control.
 	const readDeletion = useAction(edit).overlap;
 	const [deletion, setDeletion] = useState<{ keep: boolean; deleteAfter: string } | null>();
+	const [holders, setHolders] = useState<readonly AwakeHolder[]>([]);
 
 	useEffect(() => {
 		if (!edit) {
 			return;
 		}
 
-		void readDeletion((ctx) => edit.deletion({}, ctx)).then(
-			(read) => read.kind === "done" && setDeletion(read.value),
-		);
+		void readDeletion((ctx) => Promise.all([edit.deletion({}, ctx), edit.awakeHolders({}, ctx)])).then((read) => {
+			if (read.kind === "done") {
+				const [openedDeletion, openedHolders] = read.value;
+				setDeletion(openedDeletion);
+				setHolders(openedHolders);
+			}
+		});
 	}, [edit, readDeletion]);
 
 	const [snapshotName, setSnapshotName] = useState("");
@@ -170,6 +175,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 						</div>
 					) : null}
 					<ErrorLine text={keeping.error} />
+					<AwakeHolders holders={holders} />
 					<BoxServices edit={edit} boxState={boxState} readOnly={readOnly} />
 					{held.can.restoring && (
 						<BoxSnapshots key={snapshotNote} restoring={held.can.restoring} boxId={boxId} readOnly={readOnly} />
@@ -422,4 +428,13 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 			<MachineSettingsExtras machine={thing} readOnly={readOnly} workspace={workspace} />
 		</>
 	);
+}
+
+/** Who holds a Box awake with a lease, each until its time: another plugin by name, or a chat's tool call. */
+export function AwakeHolders({ holders }: { holders: readonly AwakeHolder[] }) {
+	const { t } = useMessages(messages);
+
+	return holders.map(({ holder, until }) => (
+		<Text key={holder}>{t("heldAwakeBy", holder || t("aChatsToolCall"), new Date(until).toLocaleTimeString())}</Text>
+	));
 }

@@ -1,17 +1,26 @@
-// Live Box hooks: a stand-in plugin wakes a memory-paused Box through the hooks and waits for its own readiness check.
+// Live Box hooks: a stand-in plugin wakes a memory-paused Box through the hooks and waits for its own readiness check,
+// and a made Box another plugin's lease held awake pauses one lease length after the last renewal.
 
 import assert from "node:assert/strict";
 import { rm } from "node:fs/promises";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/pi-roam/v1";
-import { testServer } from "@earendil-works/pi-roam/v1/testing";
+import { ids, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { CubicleBoxHooks } from "../../src/contract.server.ts";
+import { CubicleBox } from "../../src/contract.ts";
+import { wakeGate } from "../../src/server/gate.ts";
+import { idleClocks } from "../../src/server/leases.ts";
+import { pauseIdle } from "../../src/server/loop.ts";
+import { madeRecord } from "../../src/server/store.ts";
+import { memoryRecords } from "../fake-cubicle.ts";
 import { attachAtPi, stagePlugin, stageStandIn } from "../hooked-pi.ts";
-import { cubicle, liveKey, liveLabels } from "./live.ts";
+import { cubicle, liveKey, liveLabels, liveRun, runner } from "./live.ts";
 
 const readyCheck = "standin.home";
 
 const tenSeconds = 10_000;
+
+const minute = 60_000;
 
 // live.ts deletes this run's Boxes when the file ends.
 test("given a memory-paused Box, a stand-in's wake answers it running and ready within 10 s", async (t) => {
@@ -48,4 +57,39 @@ test("given a memory-paused Box, a stand-in's wake answers it running and ready 
 			await rm(dir, { recursive: true, force: true });
 		}
 	}
+});
+
+test("given a made Box under a 10-minute lease renewed at 4 minutes, it runs at 13 minutes and is paused at 15", async () => {
+	const madeKey = `${liveRun}-leased`;
+	// This run's ID stands in for the Pi's install ID, so the loop sees no other Box.
+	const labels = { ...liveLabels, "pi-roam-made": liveRun, "pi-roam-key": madeKey };
+	const box = await cubicle.boxes.create({ size: "small", baseImage: "debian-cloud", labels });
+	const clock = { now: 0 };
+	const clocks = idleClocks({ agentMs: 5 * minute, personMs: 20 * minute }, () => clock.now);
+	const record = madeRecord({ boxId: box.id, org: "", project: "", thing: ids.thing("leased-box", CubicleBox) });
+	const statesSeen: string[] = [];
+
+	const tick = () =>
+		pauseIdle({
+			client: cubicle,
+			runner,
+			installId: liveRun,
+			clocks,
+			gate: wakeGate(() => clock.now),
+			records: memoryRecords({ [madeKey]: record }).records,
+			saw: async (_machine, seen) => void statesSeen.push(seen.state),
+			refusals: new Map(),
+		});
+
+	clocks.hold(box.id, "standin-lease", 10 * minute, "test.standin");
+	await tick();
+	clock.now += 4 * minute;
+	clocks.renew("standin-lease");
+	clock.now += 9 * minute;
+	await tick();
+	clock.now += 2 * minute;
+	await tick();
+
+	assert.deepEqual(statesSeen, ["running", "running", "paused"]);
+	assert.equal((await cubicle.boxes.get(box.id)).state, "paused");
 });

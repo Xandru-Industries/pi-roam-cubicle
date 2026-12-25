@@ -14,7 +14,7 @@ import { messages } from "../src/messages.ts";
 import { AccountSettings } from "../src/web/account-settings.tsx";
 import { CopyField, Resources } from "../src/web/box-components.tsx";
 import { BoxMake } from "../src/web/box-make.tsx";
-import { BoxSettings } from "../src/web/box-settings.tsx";
+import { AwakeHolders, BoxSettings } from "../src/web/box-settings.tsx";
 import { PreviewIcon } from "../src/web/preview-icon.tsx";
 import { PreviewTab } from "../src/web/preview-tab.tsx";
 import { PreviewHistory, PreviewScreen, PreviewShare, PreviewZoom } from "../src/web/preview-view.tsx";
@@ -810,6 +810,7 @@ it("given a small Box, choosing Medium and Change size resizes it to default and
 		boxState: constant("running"),
 		resize: async (args: { size: string }) => resizes.push(args),
 		deletion: async () => null,
+		awakeHolders: async () => [],
 		services: async () => null,
 	};
 
@@ -832,6 +833,7 @@ it("given a running Box, Restart, Stop and Try it reach the Box, and Try it show
 		boxId: constant("chat-box-id"),
 		boxState: constant("running"),
 		deletion: async () => null,
+		awakeHolders: async () => [],
 		services: async () => null,
 		restart: async () => calls.push("restart"),
 		pause: async (args: { includeMemory: boolean }) => calls.push(args),
@@ -864,6 +866,7 @@ it("given a Box named chat-box, Delete asks for its name and deletes it only onc
 		boxName: constant("chat-box"),
 		boxState: constant("running"),
 		deletion: async () => null,
+		awakeHolders: async () => [],
 		services: async () => null,
 	};
 
@@ -893,6 +896,7 @@ it("given a Box made from the project snapshot, Reset says the ID and links chan
 		boxId: constant("chat-box-id"),
 		boxState: constant("running"),
 		deletion: async () => unusedUntil27December,
+		awakeHolders: async () => [],
 		services: async () => null,
 	};
 
@@ -919,6 +923,7 @@ it("given a Box unused until 27 December, its page says when it's deleted, and K
 		boxId: constant("chat-box-id"),
 		boxState: constant("paused"),
 		deletion: async () => (keeps.length ? kept : unusedUntil27December),
+		awakeHolders: async () => [],
 		keep: async (args: { keep: boolean }) => keeps.push(args),
 		services: async () => null,
 	};
@@ -934,6 +939,22 @@ it("given a Box unused until 27 December, its page says when it's deleted, and K
 	assert.ok(await page.screen.findByText("Kept: this Box isn't deleted for being unused."));
 	assert.deepEqual(keeps, [{ keep: true }]);
 	assert.ok(page.screen.getByRole("button", { name: "Stop keeping" }));
+});
+
+it("given a Box held awake by test.standin and a chat's tool call, the Box page's holders name both with their end times", async () => {
+	const standInUntil = "2026-12-25T10:30:00.000Z";
+	const toolCallUntil = "2026-12-25T10:03:00.000Z";
+
+	const holders = [
+		{ holder: "test.standin", until: standInUntil },
+		{ holder: "", until: toolCallUntil },
+	];
+
+	page.render(<AwakeHolders holders={holders} />);
+
+	const timeOf = (iso: string) => new Date(iso).toLocaleTimeString();
+	assert.ok(await page.screen.findByText(`Kept awake by test.standin until ${timeOf(standInUntil)}`));
+	assert.ok(page.screen.getByText(`Kept awake by a chat's tool call until ${timeOf(toolCallUntil)}`));
 });
 
 it("given web restarting 6 times in 10 minutes and api running, the Box page lists both, with Logs and Restart for web", async () => {

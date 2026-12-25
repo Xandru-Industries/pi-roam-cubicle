@@ -38,6 +38,7 @@ import { reconnectMachine } from "@earendil-works/pi-roam/v1/server/environments
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import {
 	ApprovalLink,
+	AwakeHolder,
 	BeginConnect,
 	ConfigureAccountArgs,
 	ConfigureResult,
@@ -175,8 +176,20 @@ export const CubicleAccess = boxesPlugin.local("access", {
 		resetBox: method(obj({ machine: CubicleBoxId, key: str() }), nul()),
 		/** The agent, and the person when `person`, just used the Box (TDD D7). */
 		used: method(obj({ machine: CubicleBoxId, person: bool() }), nul()),
-		/** A chat's tool call holds the Box awake under `lease` while `held`, or ends its hold (TDD D7). */
-		hold: method(obj({ machine: CubicleBoxId, lease: str(), held: bool() }), nul()),
+		/**
+		 * Holds the Box awake under `lease` while `held`, or ends its hold (TDD D7): a chat's tool call for 3 minutes, or
+		 * plugin `holder` for `seconds`.
+		 */
+		hold: method(
+			obj({ machine: CubicleBoxId, lease: str(), held: bool(), seconds: opt(int()), holder: opt(str()) }),
+			nul(),
+		),
+		/** Holds `lease` for its length again; false once it ended or lapsed. */
+		renewLease: method(obj({ lease: str() }), bool()),
+		/** Ends `lease`, if held. */
+		releaseLease: method(obj({ lease: str() }), nul()),
+		/** Who holds the Box awake now. */
+		awakeHolders: method(obj({ machine: CubicleBoxId }), arr(AwakeHolder)),
 		/** One tick of the pause loop (TDD D9). */
 		pauseIdle: method(obj({}), nul()),
 		/** Pauses a Box. */
@@ -1157,17 +1170,24 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 
 				return null;
 			},
-			hold: async ({ machine, lease, held }, ctx) => {
+			hold: async ({ machine, lease, held, seconds, holder }, ctx) => {
 				const { boxId } = await readBox(machine, ctx);
 
 				if (held) {
-					clocks.hold(boxId, lease, toolLeaseMs);
+					clocks.hold(boxId, lease, seconds === undefined ? toolLeaseMs : seconds * 1000, holder);
 				} else {
 					clocks.drop(lease);
 				}
 
 				return null;
 			},
+			renewLease: async ({ lease }) => clocks.renew(lease),
+			releaseLease: async ({ lease }) => {
+				clocks.drop(lease);
+
+				return null;
+			},
+			awakeHolders: async ({ machine }, ctx) => clocks.holders((await readBox(machine, ctx)).boxId),
 			pauseIdle: async (_args, ctx) => {
 				// A Pi that never made a Box has nothing to pause.
 				const installId = (await store.meta.get("default", ctx))?.installId;
