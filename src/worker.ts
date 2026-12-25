@@ -1,11 +1,14 @@
 // Worker facet of `cubicle.boxes`:
 // - Registers `CubicleBox` in the harness (`thingHarness`) and provides `MachineEnvs` so coding tools,
 //   stdio MCP servers, HTTP fetches, and uploads execute inside the Box over SSH + `pi-env`.
-// - Moves each chat of a Box-per-chat project onto its own Box before its agent acts (`worker/chat-box.ts`).
+// - Moves each chat of a Box-per-chat project onto its own Box before its agent acts, and refuses its tool calls until
+//   it sits there (`worker/chat-box.ts`).
 // - Exposes `thingTools` so agents with Editor can create, start, pause, refresh, and snapshot Boxes.
 
 import { agentTool, bool, contribute, defineFacet, int, obj, opt, str, Workspace } from "@earendil-works/pi-roam/v1";
+import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import {
+	type ConversationId,
 	chord,
 	connectionFetch,
 	openProcess,
@@ -38,8 +41,11 @@ import { boxesPlugin } from "./plugin.ts";
 import { chatBoxPart } from "./worker/chat-box.ts";
 import { BoxConnections } from "./worker/host-connections.ts";
 
-const BOX_FROM = `\`box\` from ${agentTool(Workspace.name, "things")} or a create/attach answer`;
+const BOX_FROM = `\`box\` from ${agentTool(Workspace.name, "things")} or a create/attach answer; this chat's own Box when left out`;
 const PREVIEW_FROM = `\`preview\` from ${agentTool(Workspace.name, "things")} or an open answer`;
+
+/** The Box a tool acts on: the one it names, else the chat's own (TDD D3). */
+type BoxFor = (box: CubicleBoxId | undefined, api: { conversationId: ConversationId }) => CubicleBoxId;
 
 const INSTRUCTIONS =
 	"Cubicle Boxes are cloud Linux VMs that act as Pi Roam machines. Create or attach a Box, then move your session " +
@@ -55,7 +61,17 @@ const PREVIEW_INSTRUCTIONS =
 export default defineFacet((host, self) => {
 	thingHarness(self, CubicleBox);
 	thingHarness(self, CubiclePreview);
-	chatBoxPart(host);
+	const chatBoxOf = chatBoxPart(host);
+
+	const boxFor: BoxFor = (box, api) => {
+		const chosen = box ?? chatBoxOf(conversationKey(api.conversationId));
+
+		if (chosen === undefined) {
+			throw new Error("Name a `box`: this chat has no Box of its own.");
+		}
+
+		return chosen;
+	};
 
 	thingTools(self, CubicleBox, {
 		description: "Cubicle Boxes: create, attach, start, pause, refresh, and snapshot cloud Linux VMs.",
@@ -63,17 +79,17 @@ export default defineFacet((host, self) => {
 		tools: ({ here }) => [
 			createBoxTool(here),
 			attachBoxTool(here),
-			refreshBoxTool(),
-			startBoxTool(),
-			pauseBoxTool(),
-			snapshotBoxTool(),
+			refreshBoxTool(boxFor),
+			startBoxTool(boxFor),
+			pauseBoxTool(boxFor),
+			snapshotBoxTool(boxFor),
 		],
 	});
 
 	thingTools(self, CubiclePreview, {
 		description: "Live browser preview pane for HTTP/WebSocket servers running inside a Cubicle Box.",
 		instructions: PREVIEW_INSTRUCTIONS,
-		tools: ({ here }) => [openPreviewTool(here), navigatePreviewTool(), refreshPreviewTool()],
+		tools: ({ here }) => [openPreviewTool(here, boxFor), navigatePreviewTool(), refreshPreviewTool()],
 	});
 
 	contribute(host, boxesPlugin.id("envs"), (part) => {
@@ -172,43 +188,49 @@ function attachBoxTool(here: Parameters<NonNullable<Parameters<typeof thingTools
 	});
 }
 
-function refreshBoxTool() {
+function refreshBoxTool(boxFor: BoxFor) {
 	return defineTool({
 		name: "refresh",
 		description: `Refreshes metadata and state of a Cubicle Box (${BOX_FROM}) from the Cubicle API.`,
-		parameters: obj({ box: CubicleBoxId }),
+		parameters: obj({ box: opt(CubicleBoxId) }),
 		structuredOutputSchema: obj({}),
 		replay: "safe",
-		execute: async ({ box }, _api, context) => {
-			await chord(async (ctx) => (await getThingWith(CubicleBox, box, "edit", ctx)).refresh({}, ctx), context);
+		execute: async ({ box }, api, context) => {
+			await chord(
+				async (ctx) => (await getThingWith(CubicleBox, boxFor(box, api), "edit", ctx)).refresh({}, ctx),
+				context,
+			);
 			return answered({});
 		},
 	});
 }
 
-function startBoxTool() {
+function startBoxTool(boxFor: BoxFor) {
 	return defineTool({
 		name: "start",
 		description: `Starts a paused Cubicle Box (${BOX_FROM}) and waits until it is running.`,
-		parameters: obj({ box: CubicleBoxId }),
+		parameters: obj({ box: opt(CubicleBoxId) }),
 		structuredOutputSchema: obj({}),
-		execute: async ({ box }, _api, context) => {
-			await chord(async (ctx) => (await getThingWith(CubicleBox, box, "edit", ctx)).start({}, ctx), context);
+		execute: async ({ box }, api, context) => {
+			await chord(
+				async (ctx) => (await getThingWith(CubicleBox, boxFor(box, api), "edit", ctx)).start({}, ctx),
+				context,
+			);
 			return answered({});
 		},
 	});
 }
 
-function pauseBoxTool() {
+function pauseBoxTool(boxFor: BoxFor) {
 	return defineTool({
 		name: "pause",
 		description: `Pauses a Cubicle Box (${BOX_FROM}), saving guest memory by default.`,
-		parameters: obj({ box: CubicleBoxId, includeMemory: opt(bool()) }),
+		parameters: obj({ box: opt(CubicleBoxId), includeMemory: opt(bool()) }),
 		structuredOutputSchema: obj({}),
-		execute: async ({ box, includeMemory }, _api, context) => {
+		execute: async ({ box, includeMemory }, api, context) => {
 			await chord(
 				async (ctx) =>
-					(await getThingWith(CubicleBox, box, "edit", ctx)).pause(
+					(await getThingWith(CubicleBox, boxFor(box, api), "edit", ctx)).pause(
 						includeMemory === undefined ? {} : { includeMemory },
 						ctx,
 					),
@@ -219,16 +241,16 @@ function pauseBoxTool() {
 	});
 }
 
-function snapshotBoxTool() {
+function snapshotBoxTool(boxFor: BoxFor) {
 	return defineTool({
 		name: "snapshot",
 		description: `Takes a snapshot of a Cubicle Box (${BOX_FROM}). Answers \`{ id, name, state }\`.`,
-		parameters: obj({ box: CubicleBoxId, name: str({ min: 1, max: 128 }), includeMemory: opt(bool()) }),
+		parameters: obj({ box: opt(CubicleBoxId), name: str({ min: 1, max: 128 }), includeMemory: opt(bool()) }),
 		structuredOutputSchema: SnapshotResult,
-		execute: async ({ box, name, includeMemory }, _api, context) => {
+		execute: async ({ box, name, includeMemory }, api, context) => {
 			const snap = await chord(
 				async (ctx) =>
-					(await getThingWith(CubicleBox, box, "edit", ctx)).snapshot(
+					(await getThingWith(CubicleBox, boxFor(box, api), "edit", ctx)).snapshot(
 						{ name, ...(includeMemory === undefined ? {} : { includeMemory }) },
 						ctx,
 					),
@@ -239,20 +261,23 @@ function snapshotBoxTool() {
 	});
 }
 
-function openPreviewTool(here: Parameters<NonNullable<Parameters<typeof thingTools>[2]["tools"]>>[0]["here"]) {
+function openPreviewTool(
+	here: Parameters<NonNullable<Parameters<typeof thingTools>[2]["tools"]>>[0]["here"],
+	boxFor: BoxFor,
+) {
 	return defineTool({
 		name: "open",
 		description:
 			`Opens a live browser preview pane for \`port\` on a Cubicle Box (${BOX_FROM}). ` +
 			"Bind your server to `0.0.0.0`, then call `pi__things__workspace__open({ thing: preview })` to display it beside the chat.",
 		parameters: obj({
-			box: CubicleBoxId,
+			box: opt(CubicleBoxId),
 			port: int({ min: 1, max: 65_535 }),
 			name: opt(str({ min: 1, max: 128 })),
 			path: opt(str({ max: 1024 })),
 		}),
 		structuredOutputSchema: obj({ preview: CubiclePreviewId }),
-		execute: async ({ box, port, name, path }, _api, context) => {
+		execute: async ({ box, port, name, path }, api, context) => {
 			const preview = await chord(
 				(ctx) =>
 					makeAsAgents(
@@ -262,7 +287,7 @@ function openPreviewTool(here: Parameters<NonNullable<Parameters<typeof thingToo
 						{
 							name: name ?? `Browser :${port}`,
 							input: {
-								box,
+								box: boxFor(box, api),
 								port,
 								...(path === undefined ? {} : { path }),
 							},

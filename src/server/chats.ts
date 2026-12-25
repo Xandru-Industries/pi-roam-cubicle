@@ -16,12 +16,9 @@ import { callerOfPrincipal, givesTo, makeThing, Things } from "@earendil-works/p
 import { reconnectMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { CubicleBox, type CubicleBoxId, CubicleProject, type CubicleProjectId } from "../contract.ts";
 import { messages } from "../messages.ts";
-import { CubicleChats } from "../own.ts";
+import { CubicleChats, chatFolder } from "../own.ts";
 import { CubicleAccess } from "./access.ts";
 import { CubicleStore } from "./store.ts";
-
-/** Where the project build clones the repo, so where a chat works on its Box. */
-export const chatFolder = "/home/cubicle/repo";
 
 /** Serves `CubicleChats` on `host`. */
 export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
