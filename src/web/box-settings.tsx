@@ -72,7 +72,9 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 	const [deletion, setDeletion] = useState<{ keep: boolean; deleteAfter: string } | null>();
 
 	useEffect(() => {
-		if (!edit) return;
+		if (!edit) {
+			return;
+		}
 
 		void readDeletion((ctx) => edit.deletion({}, ctx)).then(
 			(read) => read.kind === "done" && setDeletion(read.value),

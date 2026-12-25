@@ -59,11 +59,15 @@ function BoxLocation({ session, conversation, children }: LocationProps & { chil
 		) : (
 			children
 		);
+
 	// Until the chat is on its Box, the badge shows the step it is at.
 	const at = chatBox.kind === "ready" && !name ? chatBox.held.data.step : undefined;
 	const step = at?.step === "making" || at?.step === "moving" || at?.step === "failed" ? at.step : undefined;
 	const label = step ? t(`chatBox_${step}`) : name;
-	if (!label) return trigger;
+
+	if (!label) {
+		return trigger;
+	}
 	return (
 		<>
 			<span className={styles.location}>
@@ -90,6 +94,7 @@ function BoxLocation({ session, conversation, children }: LocationProps & { chil
 function Wake({ edit }: { edit: NonNullable<ReturnType<typeof useBox>["edit"]> }) {
 	const { t } = useMessages(messages);
 	const action = useAction(edit);
+
 	return (
 		<>
 			<Button
@@ -116,19 +121,27 @@ function TryAgain({ chat, project, conversation, configure }: TryAgainProps) {
 	const { t } = useMessages(messages);
 	const chats = useHeld(CubicleChats, { workspace: chat, project }, []);
 	const action = useAction(configure);
-	if (chats.kind !== "ready") return null;
+
+	if (chats.kind !== "ready") {
+		return null;
+	}
+
 	const { ensure, moved } = chats.held.plain;
+
 	const tryAgain = () =>
 		action.run(async (ctx) => {
 			const location = await ensure({}, ctx);
+
 			try {
 				await configure.moveLocation({ conversation, location }, ctx);
 			} catch (error) {
 				await moved({ failure: error instanceof Error ? error.message : String(error) }, ctx);
 				throw error;
 			}
+
 			await moved({}, ctx);
 		});
+
 	return (
 		<>
 			<Button hierarchy="tertiary" disabled={action.pending} onClick={() => void tryAgain()}>

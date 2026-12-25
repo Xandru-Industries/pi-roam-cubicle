@@ -66,21 +66,25 @@ export function chatBoxPart(
 		thingHarness(self, CubicleProject, (held, objects) => {
 			const nearest = held.at(-1);
 			const chat = nearest?.granted.has("chat") === true ? withTicks(nearest.ref, "chat") : undefined;
+
 			if (nearest === undefined || chat === undefined) {
 				return {};
 			}
 
 			const again = againWhen([chat.settings], (settings) => settings.perChat);
+
 			if (!chat.settings.value.perChat) {
 				return { again };
 			}
 
 			const workspace = objects.here.info.value.workspace;
+
 			const tell = (what: "toolStarted" | "toolEnded", call: string, context: Context) =>
 				chord(async (ctx) => {
 					const chats = await ctx.get(CubicleChats, { workspace, project: nearest.thing });
 					await chats[what]({ call }, ctx);
 				}, context).catch((error) => reportError(`cubicle: ${what} on the chat's Box`, error, context));
+
 			const beforeRequest = hook(GenerationTask, {
 				// Never throws: Pi Roam skips a hook that throws and runs the request where the chat is (R1.8).
 				beforeRequest: async (request, api, context) => {
@@ -95,6 +99,7 @@ export function chatBoxPart(
 
 						try {
 							const now = await harness.value?.location(conversation, context);
+
 							if (now?.machine !== machine || now.folder !== folder) {
 								await objects.agent.moveLocation?.({ conversation, location: { machine, folder } }, ctx);
 							}
@@ -105,11 +110,13 @@ export function chatBoxPart(
 							});
 							throw error;
 						}
+
 						await chats.moved({}, ctx);
 
 						return { step: "ready", machine };
 					}, context).catch((error): ChatBoxStep => {
 						reportError("cubicle: the chat's Box", error, context);
+
 						return { step: failing, reason: reasonOf(error) };
 					});
 
@@ -126,7 +133,9 @@ export function chatBoxPart(
 					const location = await harness.value?.location(conversation, context);
 					const block = refusal({ at: steps.get(conversation), location });
 
-					if (block !== undefined) return { block };
+					if (block !== undefined) {
+						return { block };
+					}
 
 					// Every wake runs the gate again, so a call already holding the Box keeps its one timer.
 					if (!renewals.has(call.id)) {
@@ -138,7 +147,10 @@ export function chatBoxPart(
 				},
 				afterTool: async (call, _result, _api, context) => {
 					const timer = renewals.get(call.id);
-					if (timer === undefined) return undefined;
+
+					if (timer === undefined) {
+						return undefined;
+					}
 
 					clearInterval(timer);
 					renewals.delete(call.id);

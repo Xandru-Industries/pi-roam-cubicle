@@ -19,6 +19,7 @@ export function useBox(workspace: WorkspaceId, machine: MachineId | undefined) {
 	const box = useThing(CubicleBox, workspace, row ? idOf(CubicleBox, row) : undefined, []);
 	const edit = box.kind === "ready" ? box.held.can.edit : undefined;
 	const remoteName = useWatch(edit?.boxName);
+
 	return { name: row ? remoteName || row.name : undefined, edit };
 }
 

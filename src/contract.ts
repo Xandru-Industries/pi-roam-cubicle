@@ -44,7 +44,9 @@ export const BoxOptions = obj({
 	sizes: arr(obj({ id: BoxSize, vcpus: int(), memoryMiB: int(), diskGiB: int(), allowed: bool() })),
 	images: arr(obj({ id: BaseImage, name: str(), available: bool() })),
 });
+
 export type BoxOptions = Static<typeof BoxOptions>;
+
 export type BoxSizeInfo = BoxOptions["sizes"][number];
 
 /** A remote Cubicle Box returned by listing the organization's Boxes. */
@@ -72,6 +74,7 @@ export type RemoteBoxAction = Static<typeof RemoteBoxAction>;
 
 /** A Box whose chat was deleted (PRD D7): when, and when the sweep deletes it as unused; "" until the loop sees it. */
 export const DeletedChatBox = obj({ id: str(), name: str(), chatDeletedAt: str(), deleteAfter: str() });
+
 export type DeletedChatBox = Static<typeof DeletedChatBox>;
 export const validBoxName = (name: string) => /^[a-z0-9][a-z0-9-]{0,62}$/.test(name);
 
@@ -105,6 +108,7 @@ export const SetEnvironment = obj({ environment: union([str({ min: 1, max: 63 })
 
 export const ApprovalLink = obj({ userCode: str(), url: str(), interval: int() });
 export type ApprovalLink = Static<typeof ApprovalLink>;
+
 export const BeginConnect = obj({ allowEnvironments: opt(bool()) });
 export const PollConnect = obj({ userCode: str() });
 
@@ -254,12 +258,16 @@ export const SnapshotQuota = obj({
 	/** `project` marks a project snapshot, which a project build names `pi-roam-<project>`. */
 	holders: arr(obj({ id: str(), name: str(), box: str(), boxId: str(), project: bool() })),
 });
+
 export type SnapshotQuota = Static<typeof SnapshotQuota>;
 
 /** A service from the repo's .amp/services.yaml on a Box: systemd's state for it, and its restarts after an exit. */
 export const BoxService = obj({ name: str(), state: str(), restarts: int(), recentRestarts: int(), healthy: bool() });
+
 export type BoxService = Static<typeof BoxService>;
+
 const ServiceName = obj({ name: str({ min: 1, max: 32 }) });
+
 const SnapshotRef = obj({ snapshot: str({ min: 1, max: 256 }) });
 
 export const DesktopInfo = obj({ managed: bool(), id: str(), image: str(), state: str(), name: str() });
@@ -473,6 +481,7 @@ export const ProjectBuild = obj({
 	/** The commit the build cloned; Check branch builds again once the branch points elsewhere. */
 	head: opt(str()),
 });
+
 export type ProjectBuild = Static<typeof ProjectBuild>;
 
 /** A plain variable every shell and service on the project's Boxes gets (PRD D13); a value holds no line break. */
@@ -480,6 +489,7 @@ export const ProjectVariable = obj({
 	name: str({ max: 128, pattern: "^[A-Za-z_][A-Za-z0-9_]*$" }),
 	value: str({ max: 4096, pattern: "^[^\\n\\r]*$" }),
 });
+
 export type ProjectVariable = Static<typeof ProjectVariable>;
 
 /** A lowercase host name with at least one dot, optionally `*.` for every name under it. */
@@ -510,6 +520,7 @@ export const ProjectSettings = obj({
 	snapshot: str(),
 	build: ProjectBuild,
 });
+
 export type ProjectSettings = Static<typeof ProjectSettings>;
 
 /** The settings a save changes; the ones left out keep their value. */
@@ -525,6 +536,7 @@ export const ProjectChange = obj({
 	githubAppId: opt(str({ max: 32 })),
 	githubInstallation: opt(str({ max: 32 })),
 });
+
 export type ProjectChange = Static<typeof ProjectChange>;
 
 /** A Box-per-chat project: one per place, the nearest applying; every chat below holds it for its agents. */
@@ -562,6 +574,7 @@ export const CubicleProject = boxesPlugin.thing("project", {
 });
 
 export type CubicleProjectId = IdOf<typeof CubicleProject>;
+
 export const CubicleProjectId = str<CubicleProjectId>();
 
 // Server contributions only. The source owns consent and can only publish to its fixed policy.

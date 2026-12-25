@@ -59,6 +59,7 @@ export function ProjectSettingsPart({
 		if (!reader || building) {
 			return;
 		}
+
 		void readQuota((ctx) => reader.snapshotQuota({}, ctx)).then(
 			(read) => read.kind === "done" && setSlots(read.value),
 		);

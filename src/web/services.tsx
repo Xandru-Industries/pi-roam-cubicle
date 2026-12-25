@@ -9,7 +9,9 @@ import { messages } from "../messages.ts";
 import styles from "./cubicle.module.css";
 
 type Edit = NonNullable<ThingSettingsProps<typeof CubicleBox>["held"]["can"]["edit"]>;
+
 type Members = "services" | "restartService" | "serviceLogs";
+
 type ServicesProps = { edit: Pick<Edit, Members>; boxState: string | undefined; readOnly: boolean | undefined };
 
 /** The Box's services, or a line saying they show once it runs; nothing on a Box with none. */
@@ -20,6 +22,7 @@ export function BoxServices({ edit, boxState, readOnly }: ServicesProps) {
 	const [services, setServices] = useState<readonly BoxService[] | null>();
 	const [logs, setLogs] = useState<{ name: string; text: string }>();
 	const list = listing.overlap;
+
 	const load = useCallback(
 		() => list((ctx) => edit.services({}, ctx)).then((read) => read.kind === "done" && setServices(read.value)),
 		[list, edit],
@@ -30,8 +33,10 @@ export function BoxServices({ edit, boxState, readOnly }: ServicesProps) {
 			await edit.restartService({ name }, ctx);
 			await load();
 		});
+
 	const readLogs = (name: string) =>
 		acting.run(async (ctx) => setLogs({ name, text: await edit.serviceLogs({ name }, ctx) }));
+
 	const actions = [
 		["restartService", restart],
 		["serviceLogs", readLogs],
@@ -39,10 +44,14 @@ export function BoxServices({ edit, boxState, readOnly }: ServicesProps) {
 
 	// Read again whenever the Box's state changes, so a Box that wakes or pauses shows its services, or the line.
 	useEffect(() => {
-		if (boxState !== "deleted") void load();
+		if (boxState !== "deleted") {
+			void load();
+		}
 	}, [load, boxState]);
 
-	if (services === undefined || services?.length === 0) return <ErrorLine text={listing.error} />;
+	if (services === undefined || services?.length === 0) {
+		return <ErrorLine text={listing.error} />;
+	}
 
 	return (
 		<section className={styles.settingsSection}>

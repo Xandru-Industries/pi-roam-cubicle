@@ -29,8 +29,11 @@ export function SlotsLine({ slots: { max, holders } }: { slots: SnapshotQuota })
 }
 
 const actions = ["restore", "newBoxFrom", "deleteSnapshot"] as const;
+
 type Restoring = NonNullable<ThingSettingsProps<typeof CubicleBox>["held"]["can"]["restoring"]>;
+
 type Members = "snapshots" | (typeof actions)[number];
+
 type SnapshotsProps = { restoring: Pick<Restoring, Members>; boxId: string; readOnly: boolean | undefined };
 
 /** The org's slots, what holds them, and this Box's snapshots' actions; read on mount, so Take snapshot re-keys it. */
@@ -58,7 +61,9 @@ export function BoxSnapshots({ restoring, boxId, readOnly }: SnapshotsProps) {
 		void load();
 	}, [load]);
 
-	if (!slots) return <ErrorLine text={listing.error} />;
+	if (!slots) {
+		return <ErrorLine text={listing.error} />;
+	}
 
 	return (
 		<section className={styles.settingsSection}>

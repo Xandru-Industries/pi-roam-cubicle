@@ -271,7 +271,10 @@ export function PreviewScreen({ workspace, thing, held }: ThingViewProps<typeof 
 
 	// After a Pi restart, in-memory `browserUrl` is empty: automatically mint a fresh link once.
 	useEffect(() => {
-		if (link !== "" || read === undefined || autoRefreshed.current) return;
+		if (link !== "" || read === undefined || autoRefreshed.current) {
+			return;
+		}
+
 		autoRefreshed.current = true;
 		refreshing.run((ctx) => read.refresh({}, ctx));
 	}, [link, read, refreshing]);

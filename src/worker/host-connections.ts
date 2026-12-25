@@ -89,6 +89,7 @@ export class BoxConnections {
 	async #connected(machine: CubicleBoxId, workspace: WorkspaceId, context: Context): Promise<Kept> {
 		const target = await this.#connecting.lookup(machine, workspace, context);
 		if (this.#closed) throw new Error("cubicle: the worker's SSH connections closed");
+
 		return this.#connectionFor(machine, workspace, target);
 	}
 
@@ -105,8 +106,11 @@ export class BoxConnections {
 }
 
 type Json = Parameters<Connection["request"]>[1];
+
 type RequestOptions = NonNullable<Parameters<Connection["request"]>[2]>;
+
 type Reply = ReturnType<Connection["request"]>;
+
 type Live = { readonly info: RemoteInfo; readonly session: number };
 
 /**
@@ -134,7 +138,9 @@ class GatedConnection extends Connection {
 	}
 
 	override request(op: string, json: Json, options: RequestOptions = {}): Reply {
-		if (options.session !== undefined) return this.#inner.request(op, json, options);
+		if (options.session !== undefined) {
+			return this.#inner.request(op, json, options);
+		}
 
 		return this.#pinned(op, json, options, true);
 	}
@@ -161,16 +167,22 @@ class GatedConnection extends Connection {
 		try {
 			return await this.#inner.request(op, json, { ...options, session, onStart });
 		} catch (error) {
-			if (sent || !again) throw error;
+			if (sent || !again) {
+				throw error;
+			}
 
-			if (this.#live === live) this.#live = undefined;
+			if (this.#live === live) {
+				this.#live = undefined;
+			}
 
 			return this.#pinned(op, json, options, false);
 		}
 	}
 
 	#admitted(): Promise<Live> {
-		if (this.#live !== undefined) return this.#live;
+		if (this.#live !== undefined) {
+			return this.#live;
+		}
 
 		const live = this.#admit().then(async () => ({
 			info: await this.#inner.info(),
@@ -179,7 +191,9 @@ class GatedConnection extends Connection {
 
 		this.#live = live;
 		live.catch(() => {
-			if (this.#live === live) this.#live = undefined;
+			if (this.#live === live) {
+				this.#live = undefined;
+			}
 		});
 
 		return live;

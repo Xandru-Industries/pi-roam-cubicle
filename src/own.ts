@@ -62,6 +62,7 @@ export const ChatStep = obj({
 	project: str(),
 	reason: str(),
 });
+
 export type ChatStep = Static<typeof ChatStep>;
 
 /** For people on a chat's page (TDD D3): its Box's step. */

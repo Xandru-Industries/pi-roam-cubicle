@@ -7,6 +7,7 @@ import styles from "./cubicle.module.css";
 import type { useAccountManager } from "./environment-picker.tsx";
 
 const sizeNames = new Map(Object.entries({ small: "Small", default: "Medium", large: "Large", xlarge: "XLarge" }));
+
 const sizeName = (size: string) => sizeNames.get(size) ?? size;
 
 /**
@@ -20,8 +21,9 @@ export function useBoxOptions(
 	const load = useAction().overlap;
 	const [listed, setListed] = useState<BoxOptions>();
 	useEffect(() => {
-		if (manage)
+		if (manage) {
 			void load((ctx) => manage.boxOptions({}, ctx)).then((read) => read.kind === "done" && setListed(read.value));
+		}
 	}, [manage, load]);
 
 	const specs = ({ vcpus, memoryMiB, diskGiB, allowed }: BoxSizeInfo) =>
@@ -101,7 +103,9 @@ function ResourceSquares({ count, label, unit }: { count: number; label?: string
 }
 
 export function CompactSize({ size, info }: { size: string; info: BoxSizeInfo | undefined }) {
-	if (!info) return <span>{sizeName(size)}</span>;
+	if (!info) {
+		return <span>{sizeName(size)}</span>;
+	}
 
 	return (
 		<div className={styles.compactSize}>

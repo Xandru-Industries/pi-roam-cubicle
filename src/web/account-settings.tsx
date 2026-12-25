@@ -648,16 +648,21 @@ function DeletedChatBoxes({ manage, readOnly }: { manage: Manage; readOnly: bool
 	const deleting = useAction(manage);
 	const [boxes, setBoxes] = useState<readonly DeletedChatBox[]>([]);
 	const list = listing.overlap;
+
 	const load = useCallback(
 		() =>
 			list((ctx) => manage.deletedChatBoxes({}, ctx)).then((read) => read.kind === "done" && setBoxes(read.value)),
 		[list, manage],
 	);
+
 	const dayOf = (iso: string) => (iso ? new Date(iso).toLocaleDateString() : "—");
 
 	useEffect(() => void load(), [load]);
 
-	if (boxes.length === 0) return <ErrorLine text={listing.error} />;
+	if (boxes.length === 0) {
+		return <ErrorLine text={listing.error} />;
+	}
+
 	return (
 		<section className={styles.settingsSection}>
 			<h3>{t("deletedChatsHeading")}</h3>
