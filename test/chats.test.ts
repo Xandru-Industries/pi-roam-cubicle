@@ -432,6 +432,33 @@ test("given the chat's Box thing deleted with the chat, its Box is paused, and i
 	);
 });
 
+test("given the chat's Box deleted from its page, Cubicle and Pi Roam hold neither it nor its machine, and the next message makes one under the second key", async () => {
+	const { fake, chat, project, root, sendMessage, madeRecord, asOwner } = await chatInProject({
+		environmentsAtCubicle: [projectEnvironment],
+	});
+	await sendMessage();
+	const firstKey = `chat-${chat.session}-1`;
+	// SAFETY: the chat's made record names its CubicleBox thing.
+	const machine = (await madeRecord(firstKey))?.thing as CubicleBoxId;
+
+	await asOwner(async (c) =>
+		(await c.get(CubicleBox.contract, { workspace: chat.session, thing: machine })).deleteRemote?.({}, c),
+	);
+	const machineName = await root(async (c) => (await c.get(Things, {})).nameOf({ thing: machine }, c));
+	const boxesAfterDelete = fake.boxes.length;
+	await sendMessage();
+
+	const emptiedRecord = { boxId: "", org: "", project, thing: "", lastUsedAt: "", chatDeletedAt: "", keep: false };
+	assert.deepEqual(
+		{ boxesAfterDelete, machineName, record: await madeRecord(firstKey) },
+		{ boxesAfterDelete: 0, machineName: null, record: emptiedRecord },
+	);
+	assert.deepEqual(
+		fake.boxes.map((box) => box.labels?.["pi-roam-key"]),
+		[`chat-${chat.session}-2`],
+	);
+});
+
 test("given the chat's paused Box last used 8 days ago, the server's first tick deletes it, and the next message makes one under the second key", async () => {
 	const { fake, chat, root, sendMessage, madeRecord } = await chatInProject({
 		environmentsAtCubicle: [projectEnvironment],

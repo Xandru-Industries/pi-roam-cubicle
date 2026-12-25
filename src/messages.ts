@@ -233,6 +233,10 @@ export const messages = boxesPlugin.messages({
 		tryItNeedsExec: "Try it needs the boxes:exec permission, which Cubicle didn't grant this connection.",
 		changeSize: "Change size",
 		changeSizeHint: "The Box restarts at the new size and loses what was in memory. Its ID, disk and links stay.",
+		deleteBox: "Delete…",
+		deleteBoxConfirm: (name: string) =>
+			`Type ${name} to delete this Box at Cubicle, with any work not pushed, and remove it from Pi Roam. This can't be undone.`,
+		deleteBoxForGood: "Delete Box",
 		deletesOn: (date: string) =>
 			`Unused until ${date}, this Box is deleted with any work not pushed. A new message makes the chat a new Box.`,
 		kept: "Kept: this Box isn't deleted for being unused.",

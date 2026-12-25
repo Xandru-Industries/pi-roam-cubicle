@@ -286,7 +286,7 @@ export const CubicleBox = boxesPlugin.thing("box", {
 		restart: method(obj({}), nul()),
 		/** Wakes the Box if paused, then runs `command` in a login shell for up to 30 seconds. */
 		tryIt: method(obj({ command: str({ min: 1, max: 4096 }) }), obj({ exitCode: int(), log: str() })),
-		/** Permanently deletes the remote Box on Cubicle. */
+		/** Deletes the Box at Cubicle for good, then removes this machine from Pi Roam. */
 		deleteRemote: method(obj({}), nul()),
 		/** For a Box the plugin made: whether it's kept, else when the sweep deletes it as unused ("" before the loop saw it). */
 		deletion: method(obj({}), union([obj({ keep: bool(), deleteAfter: str() }), nul()])),
