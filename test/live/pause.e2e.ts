@@ -1,4 +1,4 @@
-// Live pause loop: an idle made Box pauses with memory at a tick past its window, and later ticks leave it paused.
+// Live pause loop: an idle made Box pauses with memory at a tick past both windows, and later ticks leave it paused.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -14,12 +14,12 @@ const madeKey = `${liveRun}-chat`;
 const chatMachine = "chat-box-thing" as CubicleBoxId;
 
 // live.ts deletes this run's Boxes when the file ends.
-test("given a made Box idle past its window, a tick pauses it with memory, and two more ticks leave it paused", async () => {
+test("given a made Box idle past both windows, a tick pauses it with memory, and two more ticks leave it paused", async () => {
 	// This run's ID stands in for the Pi's install ID, so the loop sees no other Box.
 	const labels = { ...liveLabels, "pi-roam-made": liveRun, "pi-roam-key": madeKey };
 	const box = await cubicle.boxes.create({ size: "small", baseImage: "debian-cloud", labels });
 	const clock = { now: 0 };
-	const clocks = idleClocks({ agentMs: 5 * minute }, () => clock.now);
+	const clocks = idleClocks({ agentMs: 5 * minute, personMs: 20 * minute }, () => clock.now);
 	const statesSeen: string[] = [];
 	const tick = () =>
 		pauseIdle({
@@ -32,7 +32,7 @@ test("given a made Box idle past its window, a tick pauses it with memory, and t
 		});
 
 	await tick();
-	clock.now += 6 * minute;
+	clock.now += 21 * minute;
 	await tick();
 	await tick();
 	await tick();

@@ -60,3 +60,11 @@ test("given a pause after the intent, admit refuses, so a reconnect can't undo t
 	await assert.rejects(admit(), /nobody asked to wake it/);
 	assert.deepEqual(fake.starts, []);
 });
+
+test("given the loop last saw the Box paused, admit refuses from that state without reading Cubicle", async () => {
+	const { fake, gate, admit } = await gateBeforeBox({ state: "running" });
+	gate.saw(boxId, "paused");
+
+	await assert.rejects(admit(), /is paused and nobody asked to wake it/);
+	assert.deepEqual(fake.starts, []);
+});

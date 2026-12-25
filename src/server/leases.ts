@@ -1,28 +1,39 @@
-// Each made Box's agent clock (TDD D7), in server memory: a Box may pause 5 minutes after the agent's last work
-// (PRD D5). The person's 20-minute clock arrives in slice 12.2, leases in slice 13.
+// Each made Box's agent and person clocks (TDD D7), in server memory: a Box may pause 5 minutes after the agent's last
+// work and 20 after the person's last message (PRD D5). Leases arrive in slice 13.
 
-export type IdleWindows = { agentMs: number };
+export type IdleWindows = { agentMs: number; personMs: number };
 
-/** Amp's window, or a shorter one from `CUBICLE_AGENT_IDLE_SECONDS`. */
-export function idleWindows({ CUBICLE_AGENT_IDLE_SECONDS: agent } = process.env): IdleWindows {
-	return { agentMs: Number(agent ?? 5 * 60) * 1000 };
+/** Amp's windows, or shorter ones from `CUBICLE_AGENT_IDLE_SECONDS` and `CUBICLE_PERSON_IDLE_SECONDS`. */
+export function idleWindows(env = process.env): IdleWindows {
+	const { CUBICLE_AGENT_IDLE_SECONDS: agent, CUBICLE_PERSON_IDLE_SECONDS: person } = env;
+
+	return { agentMs: Number(agent ?? 5 * 60) * 1000, personMs: Number(person ?? 20 * 60) * 1000 };
 }
 
 /** Clocks keyed by Cubicle Box ID; `now` reads the time. */
 export function idleClocks(windows: IdleWindows, now = Date.now) {
 	const agent = new Map<string, number>();
+	const person = new Map<string, number>();
+	const states = new Map<string, string>();
 
 	return {
 		agentWorked: (boxId: string) => void agent.set(boxId, now()),
+		personSpoke: (boxId: string) => void person.set(boxId, now()),
 		/**
-		 * Whether Box `boxId` is past its window. Its first sight counts as the agent's work, so nothing pauses right after
-		 * the server starts or a Box is made (R2.3).
+		 * Whether Box `boxId`, now in `state`, is past both windows. Its first sight counts as the agent's work, so nothing
+		 * pauses right after the server starts or a Box is made (R2.3). Seen running after paused, a wake from outside the
+		 * plugin (a preview visit, the person's own SSH) counts as the person's.
 		 */
-		idle(boxId: string) {
+		idle(boxId: string, state: string) {
+			const was = states.get(boxId);
+			states.set(boxId, state);
+
+			if ((was === "paused" || was === "pausing") && state === "running") person.set(boxId, now());
+
 			const last = agent.get(boxId) ?? now();
 			agent.set(boxId, last);
 
-			return now() - last >= windows.agentMs;
+			return now() - last >= windows.agentMs && now() - (person.get(boxId) ?? -Infinity) >= windows.personMs;
 		},
 	};
 }

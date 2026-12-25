@@ -40,3 +40,9 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 
 1. With the snapshot deleted as in slice 10.1, start a chat and ask it to run `touch ~/slice-10-ran-here`. The agent says the person can press **Try again**, and the composer shows **Try again**. No `~/slice-10-ran-here` exists on the Pi.
 2. Build the snapshot again and press **Try again**. The badge reads **Making this chat's Box…**, then the Box's name, and the chat's location is `/home/cubicle/repo` on that Box. Ask the chat to run `hostname`; the answer is the Box's name.
+
+## Slices 11 and 12: background reconnects leave a paused chat Box paused, and the loop pauses idle Boxes
+
+1. In the slice 8 project, start a chat, send a message, then leave the chat and the Box page closed for 21 minutes. **Global → Cubicle** shows the chat's Box **Paused**.
+2. Open the chat and its Box page, and wait 2 minutes without sending anything. Cubicle still lists the Box as paused (`GET https://api.cubicle.sh/v1/boxes/{id}`), and the composer shows **Wake**.
+3. Send a message. The Box runs, and the answer comes from it. It is still running 19 minutes later, and paused within a minute after 20.

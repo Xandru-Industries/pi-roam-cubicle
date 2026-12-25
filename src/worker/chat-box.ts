@@ -71,13 +71,14 @@ export function chatBoxPart(
 			const workspace = objects.here.info.value.workspace;
 			const beforeRequest = hook(GenerationTask, {
 				// Never throws: Pi Roam skips a hook that throws and runs the request where the chat is (R1.8).
-				beforeRequest: async (_request, api, context) => {
+				beforeRequest: async (request, api, context) => {
 					const conversation = conversationKey(api.conversationId);
 					let failing: "making" | "moving" = "making";
 
 					const at = await chord(async (ctx): Promise<ChatBoxStep> => {
 						const chats = await ctx.get(CubicleChats, { workspace, project: nearest.thing });
-						const { machine, folder } = await chats.ensure({}, ctx);
+						const by = request.messages.at(-1)?.role === "user" ? "person" : "agent";
+						const { machine, folder } = await chats.ensure({ by }, ctx);
 						failing = "moving";
 
 						try {
