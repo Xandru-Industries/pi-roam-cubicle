@@ -162,7 +162,7 @@ it("shows the remote Cubicle name and keeps the location picker when the chat mo
 type ComposerOffItsBox = {
 	chatStep: StandInValue<ChatStep>;
 	agentTicks: string[];
-	moveLocation?: (args: unknown) => Promise<null>;
+	moveLocation?: <T>(args: T) => Promise<null>;
 	/** The chat's `CubicleChats`, which Try again calls. */
 	chats?: { ensure: () => Promise<{ machine: CubicleBoxId; folder: string }>; moved: () => Promise<null> };
 	/** Puts the chat on its Box instead, in `boxState`, for a person with the Box's edit tick. */

@@ -35,10 +35,13 @@ let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
 
 afterEach(() => cubicle?.close());
 
-const thisPisLabels: Record<string, string> = { "pi-roam-made": installId, "pi-roam-key": madeKey };
+const thisPisLabels = { "pi-roam-made": installId, "pi-roam-key": madeKey };
 
 /** A Box in `state` with `labels`, by default this Pi's made Box under `madeKey`; its ID a UUID, as the SDK needs. */
-const box = ({ state = "running", labels = thisPisLabels } = {}): FakeBox => ({
+const box = ({
+	state = "running",
+	labels = thisPisLabels,
+}: Partial<Pick<FakeBox, "state" | "labels">> = {}): FakeBox => ({
 	id: crypto.randomUUID(),
 	name: "chat-box",
 	size: "small",

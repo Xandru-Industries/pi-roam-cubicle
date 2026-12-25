@@ -4,15 +4,20 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { text } from "node:stream/consumers";
-import { int, obj } from "@earendil-works/pi-roam/v1";
+import { arr, int, num, obj, str } from "@earendil-works/pi-roam/v1";
 import type { MadeRecords } from "../src/server/boxes.ts";
 import type { StoredMade } from "../src/server/store.ts";
 import { fits } from "../src/shared/fits.ts";
 
 /** A server's address once it listens on a TCP port. */
 const Listening = obj({ port: int() }, { open: true });
+
+/** A device sign-in's request, and a command's. */
+const DeviceRequest = obj({ scope: arr(str()) }, { open: true });
+
+const CommandRequest = obj({ argv: arr(str()), timeoutSeconds: num() }, { open: true });
 
 /** The connection an application key carries on `GET /v1/me`. */
 export type FakeConnection = { id: string; applicationId: string; org: { name: string }; permissions: string[] };
@@ -99,17 +104,22 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 	const deviceScopes: string[][] = []; // the scope of each sign-in the plugin started, in order
 	const pauseAsked = Promise.withResolvers<void>(); // settles at the first pause request, before the pause takes effect
 
-	const server = createServer(async (req, res) => {
+	/** Resolves each wait once the plugin opened its count of previews. */
+	const previewWaits: { count: number; resolve: () => void }[] = [];
+
+	const answer = async (req: IncomingMessage, res: ServerResponse) => {
 		const url = new URL(req.url ?? "/", "http://127.0.0.1");
 		const route = `${req.method} ${url.pathname}`;
 
-		const json = (status: number, data: unknown) => {
+		const json = <T>(status: number, data: T) => {
 			res.writeHead(status, { "content-type": "application/json" });
 			res.end(JSON.stringify(data));
 		};
 
 		if (route === "POST /v1/auth/device") {
-			const { scope } = JSON.parse(await text(req));
+			const body: unknown = JSON.parse(await text(req));
+			assert.ok(fits(DeviceRequest, body));
+			const { scope } = body;
 			deviceScopes.push(scope);
 
 			// As Cubicle does: asking for boxes:exec refuses the whole sign-in.
@@ -275,15 +285,20 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 
 		if (box && method === "POST" && action === "pause") {
 			pauseAsked.resolve();
-			await new Promise((resolve) => setTimeout(resolve, options.pauseMs ?? 0));
+			await new Promise((resolve) => {
+				setTimeout(resolve, options.pauseMs ?? 0);
+			});
 			box.state = "paused";
 
 			return json(200, { labels: {}, ...box, org: { name: org }, memorySaved: true, failure: null });
 		}
 
 		if (box && method === "POST" && action === "commands" && options.runCommands) {
-			const { argv, timeoutSeconds } = JSON.parse(await text(req));
-			const ran = spawnSync(argv[0], argv.slice(1), { encoding: "utf8", timeout: timeoutSeconds * 1000 });
+			const body: unknown = JSON.parse(await text(req));
+			assert.ok(fits(CommandRequest, body));
+			const { argv, timeoutSeconds } = body;
+			const [program = "", ...args] = argv;
+			const ran = spawnSync(program, args, { encoding: "utf8", timeout: timeoutSeconds * 1000 });
 
 			// spawnSync ends a command past its timeout with SIGTERM.
 			const ended = ran.signal
@@ -317,6 +332,13 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		if (box && method === "POST" && action === "previews") {
 			const { port } = JSON.parse(await text(req));
 			previews.push({ boxId: box.id, port });
+
+			for (const wait of previewWaits) {
+				if (previews.length >= wait.count) {
+					wait.resolve();
+				}
+			}
+
 			const url = `https://${box.id.replaceAll("-", "")}.cubiclebox.sh`;
 			// Opening a port again rotates its token, as Cubicle does: the nth open of a port gives token n.
 			const opens = previews.filter((open) => open.boxId === box.id && open.port === port).length;
@@ -344,9 +366,13 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		}
 
 		json(404, { error: { code: "not_found", message: `Unhandled ${route}` } });
-	});
+	};
 
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const server = createServer((req, res) => void answer(req, res));
+
+	await new Promise<void>((resolve) => {
+		server.listen(0, "127.0.0.1", resolve);
+	});
 	const address = server.address();
 	assert.ok(fits(Listening, address), "the server listens on a TCP port");
 	const { port } = address;
@@ -365,13 +391,27 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		restores,
 		deviceScopes,
 		firstPauseAsked: pauseAsked.promise,
+		/** Settles once the plugin opened `count` previews. */
+		previewsOpened(count: number) {
+			const opened = Promise.withResolvers<void>();
+
+			if (previews.length >= count) {
+				opened.resolve();
+			}
+
+			previewWaits.push({ count, resolve: opened.resolve });
+
+			return opened.promise;
+		},
 		refuseDeletes(count: number) {
 			deletesToRefuse = count;
 		},
 		close() {
 			server.closeAllConnections();
 
-			return new Promise<void>((resolve) => server.close(() => resolve()));
+			return new Promise<void>((resolve) => {
+				server.close(() => resolve());
+			});
 		},
 	};
 }

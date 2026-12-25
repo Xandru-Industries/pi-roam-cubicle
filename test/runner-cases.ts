@@ -16,7 +16,7 @@ export type RunnerUnderTest = {
 	runner: BoxRunner;
 	boxId: string;
 	folder: string;
-	written(path: string): string | undefined | Promise<string | undefined>;
+	written: (path: string) => string | undefined | Promise<string | undefined>;
 	stop(): Promise<void>;
 };
 

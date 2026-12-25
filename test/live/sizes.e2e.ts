@@ -11,7 +11,7 @@ test("given the xapids org, the plugin's sizes equal GET /v1/box-sizes, and only
 
 	const { sizes } = await boxOptions(cubicle, "");
 
-	const withoutAllowed = sizes.map(({ allowed: _, ...size }) => size);
+	const withoutAllowed = sizes.map(({ id, vcpus, memoryMiB, diskGiB }) => ({ id, vcpus, memoryMiB, diskGiB }));
 	assert.deepEqual(withoutAllowed, listed);
 	const allowed = sizes.flatMap(({ id, allowed }) => (allowed ? [id] : []));
 	assert.deepEqual(allowed, ["small", "default"]);

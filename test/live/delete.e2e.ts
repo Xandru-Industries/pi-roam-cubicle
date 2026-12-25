@@ -6,14 +6,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { CubicleApiError } from "@cubicle-hq/sdk";
-import { BACKGROUND_CONTEXT as ctx, until, Workspace } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as ctx, lit, obj, until, Workspace } from "@earendil-works/pi-roam/v1";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { ids, owner, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { CubicleAccount, CubicleBox } from "../../src/contract.ts";
 import { CubicleStore } from "../../src/server/store.ts";
+import { fits } from "../../src/shared/fits.ts";
 import { cubicle, liveKey, liveLabels } from "./live.ts";
+
+/** The SDK's 404. */
+const NotFound = obj({ name: lit("CubicleApiError"), status: lit(404) }, { open: true });
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -41,7 +44,7 @@ const stateOf = (id: string) =>
 	cubicle.boxes.get(id).then(
 		(box) => box.state,
 		(error) => {
-			if (error instanceof CubicleApiError && error.status === 404) {
+			if (fits(NotFound, error)) {
 				return "gone";
 			}
 

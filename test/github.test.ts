@@ -4,11 +4,16 @@ import assert from "node:assert/strict";
 import { createVerify, generateKeyPairSync } from "node:crypto";
 import { afterEach, test } from "node:test";
 import { Cubicle } from "@cubicle-hq/sdk";
+import { int, obj, str } from "@earendil-works/pi-roam/v1";
 import { appJwt, pemOf, repoToken } from "../src/server/github.ts";
 import { handToken } from "../src/server/on-box.ts";
 import { commandsRunner } from "../src/server/runner.ts";
+import { fits } from "../src/shared/fits.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
 import { fakeGithub } from "./fake-github.ts";
+
+/** A JWT's claims. */
+const Claims = obj({ iat: int(), exp: int(), iss: str() }, { open: true });
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 
@@ -33,7 +38,10 @@ function verifiedClaims(jwt: string) {
 	const verify = createVerify("RSA-SHA256").update(`${header}.${claims}`);
 	assert.ok(verify.verify(publicKey, signature, "base64url"), "the App's public key verifies the JWT");
 
-	return JSON.parse(Buffer.from(claims, "base64url").toString());
+	const parsed: unknown = JSON.parse(Buffer.from(claims, "base64url").toString());
+	assert.ok(fits(Claims, parsed), "the JWT's claims are an object");
+
+	return parsed;
 }
 
 test("given the App's key at noon, the JWT names the App, was issued a minute before noon and expires 9 minutes after", () => {

@@ -2,9 +2,14 @@
 
 import { after } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type BoxInfo, Cubicle, CubicleApiError, type Snapshot } from "@cubicle-hq/sdk";
+import { type BoxInfo, Cubicle, type Snapshot } from "@cubicle-hq/sdk";
+import { lit, obj } from "@earendil-works/pi-roam/v1";
 import { apiEndpoint } from "../../src/server/client.ts";
 import { commandsRunner } from "../../src/server/runner.ts";
+import { fits } from "../../src/shared/fits.ts";
+
+/** The SDK's refusal while Cubicle still uploads a snapshot of the Box. */
+const Busy = obj({ name: lit("CubicleApiError"), reason: lit("box_busy") }, { open: true });
 
 const apiKey = process.env.CUBICLE_LIVE_API_KEY;
 
@@ -58,7 +63,7 @@ async function deleteBox(box: BoxInfo, triesLeft = 30): Promise<void> {
 	try {
 		await cubicle.boxes.delete(box.id);
 	} catch (error) {
-		if (triesLeft === 0 || !(error instanceof CubicleApiError && error.reason === "box_busy")) {
+		if (triesLeft === 0 || !fits(Busy, error)) {
 			throw error;
 		}
 

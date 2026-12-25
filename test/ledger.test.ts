@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { Cubicle } from "@cubicle-hq/sdk";
+import { compareText } from "@earendil-works/pi-roam/v1";
 import type { BoxSize } from "../src/contract.ts";
 import { unmade } from "../src/server/boxes.ts";
 import { agentLedger } from "../src/server/ledger.ts";
@@ -41,8 +42,16 @@ async function setUp() {
 
 	const makeFromCall = ({ call, size = "small" }: { call: string; size?: BoxSize }) =>
 		makeForAgent({
-			...{ session, call, thing: `box-thing-of-${call}`, size, image: "debian-cloud", environment: "" },
-			...{ labels: madeLabels, keys: async () => [...saved.keys()], client, records },
+			session,
+			call,
+			thing: `box-thing-of-${call}`,
+			size,
+			image: "debian-cloud",
+			environment: "",
+			labels: madeLabels,
+			keys: async () => [...saved.keys()],
+			client,
+			records,
 		});
 
 	return { fake: cubicle, saved, makeFromCall };
@@ -53,7 +62,7 @@ test("given four makes from one chat at once, the first three reserved get Boxes
 	const calls = ["call-1", "call-2", "call-3", "call-4"];
 
 	const [, , , fourth] = await Promise.allSettled(calls.map((call) => makeFromCall({ call })));
-	const madeKeys = fake.boxes.map((box) => box.labels?.["pi-roam-key"]).sort();
+	const madeKeys = fake.boxes.flatMap((box) => box.labels?.["pi-roam-key"] ?? []).sort(compareText);
 
 	assert.deepEqual(madeKeys, ["agent-session-1-call-1", "agent-session-1-call-2", "agent-session-1-call-3"]);
 	assert.equal(fourth?.status, "rejected");

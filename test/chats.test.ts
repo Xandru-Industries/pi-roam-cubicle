@@ -43,7 +43,9 @@ const readyBuild = { phase: "ready", id: "build-1", builder: "", snapshot: "", l
 type Closable = { close(): Promise<void> };
 
 /** What a test opened, closed after it. */
-const opened: { server?: TestServer; chat?: TestHarness; staged?: string; cubicle?: Closable; github?: Closable } = {};
+type Opened = { server?: TestServer; chat?: TestHarness; staged?: string; cubicle?: Closable; github?: Closable };
+
+const opened: Opened = {};
 
 afterEach(async () => {
 	await opened.chat?.close(ctx);

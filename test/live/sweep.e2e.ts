@@ -3,15 +3,19 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CubicleApiError } from "@cubicle-hq/sdk";
+import { lit, obj } from "@earendil-works/pi-roam/v1";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { CubicleBox } from "../../src/contract.ts";
 import { wakeGate } from "../../src/server/gate.ts";
 import { idleClocks } from "../../src/server/leases.ts";
 import { pauseIdle } from "../../src/server/loop.ts";
 import { madeRecord } from "../../src/server/store.ts";
+import { fits } from "../../src/shared/fits.ts";
 import { memoryRecords } from "../fake-cubicle.ts";
 import { cubicle, liveLabels, liveRun, runner } from "./live.ts";
+
+/** The SDK's 404. */
+const NotFound = obj({ name: lit("CubicleApiError"), status: lit(404) }, { open: true });
 
 const minute = 60_000;
 
@@ -26,7 +30,7 @@ const stateOf = (id: string) =>
 	cubicle.boxes.get(id).then(
 		(box) => box.state,
 		(error) => {
-			if (error instanceof CubicleApiError && error.status === 404) {
+			if (fits(NotFound, error)) {
 				return "gone";
 			}
 

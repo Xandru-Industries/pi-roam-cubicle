@@ -7,7 +7,6 @@ import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as ctx, until } from "@earendil-works/pi-roam/v1";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
@@ -35,7 +34,9 @@ const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: 
 type Closable = { close(): Promise<void> };
 
 /** What a test opened, closed after it. */
-const opened: { server?: TestServer; chat?: TestHarness; staged?: string; cubicle?: Closable } = {};
+type Opened = { server?: TestServer; chat?: TestHarness; staged?: string; cubicle?: Closable };
+
+const opened: Opened = {};
 
 afterEach(async () => {
 	await opened.chat?.close(ctx);
@@ -293,12 +294,8 @@ test("given a shared preview, deleting it opens its port again so the shared tok
 	const agentsOpen = { port: 3000 };
 	const rotationOnDelete = { port: 3000 };
 	const opensAfterDelete = [agentsOpen, rotationOnDelete];
-	// The deleted hook runs after the removal returns; wait up to 5 s for its rotation.
-	const [polls, pollMs] = [50, 100];
-
-	for (let poll = 0; poll < polls && fake.previews.length < opensAfterDelete.length; poll++) {
-		await sleep(pollMs);
-	}
+	// The deleted hook runs after the removal returns; wait for its rotation.
+	await fake.previewsOpened(opensAfterDelete.length);
 
 	assert.deepEqual(
 		fake.previews.map(({ port }) => ({ port })),

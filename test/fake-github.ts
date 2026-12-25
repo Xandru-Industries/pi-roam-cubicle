@@ -2,7 +2,7 @@
 // and each branch head read with the commit `heads` holds for its path.
 
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { text } from "node:stream/consumers";
 import { int, obj } from "@earendil-works/pi-roam/v1";
 import { fits } from "../src/shared/fits.ts";
@@ -23,7 +23,7 @@ type FakeGithubOptions = {
 export async function fakeGithub({ token, heads = {} }: FakeGithubOptions) {
 	const requests: TokenRequest[] = [];
 
-	const server = createServer(async (req, res) => {
+	const answer = async (req: IncomingMessage, res: ServerResponse) => {
 		const head = heads[req.url ?? ""];
 
 		if (req.method === "GET") {
@@ -34,9 +34,13 @@ export async function fakeGithub({ token, heads = {} }: FakeGithubOptions) {
 		requests.push({ path: `${req.method} ${req.url}`, authorization: req.headers.authorization ?? "", body });
 		res.writeHead(201, { "content-type": "application/json" });
 		res.end(JSON.stringify({ token }));
-	});
+	};
 
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const server = createServer((req, res) => void answer(req, res));
+
+	await new Promise<void>((resolve) => {
+		server.listen(0, "127.0.0.1", resolve);
+	});
 	const address = server.address();
 	assert.ok(fits(Listening, address), "the server listens on a TCP port");
 	const { port } = address;
@@ -44,6 +48,9 @@ export async function fakeGithub({ token, heads = {} }: FakeGithubOptions) {
 	return {
 		url: `http://127.0.0.1:${port}`,
 		requests,
-		close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+		close: () =>
+			new Promise<void>((resolve) => {
+				server.close(() => resolve());
+			}),
 	};
 }

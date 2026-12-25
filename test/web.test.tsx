@@ -867,7 +867,7 @@ it("given a Box named chat-box, Delete asks for its name and deletes it only onc
 		services: async () => null,
 	};
 
-	const deleting = { deleteRemote: async (args: unknown) => deletes.push(args) };
+	const deleting = { deleteRemote: async <T,>(args: T) => deletes.push(args) };
 	const props = { held: { can: { edit, deleting } }, readOnly: false, workspace: pi, thing: ids.thing("box") };
 	// SAFETY: BoxSettings reads only the edit and deleting members given here.
 	page.render(<BoxSettings {...(props as unknown as Parameters<typeof BoxSettings>[0])} />);
@@ -896,7 +896,7 @@ it("given a Box made from the project snapshot, Reset says the ID and links chan
 		services: async () => null,
 	};
 
-	const restoring = { snapshots: async () => ({ holders: [] }), reset: async (args: unknown) => resets.push(args) };
+	const restoring = { snapshots: async () => ({ holders: [] }), reset: async <T,>(args: T) => resets.push(args) };
 	const props = { held: { can: { edit, restoring } }, readOnly: false, workspace: pi, thing: ids.thing("box") };
 	// SAFETY: BoxSettings reads only the edit and restoring members given here.
 	page.render(<BoxSettings {...(props as unknown as Parameters<typeof BoxSettings>[0])} />);
@@ -1135,7 +1135,14 @@ it("given a preview shared until 1 January, the popup shows its public link and 
 	const publicLink = "https://p3000.preview.cubicle.sh/_cubicle/auth#tok-3000";
 	const sharedUntilNewYear = "2027-01-01T12:00:00.000Z";
 	let stops = 0;
-	const sharing = { share: unexpected, stopSharing: async () => void stops++ };
+
+	const sharing = {
+		share: unexpected,
+		stopSharing: async () => {
+			stops++;
+		},
+	};
+
 	// SAFETY: PreviewShare calls only share and stopSharing.
 	page.render(<PreviewShare link={publicLink} sharedUntil={sharedUntilNewYear} sharing={sharing as never} />);
 
