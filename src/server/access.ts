@@ -66,7 +66,7 @@ import { desktopSocket } from "./desktop.ts";
 import { checkProxyEnvironment, describeEnvironment, readEnvironments } from "./environments.ts";
 import { wakeGate } from "./gate.ts";
 import { idleClocks, idleWindows, toolLeaseMs } from "./leases.ts";
-import { pauseIdle } from "./loop.ts";
+import { pauseIdle, sweepEveryMs } from "./loop.ts";
 import {
 	type Approval,
 	beginApproval,
@@ -259,6 +259,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 		const gate = wakeGate();
 		const clocks = idleClocks(idleWindows());
 		const pauseRefusals = new Map<string, number>();
+		let sweptAt = Number.NEGATIVE_INFINITY;
 		const madeRecords = (ctx: Ctx): MadeRecords => ({
 			get: (key) => store.made.get(key, ctx),
 			set: async (key, made) => {
@@ -979,9 +980,11 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 					// The keeper reconnects, and the gate refuses it.
 					if (paused && machines.has(machine)) await reconnectMachine(machine, ctx);
 				};
+				const sweep = Date.now() - sweptAt >= sweepEveryMs;
+				if (sweep) sweptAt = Date.now();
 				const records = madeRecords(ctx);
 				const tick = { installId, clocks, gate, records, saw, refusals: pauseRefusals, signal: ctx.abortSignal };
-				await withClient(undefined, (client) => pauseIdle({ ...tick, client }), ctx);
+				await withClient(undefined, (client) => pauseIdle({ ...tick, sweep, client }), ctx);
 				return null;
 			},
 

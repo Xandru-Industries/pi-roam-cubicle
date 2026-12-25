@@ -79,7 +79,7 @@ export type StoredPreview = Static<typeof StoredPreview>;
 
 /**
  * Persisted record of a Box the plugin made, keyed by its make key; `boxId` is "" while the make is reserved, and after
- * it failed. `lastUsedAt` and `chatDeletedAt` are ISO times, "" before the first; `keep` spares the Box from the sweep.
+ * it failed or was swept. `lastUsedAt` and `chatDeletedAt` are ISO times, "" before the first; `keep` spares the Box from the sweep.
  */
 export const StoredMade = obj({
 	boxId: str(),
