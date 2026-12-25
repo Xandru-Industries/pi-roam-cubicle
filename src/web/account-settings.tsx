@@ -75,7 +75,7 @@ export function AccountSettings({ held, readOnly }: ThingSettingsProps<typeof Cu
 	const gatewayFingerprint = useWatch(manage?.gatewayFingerprint);
 	const problem = useWatch(manage?.problem);
 	const problemText = problem ? messageText(problem.message) : undefined;
-	// checkConnection sets this problem when the grant lacks Box commands or deletion; the connection still works.
+	// checkConnection sets this problem when the grant lacks Box deletion; the connection still works.
 	const needsReconnect = problem?.message.key === "reconnectForPermissions";
 
 	const connection = useAction(manage);

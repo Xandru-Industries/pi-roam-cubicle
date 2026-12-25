@@ -371,8 +371,8 @@ describe("AccountSettings", () => {
 		assert.equal(polls, 2);
 	});
 
-	it("given a grant without commands and deletion, shows Connected with a Reconnect banner that starts a new approval", async () => {
-		const missing = "boxes:exec and boxes:delete";
+	it("given a grant without deletion, shows Connected with a Reconnect banner that starts a new approval", async () => {
+		const missing = "boxes:delete";
 		const reconnectProblem = { message: messages.message("reconnectForPermissions", missing), details: missing };
 		const approvalCode = "WXYZ-9876";
 		const pollLongerThanTheTest = 60_000;
@@ -396,8 +396,7 @@ describe("AccountSettings", () => {
 		const props = { held: { can: { manage } }, readOnly: false } as unknown as Parameters<typeof AccountSettings>[0];
 		page.render(<AccountSettings {...props} />);
 
-		const banner =
-			"Reconnect to allow deleting Boxes and running commands. This connection lacks boxes:exec and boxes:delete.";
+		const banner = "Reconnect to allow deleting Boxes. This connection lacks boxes:delete.";
 		assert.ok(await page.screen.findByText(banner));
 		assert.ok(page.screen.getByText("Connected"));
 		await page.user.click(page.screen.getByRole("button", { name: "Reconnect" }));

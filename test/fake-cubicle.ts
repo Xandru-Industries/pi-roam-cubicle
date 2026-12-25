@@ -30,6 +30,8 @@ export type FakeSnapshot = { id: string; name: string; includeMemory: boolean; b
 
 type FakeOptions = {
 	connection: FakeConnection;
+	/** Answers `GET /v1/me` as an org API key of this scope, which carries no connection. */
+	orgKeyScope?: "read" | "write";
 	boxes?: FakeBox[];
 	snapshots?: FakeSnapshot[];
 	/** Environments a Box may be attached to. */
@@ -81,6 +83,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 	const previews: { boxId: string; port: number }[] = [];
 	const restores: string[] = []; // the ID of each snapshot the plugin restored, in order
 	const createsByIdempotencyKey = new Map<string, FakeBox>();
+	const deviceScopes: string[][] = []; // the scope of each sign-in the plugin started, in order
 
 	const server = createServer(async (req, res) => {
 		const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -90,6 +93,24 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			res.end(JSON.stringify(data));
 		};
 
+		if (route === "POST /v1/auth/device") {
+			const { scope } = JSON.parse(await text(req));
+			deviceScopes.push(scope);
+
+			// As Cubicle does: asking for boxes:exec refuses the whole sign-in.
+			if (scope.includes("boxes:exec"))
+				return json(400, { error: { code: "invalid_scope", message: "Pi Roam may not request boxes:exec" } });
+			const verificationUriComplete = "https://cubicle.sh/device?code=ABCD-1234";
+
+			return json(200, {
+				deviceCode: "device-1",
+				userCode: "ABCD-1234",
+				verificationUriComplete,
+				expiresIn: 600,
+				interval: 2,
+			});
+		}
+
 		if (req.headers.authorization !== `Bearer ${apiKey}`)
 			return json(401, { error: { code: "unauthenticated", message: "Invalid API key" } });
 
@@ -98,7 +119,9 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 				id: "key-1",
 				identity: `${org}/pi-roam`,
 				orgs: [{ id: "org-1", name: org, quotas }],
-				apiKey: { id: "key-1", orgId: "org-1", scope: "application", connection },
+				apiKey: options.orgKeyScope
+					? { id: "key-1", orgId: "org-1", scope: options.orgKeyScope }
+					: { id: "key-1", orgId: "org-1", scope: "application", connection },
 				sshGateway: { host: "ssh.cubicle.sh", publicKey: fakeGatewayKey },
 			});
 
@@ -242,6 +265,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		starts,
 		previews,
 		restores,
+		deviceScopes,
 		refuseDeletes(count: number) {
 			deletesToRefuse = count;
 		},

@@ -37,7 +37,7 @@ async function startFakeCubicleApi() {
 		id: "app1",
 		applicationId: "pi-roam",
 		org: { name: "acme" },
-		permissions: ["boxes:read", "boxes:write", "boxes:connect", "boxes:exec", "boxes:delete"],
+		permissions: ["boxes:read", "boxes:write", "boxes:connect", "boxes:delete"],
 	};
 	const logouts: string[] = [];
 	let environment: string | null = null;
@@ -549,7 +549,7 @@ describe("cubicle.boxes integration", () => {
 			{ principal: me },
 		);
 	});
-	it("given a grant without commands and deletion, the account asks to reconnect and its Boxes stay reachable", async () => {
+	it("given a grant without deletion, the account asks to reconnect and its Boxes stay reachable", async () => {
 		const { me, pi, accountId } = await configureAccount();
 		const grantAt761511e = ["boxes:read", "boxes:write", "boxes:connect"];
 		const pollMargin = 50;
@@ -566,7 +566,7 @@ describe("cubicle.boxes integration", () => {
 				await account.listRemoteBoxes!({}, c);
 				const problem = await until(account.problem!, (value) => value !== null, within("reconnect problem", c));
 				assert.equal(problem?.message.key, "reconnectForPermissions");
-				assert.equal(problem?.details, "boxes:exec and boxes:delete");
+				assert.equal(problem?.details, "boxes:delete");
 
 				const ws = await c.get(Workspace, { workspace: pi });
 				const input = { mode: "attach", boxRef: BOX_ID } as const;

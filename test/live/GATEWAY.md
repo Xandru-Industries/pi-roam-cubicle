@@ -4,11 +4,11 @@ Org API keys can't use Cubicle's SSH gateway, so these steps need a person's sig
 
 Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers everything an org API key can reach.
 
-## Slice 2: the sign-in asks for commands and deletion
+## Slices 2 and 2.1: the sign-in asks for deletion, never for commands
 
-1. On a Pi signed in with the 761511e build, install this build and open **Global → Cubicle**. See **Connected** and **Reconnect to allow deleting Boxes and running commands. This connection lacks boxes:exec and boxes:delete.** A chat on an existing Box still runs `hostname` there.
-2. Choose **Reconnect** and approve in Cubicle. The banner goes away.
-3. With the new token, `GET https://api.cubicle.sh/v1/me` lists `boxes:exec` and `boxes:delete` under `apiKey.connection.permissions`.
+1. On a Pi with no Cubicle connection, choose **Connect Cubicle**. Cubicle opens the approval instead of refusing it with `invalid_scope`; approve it. **Global → Cubicle** reads **Connected** with no Reconnect banner.
+2. With the new token, `GET https://api.cubicle.sh/v1/me` lists `boxes:delete` and not `boxes:exec` under `apiKey.connection.permissions`.
+3. On a Pi signed in with the 761511e build, install this build and open **Global → Cubicle**. See **Connected** and **Reconnect to allow deleting Boxes. This connection lacks boxes:delete.** A chat on an existing Box still runs `hostname` there. Choose **Reconnect** and approve; the banner goes away.
 
 ## Slice 4: a Box-per-chat project survives a restart
 

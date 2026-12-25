@@ -65,6 +65,27 @@ export function cubicleApi(self: Self<PiRoamPrincipal>, factory: CubicleClientFa
 	return { controllerUrl, createClient, findAccountId, readAccount, withCubicle };
 }
 
+/** Each credential's canExec answer, by its vault token and the account's revision, which every reconnect moves on. */
+const execByRevision = new Map<string, boolean>();
+
+/**
+ * Whether `account`'s credential may use Cubicle's commands API: a write org API key, or a connection that lists
+ * boxes:exec. Cubicle refuses boxes:exec to the pi-roam sign-in, so a person's sign-in reads false.
+ */
+export async function canExec(client: CubicleClient, account: StoredAccount): Promise<boolean> {
+	const credential = `${account.apiKeyToken}@${account.revision}`;
+	const known = execByRevision.get(credential);
+
+	if (known !== undefined) return known;
+
+	const { apiKey } = await client.me();
+	const can = apiKey?.scope === "write" || apiKey?.connection?.permissions.includes("boxes:exec") === true;
+
+	execByRevision.set(credential, can);
+
+	return can;
+}
+
 /** A JSON request the SDK has no method for; a refusal throws the SDK's `CubicleApiError`. */
 export async function raw<T>(key: CubicleKey, method: "GET" | "POST", path: string, body?: object): Promise<T> {
 	const response = await fetch(`${key.apiUrl}${path}`, {

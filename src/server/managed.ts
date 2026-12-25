@@ -13,8 +13,9 @@ import type { ManagedIdentity } from "./store.ts";
 const run = promisify(execFile);
 const clientId = "pi-roam";
 const sshPermissions: ApplicationPermission[] = ["boxes:read", "boxes:write", "boxes:connect"];
-// Setup, Reset, Delete and the 7-day sweep need these. Grants made before they were asked for still reach Boxes.
-const boxPermissions: ApplicationPermission[] = ["boxes:exec", "boxes:delete"];
+// Reset, Delete and the 7-day sweep need this; a grant made before it was asked for still reaches Boxes. Cubicle refuses
+// the whole sign-in when pi-roam asks for boxes:exec, so jobs on a sign-in can't use the commands API (canExec in api.ts).
+const boxPermissions: ApplicationPermission[] = ["boxes:delete"];
 const permissions = [...sshPermissions, ...boxPermissions];
 
 function scopeOf({ writer, allowEnvironments }: { writer: boolean; allowEnvironments: boolean }) {
