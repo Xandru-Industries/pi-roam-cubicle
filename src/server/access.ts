@@ -84,6 +84,7 @@ import {
 } from "./managed.ts";
 import { problemOf } from "./problems.ts";
 import { projectError, publishProject } from "./projects.ts";
+import { openServicePreviews } from "./services.ts";
 import { CubicleStore, emptyAccount, type StoredAccount, type StoredBox, type StoredMade } from "./store.ts";
 
 /** Injectable hooks for `serveAccess` (used by unit tests). */
@@ -884,7 +885,10 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 							const spec = { key: input.key, snapshot, size, environment, labels };
 							const records = madeRecords(ctx);
 							const hand = { client, secrets, thing: input.project, project };
-							const prepare = (boxId: string) => handProjectToken(hand, boxId, ctx);
+							const prepare = async (boxId: string) => {
+								await handProjectToken(hand, boxId, ctx);
+								await openServicePreviews(client, boxId);
+							};
 							info = await make({ client, records, record, spec, prepare, signal: ctx.abortSignal });
 						} else {
 							const options = { signal: ctx.abortSignal };
