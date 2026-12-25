@@ -39,6 +39,8 @@ type FakeOptions = {
 	stdoutOf?: (argv: string[]) => string;
 	/** What a command exits with; 0 by default. */
 	exitCodeOf?: (argv: string[]) => number;
+	/** Refuses every command, as Cubicle does for a connection not granted boxes:exec. */
+	refuseCommands?: boolean;
 	/** Refuses every snapshot delete, as Cubicle might while it's busy. */
 	refuseSnapshotDeletes?: boolean;
 	/** How many snapshots the org may keep; unlimited by default. */
@@ -154,11 +156,19 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			box.state = "running";
 			return json(200, { labels: {}, ...box, org: { name: org }, memorySaved: false, failure: null });
 		}
+		if (box && method === "POST" && action === "restart") {
+			box.state = "starting";
+			return json(202, { labels: {}, ...box, org: { name: org }, memorySaved: false, failure: null });
+		}
 		if (box && method === "POST" && action === "pause" && pausesToRefuse-- > 0)
 			return json(200, { labels: {}, ...box, state: "starting", org: { name: org }, failure: null });
 		if (box && method === "POST" && action === "pause") {
 			box.state = "paused";
 			return json(200, { labels: {}, ...box, org: { name: org }, memorySaved: true, failure: null });
+		}
+		if (box && method === "POST" && action === "commands" && options.refuseCommands) {
+			const message = "this connection was not granted boxes:exec; reconnect to request it";
+			return json(403, { error: { code: "insufficient_permission", message, required: "boxes:exec" } });
 		}
 		if (box && method === "POST" && action === "commands") {
 			const { argv } = JSON.parse(await text(req));

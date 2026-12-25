@@ -1,5 +1,8 @@
 // The plugin's own work on a Box, through Cubicle's commands API (TDD D4). It never wakes a Box: a paused one refuses.
 
+import { CubicleApiError } from "@cubicle-hq/sdk";
+import { invalid } from "@earendil-works/pi-roam/v1";
+import { messages } from "../messages.ts";
 import type { CubicleClient } from "./client.ts";
 import { type Service, serviceScript, servicesTarget, serviceUnit } from "./services.ts";
 
@@ -8,6 +11,21 @@ export async function run(client: CubicleClient, boxId: string, argv: string[], 
 	const { exitCode, stdout, stderr } = await client.boxes.exec(boxId, argv, { timeoutSeconds });
 
 	return { exitCode, log: stdout + stderr };
+}
+
+/** How long Try it lets a person's command run. */
+const tryItSeconds = 30;
+
+/** Runs a person's `command` in a login shell on Box `boxId` for up to 30 seconds, naming boxes:exec if it's missing. */
+export async function tryIt(client: CubicleClient, boxId: string, command: string) {
+	try {
+		return await run(client, boxId, ["bash", "-lc", command], tryItSeconds);
+	} catch (error) {
+		if (error instanceof CubicleApiError && error.code === "insufficient_permission")
+			throw invalid("args", `cubicle: ${error.message}`, { message: messages.message("tryItNeedsExec") });
+
+		throw error;
+	}
 }
 
 /** Where a Box keeps its git token: `/run` is tmpfs, so the token never reaches the disk or a disk snapshot. */

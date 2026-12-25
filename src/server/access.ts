@@ -60,7 +60,7 @@ import {
 import { messages } from "../messages.ts";
 import { CubicleTarget } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
-import { cubicleApi, type UseCubicle } from "./api.ts";
+import { cubicleApi, restart, type UseCubicle } from "./api.ts";
 import { make, storedRecords } from "./boxes.ts";
 import type { CubicleClient, CubicleClientFactory } from "./client.ts";
 import { desktopSocket } from "./desktop.ts";
@@ -159,6 +159,8 @@ export const CubicleAccess = boxesPlugin.local("access", {
 		refreshBox: method(obj({ machine: CubicleBoxId }), nul()),
 		/** Starts a Box and waits until running. */
 		startBox: method(obj({ machine: CubicleBoxId }), nul()),
+		/** Boots a Box fresh from disk, a person's wake, and has the loop's next tick hand its git token again. */
+		restartBox: method(obj({ machine: CubicleBoxId }), nul()),
 		/** The agent, and the person when `person`, just used the Box (TDD D7). */
 		used: method(obj({ machine: CubicleBoxId, person: bool() }), nul()),
 		/** A chat's tool call holds the Box awake under `lease` while `held`, or ends its hold (TDD D7). */
@@ -961,6 +963,24 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				return null;
 			},
 
+			restartBox: async ({ machine }, ctx) => {
+				const { boxId, revision } = await readBox(machine, ctx);
+				gate.intent(boxId);
+
+				const info = await withClient(
+					undefined,
+					(client, _account, apiKey) =>
+						restart(client, { apiUrl: api.controllerUrl, apiKey }, boxId, ctx.abortSignal),
+					ctx,
+				);
+
+				// A boot empties /run, token and all, and a Start may come back before the next tick sees it.
+				tokenHands.delete(boxId);
+				await saveBoxFromInfo(machine, info, revision, ctx);
+
+				return null;
+			},
+
 			used: async ({ machine, person }, ctx) => {
 				const { boxId } = await readBox(machine, ctx);
 				clocks.agentWorked(boxId);
@@ -1009,6 +1029,10 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			pauseBox: async ({ machine, includeMemory }, ctx) => {
 				const box = await readBox(machine, ctx);
 				gate.paused(box.boxId);
+
+				// A Stop drops /run, token and all, as a Restart does.
+				if (includeMemory === false) tokenHands.delete(box.boxId);
+
 				try {
 					const info = await withClient(
 						undefined,

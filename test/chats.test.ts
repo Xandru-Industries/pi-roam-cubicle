@@ -147,15 +147,21 @@ test("given a chat's first two requests, Cubicle holds one Box from the project 
 	assert.notEqual(record?.thing, "");
 });
 
-test("given a project with a GitHub App, the chat's first request leaves a token for the repo on its Box for git", async () => {
-	const tokenFromGithub = "ghs_token_for_hello_world";
+const tokenFromGithub = "ghs_token_for_hello_world";
+
+/** A chat in a project whose git uses a GitHub App, with a fake GitHub minting `tokenFromGithub`. */
+async function chatWithGithubApp() {
 	const github = await fakeGithub({ token: tokenFromGithub });
 	opened.github = github;
 	process.env.GITHUB_API_URL = github.url;
 	const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 	const appKey = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 	const githubApp = { repo: "octocat/Hello-World", appId: "1234567", installationId: "89012345", privateKey: appKey };
-	const { fake, sendMessage } = await chatInProject({ environmentsAtCubicle: [projectEnvironment], githubApp });
+	return { github, ...(await chatInProject({ environmentsAtCubicle: [projectEnvironment], githubApp })) };
+}
+
+test("given a project with a GitHub App, the chat's first request leaves a token for the repo on its Box for git", async () => {
+	const { github, fake, sendMessage } = await chatWithGithubApp();
 
 	await sendMessage();
 
@@ -164,6 +170,30 @@ test("given a project with a GitHub App, the chat's first request leaves a token
 		[["Hello-World"]],
 	);
 	assert.deepEqual([...fake.files], [[`${fake.made[0]?.id}:/run/cubicle-pi/git-token`, tokenFromGithub]]);
+});
+
+test("given a Restart, then a Stop and Start, each between two ticks, the tick after each hands the chat's Box a new token", async () => {
+	const { github, chat, root, sendMessage, madeRecord, asOwner } = await chatWithGithubApp();
+	await sendMessage();
+	// SAFETY: the chat's made record names its CubicleBox thing.
+	const thing = (await madeRecord(`chat-${chat.session}-1`))?.thing as CubicleBoxId;
+	const boxPage = (c: Ctx) => c.get(CubicleBox.contract, { workspace: chat.session, thing });
+	const tick = () => root(async (c) => (await c.get(CubicleAccess, {})).pauseIdle({}, c));
+
+	await tick();
+	await asOwner(async (c) => (await boxPage(c)).restart?.({}, c));
+	await tick();
+	const tokensAfterRestart = github.requests.length;
+	await asOwner(async (c) => {
+		const { pause, start } = await boxPage(c);
+		await pause?.({ includeMemory: false }, c);
+		await start?.({}, c);
+	});
+	await tick();
+
+	// One token at the make, one at the first tick, then one at each tick after an action.
+	const tokens = { afterRestart: tokensAfterRestart, afterStopAndStart: github.requests.length };
+	assert.deepEqual(tokens, { afterRestart: 3, afterStopAndStart: 4 });
 });
 
 test("given a snapshot whose services file gives web port 3000 and worker none, the chat's first request opens one preview, of port 3000", async () => {
