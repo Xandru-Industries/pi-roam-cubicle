@@ -20,10 +20,13 @@ export type FakeBox = { id: string; name: string; size: string; state: string; l
 	snapshotId?: string;
 	pauseOnIdleSeconds?: number;
 	lastActivityAt?: string;
+	environment?: string;
 };
 
 /** A snapshot the fake holds, with whether it kept the Box's memory, and the Box it was taken from. */
-export type FakeSnapshot = { id: string; name: string; includeMemory: boolean; box?: { id: string; name: string } };
+export type FakeSnapshot = { id: string; name: string; includeMemory: boolean; box?: { id: string; name: string } } & {
+	size?: string;
+};
 
 type FakeOptions = {
 	connection: FakeConnection;
@@ -154,7 +157,8 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			const { environment } = JSON.parse(await text(req));
 			if (!environments.includes(environment))
 				return json(404, { error: { code: "not_found", message: "environment not found" } });
-			return json(200, { ...box, environment, org: { name: org } });
+			box.environment = environment;
+			return json(200, { ...box, org: { name: org } });
 		}
 		if (box && method === "POST" && action === "resize") {
 			const { size } = JSON.parse(await text(req));

@@ -230,6 +230,8 @@ export const CubicleBoxInput = union([
 	}),
 	/** From the project's snapshot; making again with the same `key` gives the same Box. */
 	obj({ mode: lit("snapshot"), project: str<CubicleProjectId>(), key: str({ min: 1, max: 200 }) }),
+	/** From one of the org's snapshots, at its size, with its source Box's Environment and project. */
+	obj({ mode: lit("copy"), snapshot: str({ min: 1, max: 256 }), key: str({ min: 1, max: 200 }) }),
 ]);
 export type CubicleBoxInput = Static<typeof CubicleBoxInput>;
 
@@ -311,6 +313,8 @@ export const CubicleBox = boxesPlugin.thing("box", {
 		snapshots: method(obj({}), SnapshotQuota),
 		/** Restores one of this Box's snapshots onto it, in place; a paused Box stays paused. */
 		restore: method(SnapshotRef, nul()),
+		/** Makes a new Box beside this one from one of its snapshots, at the snapshot's size (R2.19). */
+		newBoxFrom: method(SnapshotRef, nul()),
 		deleteSnapshot: method(SnapshotRef, nul()),
 	},
 	ticks: {
@@ -318,7 +322,7 @@ export const CubicleBox = boxesPlugin.thing("box", {
 			label: messages.message("tickSnapshots"),
 			for: "people",
 			atLeast: editor,
-			gives: ["snapshots", "restore", "deleteSnapshot"],
+			gives: ["snapshots", "restore", "newBoxFrom", "deleteSnapshot"],
 		},
 		desktop: {
 			label: messages.message("tickDesktop"),

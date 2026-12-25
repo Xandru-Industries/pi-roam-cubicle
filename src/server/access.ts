@@ -61,7 +61,7 @@ import { messages } from "../messages.ts";
 import { CubicleTarget } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
 import { cubicleApi, restart, restoreSnapshot, type UseCubicle } from "./api.ts";
-import { make, storedRecords } from "./boxes.ts";
+import { copy, make, storedRecords } from "./boxes.ts";
 import type { CubicleClient, CubicleClientFactory } from "./client.ts";
 import { desktopSocket } from "./desktop.ts";
 import { checkProxyEnvironment, describeEnvironment, readEnvironments } from "./environments.ts";
@@ -894,6 +894,19 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 								await openServicePreviews(client, boxId);
 							};
 							info = await make({ client, records, record, spec, prepare, signal: ctx.abortSignal });
+						} else if (input.mode === "copy") {
+							const labels = { ...ROAM_LABEL, "pi-roam-made": await store.installId({}, ctx) };
+							const { snapshot, key } = input;
+							const records = madeRecords(ctx);
+							info = await copy({
+								snapshot,
+								key,
+								client,
+								records,
+								labels,
+								thing: machine,
+								signal: ctx.abortSignal,
+							});
 						} else {
 							const options = { signal: ctx.abortSignal };
 							info = await client.boxes.get(input.boxRef.trim(), options);

@@ -1,7 +1,8 @@
 // Shared setup for the live suite: one Cubicle client from an org API key, and cleanup of what this run made.
 
 import { after } from "node:test";
-import { type BoxInfo, Cubicle, type Snapshot } from "@cubicle-hq/sdk";
+import { setTimeout as sleep } from "node:timers/promises";
+import { type BoxInfo, Cubicle, CubicleApiError, type Snapshot } from "@cubicle-hq/sdk";
 import { apiEndpoint } from "../../src/server/client.ts";
 
 const apiKey = process.env.CUBICLE_LIVE_API_KEY;
@@ -41,9 +42,20 @@ export async function liveSnapshots() {
 	return left;
 }
 
+/** Deletes `box`, again every 4 s for 2 minutes while Cubicle still uploads a fresh snapshot of it (R1.18). */
+async function deleteBox(box: BoxInfo, triesLeft = 30): Promise<void> {
+	try {
+		await cubicle.boxes.delete(box.id);
+	} catch (error) {
+		if (triesLeft === 0 || !(error instanceof CubicleApiError && error.reason === "box_busy")) throw error;
+		await sleep(4000);
+		await deleteBox(box, triesLeft - 1);
+	}
+}
+
 after(async () => {
 	const left = await liveBoxes();
 
-	await Promise.all(left.map((box) => cubicle.boxes.delete(box.id)));
+	await Promise.all(left.map((box) => deleteBox(box)));
 	await Promise.all((await liveSnapshots()).map((snapshot) => cubicle.snapshots.delete(snapshot.id)));
 });

@@ -1,7 +1,8 @@
 // `CubicleBox` kind on the server (`thingServer`): implements `pi.environments.machine`.
 
+import { randomUUID } from "node:crypto";
 import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
-import { Things, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
 import {
 	MachineConnections,
 	machineGone,
@@ -22,7 +23,7 @@ import { CubicleStore } from "./store.ts";
 export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 	thingServer(host, CubicleBox, {
 		policy: { restrict: {} },
-		implement: ({ thing, self }) => {
+		implement: ({ thing, workspace, caller, self }) => {
 			const store = self.get(CubicleStore, {});
 			const access = self.get(CubicleAccess, {});
 			const connections = self.registry(MachineConnections);
@@ -167,6 +168,16 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 				restore: async ({ snapshot }, ctx) => {
 					await access.restoreBox({ machine: thing, snapshot }, ctx);
 					await reconnectMachine(thing, ctx);
+
+					return null;
+				},
+				newBoxFrom: async ({ snapshot }, ctx) => {
+					const boxId = await boxIdOf(ctx);
+					const { name } = await api.withCubicle(ctx, (client) => snapshotOf(client, boxId, snapshot));
+					// A new key each time, so each press makes its own Box.
+					const input = { mode: "copy", snapshot, key: `copy-${randomUUID()}` } as const;
+					const by = caller.kind === "server" ? ({ kind: "thing", thing } as const) : caller;
+					await makeThing(things, CubicleBox, { workspace, name, input, by }, ctx);
 
 					return null;
 				},
