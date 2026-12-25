@@ -17,7 +17,7 @@ import { BoxMake } from "../src/web/box-make.tsx";
 import { BoxSettings } from "../src/web/box-settings.tsx";
 import { PreviewIcon } from "../src/web/preview-icon.tsx";
 import { PreviewTab } from "../src/web/preview-tab.tsx";
-import { PreviewHistory, PreviewScreen, PreviewZoom } from "../src/web/preview-view.tsx";
+import { PreviewHistory, PreviewScreen, PreviewShare, PreviewZoom } from "../src/web/preview-view.tsx";
 import { Projects } from "../src/web/projects.tsx";
 import { BoxServices } from "../src/web/services.tsx";
 import { BoxSnapshots } from "../src/web/snapshots.tsx";
@@ -1086,4 +1086,57 @@ it("given a person's token link for port 3000, the preview pane loads it and ope
 		{ newTab: newTab.getAttribute("href"), frameToken: new URL(frame.getAttribute("src") ?? "").hash },
 		{ newTab: tokenLink, frameToken: "#tok-3000" },
 	);
+});
+
+it("given a preview not shared, Share publicly for 7 days asks the server to share it for 168 hours", async () => {
+	const shares: { hours: number }[] = [];
+
+	const sharing = {
+		share: async ({ hours }: { hours: number }) => void shares.push({ hours }),
+		stopSharing: unexpected,
+	};
+
+	// SAFETY: PreviewShare calls only share and stopSharing.
+	page.render(<PreviewShare link="" sharedUntil="" sharing={sharing as never} />);
+
+	await page.user.click(await page.screen.findByRole("button", { name: "Share publicly" }));
+	await page.user.selectOptions(await page.screen.findByRole("combobox", { name: "Share for" }), "7 days");
+	await page.user.click(
+		within(await page.screen.findByRole("dialog")).getByRole("button", { name: "Share publicly" }),
+	);
+
+	const sevenDaysInHours = 168;
+	await waitFor(() => assert.deepEqual(shares, [{ hours: sevenDaysInHours }]));
+});
+
+it("given a preview shared until 1 January, the popup shows its public link and Stop sharing ends it", async () => {
+	const publicLink = "https://p3000.preview.cubicle.sh/_cubicle/auth#tok-3000";
+	const sharedUntilNewYear = "2027-01-01T12:00:00.000Z";
+	let stops = 0;
+	const sharing = { share: unexpected, stopSharing: async () => void stops++ };
+	// SAFETY: PreviewShare calls only share and stopSharing.
+	page.render(<PreviewShare link={publicLink} sharedUntil={sharedUntilNewYear} sharing={sharing as never} />);
+
+	await page.user.click(await page.screen.findByRole("button", { name: "Share publicly" }));
+	const popup = within(await page.screen.findByRole("dialog"));
+	await page.user.click(popup.getByRole("button", { name: "Stop sharing" }));
+
+	await waitFor(() => assert.equal(stops, 1));
+	assert.ok(popup.getByText(publicLink));
+});
+
+it("given an editor's pane on a preview shared until 1 January, Share publicly shows the token link to copy", async () => {
+	const tokenLink = "https://p3000.preview.cubicle.sh/_cubicle/auth#tok-3000";
+	const sharedUntilNewYear = "2027-01-01T12:00:00.000Z";
+	const webPort = 3000;
+	const look = { browserLink: constant(tokenLink), sharedUntil: constant(sharedUntilNewYear) };
+	const data = { box: ids.thing("box"), port: webPort, path: "/", problem: null };
+	const can = { read: { refresh: unexpected, pageTitle: async () => "" }, look, sharing: {} };
+	const props = { workspace: pi, thing: ids.thing("preview", CubiclePreview), held: { data, can } };
+	// SAFETY: PreviewScreen reads only the data, read, look and sharing members given here.
+	page.render(<PreviewScreen {...(props as unknown as Parameters<typeof PreviewScreen>[0])} />);
+
+	await page.user.click(await page.screen.findByRole("button", { name: "Share publicly" }));
+
+	assert.ok(within(await page.screen.findByRole("dialog")).getByText(tokenLink));
 });

@@ -270,6 +270,11 @@
 	background: var(--semantic-color-background-fill-ghost-hover);
 }
 
+.previewShare.previewShare {
+	width: 320px;
+	padding: 12px;
+}
+
 .previewZoom.previewZoom {
 	flex-direction: row;
 	display: flex;
