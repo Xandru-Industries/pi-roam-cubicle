@@ -48,7 +48,8 @@ describe("cubicleForwardsCarrier", () => {
 		assert.equal(created.port, 3000);
 		assert.equal(created.name, "Web app");
 		assert.equal(created.public, false);
-		assert.equal(created.url, "https://p3000.preview.cubicle.sh/?token=tok-3000-1");
+		// The forward's url reaches agents through Pi's ports tool, so it carries no token.
+		assert.equal(created.url, "https://p3000.preview.cubicle.sh");
 		assert.equal(created.publicUrl, null);
 
 		const listed = await carrier.read(machine, ctx);

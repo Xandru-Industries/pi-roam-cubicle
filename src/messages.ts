@@ -51,6 +51,7 @@ export const messages = boxesPlugin.messages({
 		tickSnapshots: "Restore, copy and delete this Box's snapshots, and reset it",
 		tickPreviewRead: "View live preview",
 		tickPreviewEdit: "Navigate live preview",
+		tickPreviewLook: "Open live preview",
 		projectTitle: "Box-per-chat project",
 		tickProjectChat: "Read the project's Box settings",
 		tickProjectRead: "View project settings",

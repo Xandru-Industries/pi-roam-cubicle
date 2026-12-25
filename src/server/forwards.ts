@@ -64,7 +64,7 @@ export function cubicleForwardsCarrier(access: CubicleAccessRef): ForwardCarrier
 
 	const toForward = (machine: MachineId, preview: PreviewRecord): Forward => {
 		const meta = metadata.get(metaKey(machine, preview.port));
-		const url = preview.browserUrl ?? meta?.browserUrl ?? preview.url;
+		const link = preview.browserUrl ?? meta?.browserUrl ?? preview.url;
 		const isPublic = meta?.public ?? false;
 		return {
 			forward: forwardIdForPort(preview.port),
@@ -72,8 +72,9 @@ export function cubicleForwardsCarrier(access: CubicleAccessRef): ForwardCarrier
 			name: meta?.name ?? "",
 			public: isPublic,
 			opened: meta?.opened ?? null,
-			url,
-			publicUrl: isPublic ? url : null,
+			// Pi's ports tool hands `url` to agents: the bare address, which opens only for signed-in org members.
+			url: preview.url,
+			publicUrl: isPublic ? link : null,
 		};
 	};
 

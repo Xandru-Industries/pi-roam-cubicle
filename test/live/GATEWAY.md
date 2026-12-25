@@ -76,3 +76,9 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 ## Slice 21: agent service tools
 
 1. In the slice 20 project, start a chat and ask the agent which services its Box runs, then to restart `web` and show its last log lines. The agent names `web` as `active`, restarts it, and quotes log lines ending with its new start, without being given a Box.
+
+## Slice 29: agents see only the bare preview address
+
+1. In the slice 20 project, start a chat and ask the agent to open a preview of `web`'s port, then for its URL. The agent's answer is the Box's preview address with no `_cubicle/auth` and no token.
+2. Open the preview pane beside the chat. The app loads, and **Open in new tab** opens it too.
+3. Ask the agent to forward the same port with Pi's ports tool. The forward's address it quotes carries no token either.

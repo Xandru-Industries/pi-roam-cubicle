@@ -1,5 +1,6 @@
 // `CubiclePreview` kind on the server (`thingServer`):
 // manages live browser previews for ports inside a `CubicleBox`, keeping bearer `browserUrl` tokens in memory.
+// Agents get the bare `url`; the token link is `browserLink`, which only people's `look` tick gives.
 
 import {
 	type Ctx,
@@ -71,6 +72,11 @@ export function buildPreviewUrl(baseUrl: string, path: string): string {
 	}
 }
 
+/** The bare address of `baseUrl` at `path`: its origin, without the token, which only a signed-in org member opens. */
+export function barePreviewUrl(baseUrl: string, path: string): string {
+	return URL.canParse(baseUrl) ? new URL(normalizePreviewPath(path), new URL(baseUrl).origin).href : "";
+}
+
 /** Serves `CubiclePreview` and its in-memory session registry on `host`. */
 export function servePreview(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(PreviewRegistry, (_params, self) => {
@@ -105,7 +111,7 @@ export function servePreview(host: FacetHost<PiRoamPrincipal>): void {
 			const opened = await access.openPreview({ machine: stored.box, port: stored.port }, ctx);
 			const baseUrl = opened.browserUrl ?? opened.url ?? "";
 			await registry.setSession({ thing, baseUrl, problem: null }, ctx);
-			return buildPreviewUrl(baseUrl, stored.path);
+			return barePreviewUrl(baseUrl, stored.path);
 		} catch (error) {
 			await registry.setSession({ thing, baseUrl: "", problem: problemOf(error) }, ctx);
 			throw error;
@@ -122,7 +128,8 @@ export function servePreview(host: FacetHost<PiRoamPrincipal>): void {
 				box: () => self.derive([stored], ([row]) => row.box),
 				port: () => self.derive([stored], ([row]) => row.port),
 				path: () => self.derive([stored], ([row]) => row.path),
-				url: () => self.derive([stored, session], ([row, sess]) => buildPreviewUrl(sess.baseUrl, row.path)),
+				url: () => self.derive([stored, session], ([row, sess]) => barePreviewUrl(sess.baseUrl, row.path)),
+				browserLink: () => self.derive([stored, session], ([row, sess]) => buildPreviewUrl(sess.baseUrl, row.path)),
 				problem: () => self.derive([session], ([sess]) => sess.problem),
 				pageTitle: async (_args, ctx) => {
 					const row = await store.previews.get(thing, ctx);

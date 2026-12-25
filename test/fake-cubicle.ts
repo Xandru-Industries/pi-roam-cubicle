@@ -206,7 +206,9 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		if (box && method === "POST" && action === "previews") {
 			const { port } = JSON.parse(await text(req));
 			previews.push({ boxId: box.id, port });
-			return json(201, { port, url: `https://${box.id.replaceAll("-", "")}.cubiclebox.sh`, expiresAt: null });
+			const url = `https://${box.id.replaceAll("-", "")}.cubiclebox.sh`;
+			const token = `preview-token-${port}`;
+			return json(201, { port, url, token, browserUrl: `${url}/_cubicle/auth#${token}`, expiresAt: null });
 		}
 		if (box && method === "POST" && action === "snapshots") {
 			const { name, includeMemory } = JSON.parse(await text(req));

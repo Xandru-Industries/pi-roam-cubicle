@@ -395,14 +395,17 @@ export const CubiclePreview = boxesPlugin.thing("preview", {
 		box: CubicleBoxId,
 		port: int(),
 		path: str(),
+		/** The bare address: only an org member who signs in opens it, so agents may see it. */
 		url: str(),
+		/** The address with its token, which opens the app for anyone holding it: people only (`look`). */
+		browserLink: str(),
 		problem: union([Problem, nul()]),
 	},
 	methods: {
 		pageTitle: method(obj({}), str()),
 		/** Navigates the embedded preview to a different path on the same port. */
 		navigate: method(obj({ path: str({ max: 1024 }) }), nul()),
-		/** Refreshes the Cubicle Preview link (regenerates the browser token after a restart). */
+		/** Mints a new token for the people's link (after a restart) and answers the bare address. */
 		refresh: method(obj({}), obj({ url: str() })),
 	},
 	ticks: {
@@ -416,6 +419,7 @@ export const CubiclePreview = boxesPlugin.thing("preview", {
 			atLeast: participant,
 			gives: ["box", "port", "path", "url", "problem", "pageTitle", "refresh", "navigate"],
 		},
+		look: { label: messages.message("tickPreviewLook"), for: "people", atLeast: viewer, gives: ["browserLink"] },
 	},
 });
 
