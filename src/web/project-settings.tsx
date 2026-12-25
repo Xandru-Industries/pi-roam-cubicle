@@ -15,12 +15,13 @@ import {
 	useMessages,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import {
 	type BaseImage,
 	type BoxSize,
 	type CubicleProject,
 	EGRESS_HOST_PATTERN,
+	type PluginHosts,
 	type ProjectChange,
 	type ProjectVariable,
 	type SnapshotQuota,
@@ -51,6 +52,7 @@ export function ProjectSettingsPart({
 	const save = edit && ((change: ProjectChange) => void action.overlap((ctx) => edit.change(change, ctx)));
 	// Whether the last Check branch found the commit the last build cloned.
 	const [unmoved, setUnmoved] = useState(false);
+	// Reads the snapshot slots, and other plugins' hosts too.
 	const quota = useAction();
 	const readQuota = quota.overlap;
 	const [slots, setSlots] = useState<SnapshotQuota>();
@@ -64,6 +66,14 @@ export function ProjectSettingsPart({
 			(read) => read.kind === "done" && setSlots(read.value),
 		);
 	}, [readQuota, reader, building]);
+	const [pluginHosts, setPluginHosts] = useState<PluginHosts>([]);
+	useEffect(() => {
+		if (reader) {
+			void readQuota((ctx) => reader.pluginHosts({}, ctx)).then(
+				(read) => read.kind === "done" && setPluginHosts(read.value),
+			);
+		}
+	}, [readQuota, reader]);
 	// A snapshot deleted at Cubicle is gone from its list, though this Pi still names it.
 	const missing = !building && settings.snapshot !== "" && slots?.holders.every(({ id }) => id !== settings.snapshot);
 	const recorded = building || phase === "setupFailed" || !settings.snapshot ? t(`build_${phase}`) : t("build_ready");
@@ -129,7 +139,11 @@ export function ProjectSettingsPart({
 			<RowHeading>{t("variablesHeading")}</RowHeading>
 			<VariablesSetting variables={settings.variables} onSave={save && ((variables) => save({ variables }))} />
 			<RowHeading>{t("allowListHeading")}</RowHeading>
-			<AllowListSetting egress={settings.egress} onSave={save && ((egress) => save({ egress }))} />
+			<AllowListSetting
+				egress={settings.egress}
+				pluginHosts={pluginHosts}
+				onSave={save && ((egress) => save({ egress }))}
+			/>
 			<RowHeading>{t("projectSnapshotHeading")}</RowHeading>
 			<RowList>
 				<ValueRow
@@ -247,13 +261,16 @@ function VariablesSetting({
 
 const egressHost = new RegExp(EGRESS_HOST_PATTERN);
 
-/** The allow-list under a banner saying nothing enforces it: the defaults, then the person's hosts, one per line, saved
- * when left once every line is a host name. Without `onSave`, the person's hosts as a list. */
+/** The allow-list under a banner saying nothing enforces it: the defaults, other plugins' hosts under each title, then
+ * the person's hosts, one per line, saved when left once every line is a host name. Without `onSave`, the person's hosts
+ * as a list. */
 function AllowListSetting({
 	egress,
+	pluginHosts,
 	onSave,
 }: {
 	egress: readonly string[];
+	pluginHosts: PluginHosts;
 	onSave: ((egress: string[]) => void) | undefined;
 }) {
 	const { t } = useMessages(messages);
@@ -294,6 +311,16 @@ function AllowListSetting({
 					<li key={host}>{host}</li>
 				))}
 			</ul>
+			{pluginHosts.map(({ title, hosts }) => (
+				<Fragment key={title}>
+					<h4>{t("allowListFromPlugin", title)}</h4>
+					<ul className={styles.hostList} aria-label={t("allowListFromPlugin", title)}>
+						{hosts.map((host) => (
+							<li key={host}>{host}</li>
+						))}
+					</ul>
+				</Fragment>
+			))}
 			<h4>{t("allowListAdded")}</h4>
 			{onSave === undefined ? (
 				<ul className={styles.hostList} aria-label={t("allowListAdded")}>

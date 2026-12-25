@@ -1,7 +1,8 @@
 // Live project build: octocat/Hello-World gives a disk-only snapshot, and the builder Box is gone. Check branch, reading
 // GitHub without a token, rebuilds once the project's branch points at another commit. A later build whose
 // .agents/setup exits 1 ends Setup failed and keeps the last snapshot. The quota names each snapshot holding a slot.
-// Setup runs in its own unit on the builder, and the build log is that unit's journal.
+// Setup runs in its own unit on the builder, and the build log is that unit's journal. A stand-in plugin's setup step
+// runs there too, and its cleanup path is gone from the snapshot.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -26,6 +27,21 @@ function newBuild({ id, snapshot, jobRunner = runner }: { id: string; snapshot: 
 
 	return { build, snapshot, saved, save, runner: jobRunner };
 }
+
+const standInFolder = "/home/cubicle/.standin";
+
+/** A stand-in plugin's step that installs a tool and writes an identity no copy may carry, which is its cleanup path. */
+const standIn = {
+	setupSteps: [
+		{
+			title: "Stand-in",
+			steps: [
+				{ name: "install", script: `mkdir -p ${standInFolder}; touch ${standInFolder}/tool ${standInFolder}/id` },
+			],
+		},
+	],
+	cleanupPaths: [{ title: "Stand-in", paths: [`${standInFolder}/id`] }],
+};
 
 // Hello World has no .agents/setup, so this one, written after the clone, stands in for a repo whose setup fails.
 const failingSetup = `mkdir -p .agents && printf '#!/bin/sh\\necho "setup fails on purpose"\\nexit 1\\n' > .agents/setup
@@ -54,7 +70,7 @@ test("given octocat/Hello-World, a build ends ready with this run's snapshot, di
 	const { saved, ...job } = newBuild({ id: liveRun, snapshot: "" });
 
 	// live.ts deletes this run's Boxes and snapshots when the file ends.
-	await buildProject({ client: cubicle, project: helloWorld, ...job, labels, name: liveRun });
+	await buildProject({ client: cubicle, project: helloWorld, ...job, ...standIn, labels, name: liveRun });
 	const snapshots = await liveSnapshots();
 	ready = saved;
 
@@ -69,6 +85,20 @@ test("given octocat/Hello-World, a build ends ready with this run's snapshot, di
 	const quota = await snapshotQuota(cubicle, "");
 	assert.equal(quota.max, xapidsSnapshotLimit);
 	assert.ok(quota.holders.some(({ id, name }) => id === saved.snapshot && name === liveRun));
+});
+
+test("given the stand-in's step and cleanup path, a Box from the ready snapshot has the step's tool and not the path", async (t) => {
+	const box = await cubicle.boxes.create({ size: "small", snapshotId: ready.snapshot, labels });
+	const listed = await runner.run(box.id, { argv: ["ls", standInFolder], timeoutSeconds: 30 });
+	await cubicle.boxes.delete(box.id);
+	t.diagnostic(`ls ${standInFolder}: ${JSON.stringify(listed.stdout)}`);
+
+	const onlyTheStepsTool = "tool\n";
+	assert.equal(listed.stdout, onlyTheStepsTool);
+	assert.match(
+		ready.build.log,
+		/Setup step install from Stand-in\.\n[\s\S]*Removed Stand-in's cleanup paths: \/home\/cubicle\/\.standin\/id\.\n/,
+	);
 });
 
 test("given a build of master, Check branch starts none until the project's branch is test, then rebuilds from test", async () => {

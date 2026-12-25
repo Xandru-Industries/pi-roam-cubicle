@@ -19,7 +19,14 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { Secrets } from "@earendil-works/pi-roam/v1/server/secrets";
-import { type BoxService, BoxServices } from "../contract.server.ts";
+import {
+	BoxCleanupPaths,
+	BoxEgressHosts,
+	type BoxService,
+	BoxServices,
+	type BoxSetupStep,
+	BoxSetupSteps,
+} from "../contract.server.ts";
 import { CubicleProject, CubicleProjectId, type ProjectBuild, type ProjectSettings } from "../contract.ts";
 import { boxesPlugin } from "../plugin.ts";
 import { fits, messageOf } from "../shared/fits.ts";
@@ -27,7 +34,7 @@ import { CubicleAccess } from "./access.ts";
 import { boxOptions, cubicleApi, snapshotQuota } from "./api.ts";
 import type { CubicleClient } from "./client.ts";
 import { handProjectToken, pemOf, projectHead } from "./github.ts";
-import { installResume, installServices, run, setupState, startSetup } from "./on-box.ts";
+import { installResume, installServices, removePaths, run, setupState, startSetup } from "./on-box.ts";
 import type { BoxRunner } from "./runner.ts";
 import { parseServices, quoted, readServicesFile, type Service, serviceName } from "./services.ts";
 import { CubicleStore } from "./store.ts";
@@ -57,6 +64,8 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 			const secrets = self.get(Secrets, {});
 			const value = store.projects.at(thing);
 			const api = cubicleApi(self);
+			const runtime = self.registry(ServerRuntime);
+			const egressHosts = self.registry(BoxEgressHosts);
 
 			const withRepo = async (ctx: Ctx) => {
 				const project = await store.projects.get(thing, ctx);
@@ -87,6 +96,8 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 				snapshotQuota: (_args, ctx) =>
 					api.withCubicle(ctx, (client, account) => snapshotQuota(client, account.org)),
 				boxOptions: (_args, ctx) => api.withCubicle(ctx, (client, account) => boxOptions(client, account.org)),
+				pluginHosts: async () =>
+					titled(runtime.value, egressHosts.value).map(({ title, hosts }) => ({ title, hosts: [...hosts] })),
 				build: async (_args, ctx) => {
 					await withRepo(ctx);
 
@@ -115,6 +126,8 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 		const api = cubicleApi(self);
 		const runtime = self.registry(ServerRuntime);
 		const services = self.registry(BoxServices);
+		const setupSteps = self.registry(BoxSetupSteps);
+		const cleanupPaths = self.registry(BoxCleanupPaths);
 		// CubicleAccess holds the wake gate that admits a sign-in's build jobs over SSH, so it serves before a build resumes.
 		self.get(CubicleAccess, {});
 
@@ -145,12 +158,11 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 				const labels = { "pi-roam": "true", "pi-roam-made": installId, "pi-roam-project": thing };
 				const name = `pi-roam-${thing}`;
 
-				// Each plugin by its manifest's title, since registry rows name it by its source path (R2.17).
-				const pluginServices = services.value.map(({ plugin, services: theirs }) => {
-					const title = runtime.value.plugins.rows().byPath(pluginPathOf({ plugin }))?.manifest?.title;
-
-					return { title: title ?? plugin, services: theirs };
-				});
+				const plugins = {
+					pluginServices: titled(runtime.value, services.value),
+					setupSteps: titled(runtime.value, setupSteps.value),
+					cleanupPaths: titled(runtime.value, cleanupPaths.value),
+				};
 
 				const signal = ctx.abortSignal;
 				await api
@@ -160,7 +172,7 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 
 						const job = { client, project: saved, build, snapshot: saved.snapshot, save, labels, name, prepare };
 
-						return buildProject({ ...job, runner, pluginServices, signal });
+						return buildProject({ ...job, ...plugins, runner, signal });
 					})
 					.catch(async (error: Error) => {
 						// The server stopping cuts the build off; the rerun after its start carries on.
@@ -204,6 +216,19 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 	contribute(host, boxesPlugin.id("resume-builds"), (self) => void self.get(ProjectBuilds, {}));
 }
 
+/** `rows` with each plugin's manifest title in place of its source path, which registry rows name it by (R2.17). */
+function titled<Row extends { plugin: string }>(runtime: ServerRuntime, rows: readonly Row[]) {
+	return rows.map(({ plugin, ...rest }) => {
+		const title = runtime.plugins.rows().byPath(pluginPathOf({ plugin }))?.manifest?.title;
+
+		return { ...rest, title: title ?? plugin };
+	});
+}
+
+/** Whether `path` is absolute, below `/` and free of `.` and `..`, so removing it removes only what it names. */
+const isCleanupPath = (path: string) =>
+	/^\/[^/]/.test(path) && !path.split("/").some((part) => part === "." || part === "..");
+
 const repoFolder = "/home/cubicle/repo";
 
 const setupLimitSeconds = 30 * 60;
@@ -236,6 +261,10 @@ export type BuildJob = {
 	name: string;
 	/** Other plugins' services, by plugin title; each runs beside the repo's unless the repo has one of its name. */
 	pluginServices?: { title: string; services: readonly BoxService[] }[];
+	/** Other plugins' setup steps, by plugin title; they run after the repo's .agents/setup, in the same unit. */
+	setupSteps?: { title: string; steps: readonly BoxSetupStep[] }[];
+	/** Other plugins' cleanup paths, by plugin title; the build removes them just before the snapshot. */
+	cleanupPaths?: { title: string; paths: readonly string[] }[];
 	/** Readies the builder before the clone, such as handing it the git token. */
 	prepare?: (builderId: string) => Promise<void>;
 	/** How long to wait between tries to delete the builder while Cubicle still uploads its snapshot (R1.18). */
@@ -274,7 +303,18 @@ export async function buildProject(job: BuildJob) {
 
 				// A rerun after a Pi restart finds the unit it started, and reads it instead of running setup twice.
 				if (!setup.started) {
-					const script = `set -- ${quoted(project.repo)} ${quoted(project.branch)}\n${cloneAndSetup}`;
+					const steps = (job.setupSteps ?? []).flatMap(({ title, steps: theirs }) =>
+						theirs.map(
+							({ name, script }) =>
+								`echo ${quoted(`Setup step ${name} from ${title}.`)}\nsh -ec ${quoted(script)}`,
+						),
+					);
+
+					const script = [
+						`set -- ${quoted(project.repo)} ${quoted(project.branch)}`,
+						cloneAndSetup,
+						...steps,
+					].join("\n");
 					await startSetup(runner, build.builder, unit, script, setupLimitSeconds);
 					setup = await read();
 				}
@@ -331,6 +371,28 @@ export async function buildProject(job: BuildJob) {
 				// Enabled, not started: every Box made from the snapshot starts them when it boots.
 				if (repoServices || services.length > 0) {
 					await installServices(runner, build.builder, services);
+				}
+
+				for (const { title, paths } of job.cleanupPaths ?? []) {
+					const removed: string[] = [];
+
+					for (const path of paths) {
+						if (isCleanupPath(path)) {
+							removed.push(path);
+						} else {
+							notes.push(
+								`Skipped ${title}'s cleanup path ${path}: it isn't an absolute path without . or .. in it.`,
+							);
+						}
+					}
+
+					if (removed.length > 0) {
+						await removePaths(runner, build.builder, removed);
+						notes.push(`Removed ${title}'s cleanup paths: ${removed.join(", ")}.`);
+					}
+				}
+
+				if (notes.length > 0) {
 					await step({ log: `${build.log}\n${notes.map((note) => `${note}\n`).join("")}`.slice(-logLimit) });
 				}
 

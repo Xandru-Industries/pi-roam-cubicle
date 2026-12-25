@@ -1,5 +1,6 @@
-// The plugin staged as a Pi loads it, a stand-in plugin that registers a readiness check, a service and its secret
-// through the public `contract.server`, and a Pi signed in to Cubicle with one Box attached, for the Box hooks' tests.
+// The plugin staged as a Pi loads it, a stand-in plugin that registers a readiness check, a service and its secret, a
+// setup step, a cleanup path and an egress host through the public `contract.server`, and a Pi signed in to Cubicle with
+// one Box attached, for the Box hooks' tests.
 
 import assert from "node:assert/strict";
 import { cp, mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
@@ -42,9 +43,16 @@ export const standInService = { name: "standin-agent", command: "exec standin-ag
 
 export const standInSecret = { STANDIN_TOKEN: "standin-token-value" };
 
+/** The stand-in's setup step, the path no copy may carry, and the host it reaches. */
+export const standInSetupStep = { name: "install-standin", script: "mkdir -p ~/.standin && hostname > ~/.standin/id" };
+
+export const standInCleanupPath = "/home/cubicle/.standin/id";
+
+export const standInEgressHost = "api.standin.example.com";
+
 /**
  * Stages, beside `plugin`, a stand-in whose check `readyCheck` passes once `readyCommand` exits 0 on the Box, and which
- * contributes `standInService` with `standInSecret`.
+ * contributes `standInService` with `standInSecret`, `standInSetupStep`, `standInCleanupPath` and `standInEgressHost`.
  */
 export async function stageStandIn(
 	plugin: string,
@@ -83,13 +91,16 @@ export async function stageStandIn(
 	await writeFile(
 		join(standIn, "src/server.ts"),
 		`import { defineFacet } from "@earendil-works/pi-roam/v1";
-import { BoxReadiness, BoxSecrets, BoxServices } from "@cubicle-hq/pi-roam-cubicle/contract.server";
+import { BoxCleanupPaths, BoxEgressHosts, BoxReadiness, BoxSecrets, BoxServices, BoxSetupSteps } from "@cubicle-hq/pi-roam-cubicle/contract.server";
 export default defineFacet((_host, self) => {
 	self.contribute(BoxReadiness, [{
 		name: ${JSON.stringify(readyCheck)},
 		check: async (_box, run) => (await run(${JSON.stringify(readyCommand)})).exitCode === 0,
 	}]);
 	self.contribute(BoxServices, [${JSON.stringify(standInService)}]);
+	self.contribute(BoxSetupSteps, [${JSON.stringify(standInSetupStep)}]);
+	self.contribute(BoxCleanupPaths, [${JSON.stringify(standInCleanupPath)}]);
+	self.contribute(BoxEgressHosts, [${JSON.stringify(standInEgressHost)}]);
 	self.contribute(BoxSecrets, [{ service: "${standInService.name}", values: async () => (${JSON.stringify(standInSecret)}) }]);
 });`,
 	);

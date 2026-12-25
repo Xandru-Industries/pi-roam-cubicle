@@ -1,5 +1,5 @@
 // A build a Pi restart cuts off carries on at its saved phase, through the Build member and the server's own job, which
-// also installs other plugins' services.
+// also installs other plugins' services, runs their setup steps and removes their cleanup paths.
 
 import assert from "node:assert/strict";
 import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
@@ -13,8 +13,8 @@ import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { ids, owner, type TestServer, testServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { CubicleAccount, CubicleProject, type CubicleProjectId } from "../src/contract.ts";
 import { CubicleStore } from "../src/server/store.ts";
-import { fakeCubicle, setupUnit } from "./fake-cubicle.ts";
-import { stageStandIn } from "./hooked-pi.ts";
+import { type FakeSnapshot, fakeCubicle, setupUnit } from "./fake-cubicle.ts";
+import { stageStandIn, standInCleanupPath, standInEgressHost } from "./hooked-pi.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -166,5 +166,53 @@ test("given a stand-in plugin's service, the build installs its unit and the log
 	const servicesInstall = fake.commands.find((argv) => argv.join(" ").includes("systemctl enable $units"))?.join(" ");
 	assert.match(servicesInstall ?? "", /ExecStart=\/etc\/cubicle-pi\/svc\/standin-agent\.sh/);
 	assert.match(servicesInstall ?? "", /exec standin-agent --serve/);
-	assert.match(project.build.log, /\nService standin-agent from Stand-in\.\n$/);
+	assert.match(project.build.log, /\nService standin-agent from Stand-in\.\n/);
+});
+
+test("given a stand-in plugin's setup step and cleanup path, setup runs the step after .agents/setup and the path goes before the snapshot", async () => {
+	const snapshots: FakeSnapshot[] = [];
+	const setup = setupUnit();
+	const removals: { argv: string[]; snapshotsBefore: number }[] = [];
+
+	const stdoutOf = (argv: string[]) => {
+		if (argv.join(" ").startsWith("sudo rm ")) {
+			removals.push({ argv, snapshotsBefore: snapshots.length });
+		}
+
+		return setup.stdoutOf(argv);
+	};
+
+	const { firstServer, pi, thing } = await buildOnPi(await fakeCubicle({ connection, snapshots, stdoutOf }), {
+		withStandIn: true,
+	});
+
+	const project = await projectAt({ on: firstServer, pi, thing, phase: "ready" });
+
+	const setupScriptEnd = `./.agents/setup; fi
+echo 'Setup step install-standin from Stand-in.'
+sh -ec 'mkdir -p ~/.standin && hostname > ~/.standin/id'`;
+
+	// startSetup's argv: sudo sh -ec <unit script> sh <unit> <setup script> <limit>.
+	const setupScriptArg = 6;
+	assert.ok(setup.starts[0]?.[setupScriptArg]?.endsWith(setupScriptEnd));
+	assert.deepEqual(removals, [{ argv: ["sudo", "rm", "-rf", "--", standInCleanupPath], snapshotsBefore: 0 }]);
+	assert.match(project.build.log, /\nRemoved Stand-in's cleanup paths: \/home\/cubicle\/\.standin\/id\.\n$/);
+});
+
+test("given a stand-in plugin's egress host, the project lists it under the plugin's title", async () => {
+	const fake = await fakeCubicle({ connection, stdoutOf: setupUnit().stdoutOf });
+	const { firstServer, pi, thing } = await buildOnPi(fake, { withStandIn: true });
+
+	const pluginHosts = await firstServer.host.root(
+		async (c) => {
+			const { pluginHosts: read } = await c.get(CubicleProject.contract, { workspace: pi, thing });
+			assert.ok(read);
+
+			return read({}, c);
+		},
+		ctx,
+		{ principal: await owner(firstServer, ctx) },
+	);
+
+	assert.deepEqual(pluginHosts, [{ title: "Stand-in", hosts: [standInEgressHost] }]);
 });
