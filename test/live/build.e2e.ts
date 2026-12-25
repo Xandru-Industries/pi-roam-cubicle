@@ -1,6 +1,7 @@
 // Live project build: octocat/Hello-World gives a disk-only snapshot, and the builder Box is gone. Check branch, reading
 // GitHub without a token, rebuilds once the project's branch points at another commit. A later build whose
 // .agents/setup exits 1 ends Setup failed and keeps the last snapshot. The quota names each snapshot holding a slot.
+// Setup runs in its own unit on the builder, and the build log is that unit's journal.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -53,6 +54,8 @@ test("given octocat/Hello-World, a build ends ready with this run's snapshot, di
 	ready = saved;
 
 	assert.equal(saved.build.phase, "ready", saved.build.log);
+	// The journal keeps the clone's stderr and the script's stdout in the order they were printed.
+	assert.match(saved.build.log, /Cloning into '\/home\/cubicle\/repo'\.\.\.\nHead: \w+\n/);
 	assert.deepEqual(
 		snapshots.map(({ id, memorySaved }) => ({ id, memorySaved })),
 		[{ id: saved.snapshot, memorySaved: false }],
@@ -88,9 +91,8 @@ test("given a ready build, a build whose .agents/setup exits 1 ends Setup failed
 	await buildProject({ client: failingClient, project: helloWorld, ...job, labels, name: liveRun });
 
 	assert.equal(saved.build.phase, "setupFailed", saved.build.log);
-	// The log holds the setup's stdout (the commit cloned, then the setup's line), then its stderr (git's clone lines),
-	// then why the build stopped.
-	assert.match(saved.build.log, /^Head: \w+\nsetup fails on purpose\n[\s\S]*Setup exited with code 1\.$/);
+	// The log holds the unit's journal (the commit cloned, then the setup's line), then why the build stopped.
+	assert.match(saved.build.log, /Head: \w+\nsetup fails on purpose\n[\s\S]*Setup exited with code 1\.$/);
 	assert.equal(saved.snapshot, ready.snapshot);
 	assert.deepEqual(
 		(await liveSnapshots()).map(({ id }) => id),

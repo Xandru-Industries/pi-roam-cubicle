@@ -12,7 +12,7 @@ import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { owner, type TestServer, testServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { CubicleAccount, type CubicleAccountId, CubicleProject, type CubicleProjectId } from "../src/contract.ts";
 import { CubicleStore } from "../src/server/store.ts";
-import { fakeCubicle } from "./fake-cubicle.ts";
+import { fakeCubicle, setupUnit } from "./fake-cubicle.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: "acme" }, permissions: ["boxes:exec"] };
@@ -59,8 +59,8 @@ async function projectAt({ on, pi, thing, phase }: ProjectAt) {
 	);
 }
 
-test("given a build waiting to delete its builder when the Pi restarts, it ends ready on its first builder and snapshot", async () => {
-	const fake = await fakeCubicle({ connection, deletesRefusedWhileUploading: refusalsUntilRestart });
+/** Starts a Pi with the plugin on `fake`'s org API key, and Hello World's build there. */
+async function buildOnPi(fake: NonNullable<typeof cubicle>) {
 	cubicle = fake;
 	process.env.CUBICLE_API_URL = fake.url;
 	staged = await stagePlugin();
@@ -94,6 +94,16 @@ test("given a build waiting to delete its builder when the Pi restarts, it ends 
 		ctx,
 		{ principal: me },
 	);
+	return { firstServer, pi, thing };
+}
+
+test("given a build waiting to delete its builder when the Pi restarts, it ends ready on its first builder and snapshot", async () => {
+	const fake = await fakeCubicle({
+		connection,
+		deletesRefusedWhileUploading: refusalsUntilRestart,
+		stdoutOf: setupUnit().stdoutOf,
+	});
+	const { firstServer, pi, thing } = await buildOnPi(fake);
 	await projectAt({ on: firstServer, pi, thing, phase: "deleting" });
 
 	const restarted = await firstServer.restart(ctx);
@@ -104,4 +114,18 @@ test("given a build waiting to delete its builder when the Pi restarts, it ends 
 	assert.equal(fake.made.length, 1);
 	assert.deepEqual(fake.boxes, []);
 	assert.deepEqual(fake.snapshots, [{ id: project.snapshot, name: `pi-roam-${thing}`, includeMemory: false }]);
+});
+
+test("given a Pi restart while setup runs, the build reads the same setup unit after the restart and setup starts once", async () => {
+	const setupOutput = "Head: 7fd1a60b01f91b314f59955a4e4d4e80d8edf11d\ninstalling\n";
+	const setup = setupUnit({ running: true, log: setupOutput });
+	const { firstServer, pi, thing } = await buildOnPi(await fakeCubicle({ connection, stdoutOf: setup.stdoutOf }));
+	await setup.started;
+
+	server = await firstServer.restart(ctx);
+	setup.end();
+	const project = await projectAt({ on: server, pi, thing, phase: "ready" });
+
+	assert.equal(setup.starts.length, 1);
+	assert.equal(project.build.log, setupOutput);
 });

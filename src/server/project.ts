@@ -24,9 +24,9 @@ import { CubicleAccess } from "./access.ts";
 import { cubicleApi, snapshotQuota } from "./api.ts";
 import type { CubicleClient } from "./client.ts";
 import { handProjectToken, pemOf, projectHead } from "./github.ts";
-import { installResume, installServices, run } from "./on-box.ts";
+import { installResume, installServices, run, setupState, startSetup } from "./on-box.ts";
 import type { BoxRunner } from "./runner.ts";
-import { parseServices, readServicesFile } from "./services.ts";
+import { parseServices, quoted, readServicesFile } from "./services.ts";
 import { CubicleStore } from "./store.ts";
 
 const BuildArgs = obj({ thing: CubicleProjectId, id: str() });
@@ -163,7 +163,7 @@ const builderDeleteLimitMs = 2 * 60_000;
 const logLimit = 8000;
 
 // Clones github.com/$1 at branch $2, or its default branch when $2 is "", prints the commit it got, then runs
-// .agents/setup if the repo has one.
+// .agents/setup if the repo has one. The build sets $1 and $2 at its top.
 const cloneAndSetup = `set -e
 rm -rf ${repoFolder}
 git clone --depth 1 \${2:+--branch "$2"} "https://github.com/$1.git" ${repoFolder}
@@ -188,6 +188,8 @@ export type BuildJob = {
 	prepare?: (builderId: string) => Promise<void>;
 	/** How long to wait between tries to delete the builder while Cubicle still uploads its snapshot (R1.18). */
 	retryMs?: number;
+	/** How long to wait between reads of the running setup. */
+	pollMs?: number;
 	/** Stops the build where it is, cleaning nothing up, so that a rerun carries on. */
 	signal?: AbortSignal | undefined;
 };
@@ -195,6 +197,7 @@ export type BuildJob = {
 /** Runs `build` from its saved phase until it is ready or failed, so a build a restart cut off carries on. */
 export async function buildProject(job: BuildJob) {
 	const { client, runner, project, snapshot, save, labels, name, prepare, retryMs = 4000, signal } = job;
+	const { pollMs = 5000 } = job;
 	let { build } = job;
 	// How the build ends if it throws: a setup that exits non-zero is the repo's to fix, not the build's.
 	let failed: "setupFailed" | "failed" = "failed";
@@ -211,13 +214,34 @@ export async function buildProject(job: BuildJob) {
 				await step({ phase: "setup", builder: builder.id });
 			} else if (build.phase === "setup") {
 				await prepare?.(build.builder);
-				const setup = ["sh", "-c", cloneAndSetup, "sh", project.repo, project.branch];
-				const { exitCode, log } = await run(runner, build.builder, setup, setupLimitSeconds);
-				await step({ log: log.slice(-logLimit), head: /^Head: (\w+)$/m.exec(log)?.[1] ?? "" });
-				if (exitCode !== 0) {
-					failed = "setupFailed";
-					throw new Error(`Setup exited with code ${exitCode}.`);
+				const unit = `cubicle-pi-setup-${build.id}.service`;
+				const read = () => setupState(runner, build.builder, unit);
+				let setup = await read();
+
+				// A rerun after a Pi restart finds the unit it started, and reads it instead of running setup twice.
+				if (!setup.started) {
+					const script = `set -- ${quoted(project.repo)} ${quoted(project.branch)}\n${cloneAndSetup}`;
+					await startSetup(runner, build.builder, unit, script, setupLimitSeconds);
+					setup = await read();
 				}
+
+				// While setup runs, the build log follows the unit's journal.
+				for (;;) {
+					const log = setup.log.slice(-logLimit);
+
+					if (log !== build.log || setup.head !== build.head) await step({ log, head: setup.head });
+
+					if (!setup.running) break;
+					await sleep(pollMs, undefined, { signal });
+					setup = await read();
+				}
+
+				if (!setup.passed) {
+					failed = "setupFailed";
+					const limit = `Setup ran past ${setupLimitSeconds / 60} minutes.`;
+					throw new Error(setup.timedOut ? limit : `Setup exited with code ${setup.exitCode}.`);
+				}
+
 				// The snapshot keeps the unit, so every Box made from it runs .agents/resume when it boots.
 				await installResume(runner, build.builder);
 				// Enabled, not started: every Box made from the snapshot starts them when it boots.

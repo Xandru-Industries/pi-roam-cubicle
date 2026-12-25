@@ -8,7 +8,7 @@ import { snapshotQuota } from "../src/server/api.ts";
 import { branchHead } from "../src/server/github.ts";
 import { type BuildJob, buildProject, checkBranch } from "../src/server/project.ts";
 import { commandsRunner } from "../src/server/runner.ts";
-import { type FakeBox, type FakeSnapshot, fakeCubicle } from "./fake-cubicle.ts";
+import { type FakeBox, type FakeSnapshot, fakeCubicle, setupUnit } from "./fake-cubicle.ts";
 import { fakeGithub } from "./fake-github.ts";
 
 const org = "acme";
@@ -20,12 +20,20 @@ const notBuilt: ProjectBuild = { phase: "idle", id: "", builder: "", snapshot: "
 // Polls and retries every 10 ms, so a refused delete doesn't wait the build's 4 s.
 const fastMs = 10;
 
+/** A builder the build made before a restart; its ID is a UUID, since the SDK reads any other as a Box name. */
+const runningBuilder = (): FakeBox => ({
+	id: "11111111-1111-4111-8111-111111111111",
+	name: "builder",
+	size: "small",
+	state: "running",
+});
+
 const previous: FakeSnapshot = { id: "snapshot-before", name: snapshotName, includeMemory: false };
 
 const masterHead = "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d";
 const olderHead = "553c2077f0edc3d5dc5d17262f6aa498e69d6f8e";
-/** The fake's clone prints the commit it got, as the build's clone script does. */
-const cloneOfMaster = (argv: string[]) => (argv.includes(helloWorld.repo) ? `Head: ${masterHead}\n` : "");
+/** The top of the setup script, which clones Hello World at master. */
+const clonesHelloWorldAtMaster = /set -- 'octocat\/Hello-World' 'master'\n/;
 
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
 let github: Awaited<ReturnType<typeof fakeGithub>> | undefined;
@@ -36,11 +44,12 @@ afterEach(async () => {
 });
 
 type FakeSetup = Omit<Parameters<typeof fakeCubicle>[0], "connection">;
-type BuildSetup = { build: ProjectBuild; snapshot?: string } & Pick<BuildJob, "prepare"> & FakeSetup;
+type BuildSetup = { build: ProjectBuild; snapshot?: string; setup?: ReturnType<typeof setupUnit> } & FakeSetup &
+	Pick<BuildJob, "prepare">;
 
 /** Runs Hello World's `build` against a fake holding the rest of the setup; returns the fake and what was saved. */
-async function built({ build, snapshot = "", prepare, ...fake }: BuildSetup) {
-	cubicle = await fakeCubicle({ connection, ...fake });
+async function built({ build, snapshot = "", prepare, setup = setupUnit(), ...fake }: BuildSetup) {
+	cubicle = await fakeCubicle({ connection, stdoutOf: setup.stdoutOf, ...fake });
 	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org, pollIntervalMs: fastMs });
 	const saved = { build, snapshot };
 	const save = async (next: ProjectBuild, newSnapshot = saved.snapshot) => {
@@ -48,13 +57,13 @@ async function built({ build, snapshot = "", prepare, ...fake }: BuildSetup) {
 	};
 
 	const project = helloWorld;
-	const labelsAndName = { labels: {}, name: snapshotName, runner: commandsRunner(client) };
-	await buildProject({ client, project, build, snapshot, save, prepare, ...labelsAndName, retryMs: fastMs });
-	return { fake: cubicle, saved };
+	const sameForEveryBuild = { labels: {}, name: snapshotName, runner: commandsRunner(client), pollMs: fastMs };
+	await buildProject({ client, project, build, snapshot, save, prepare, ...sameForEveryBuild, retryMs: fastMs });
+	return { fake: cubicle, saved, setup };
 }
 
 test("given a new build whose builder delete is refused twice while uploading, it ends ready on a new disk-only snapshot with the builder and old snapshot gone", async () => {
-	const { fake, saved } = await built({
+	const { fake, saved, setup } = await built({
 		build: { ...notBuilt, phase: "making", id: buildId },
 		snapshot: previous.id,
 		snapshots: [previous],
@@ -62,20 +71,14 @@ test("given a new build whose builder delete is refused twice while uploading, i
 	});
 
 	assert.equal(fake.made.length, 1);
-	assert.deepEqual(fake.commands[0]?.slice(-2), [helloWorld.repo, helloWorld.branch]);
+	assert.match(setup.starts[0]?.join(" ") ?? "", clonesHelloWorldAtMaster);
 	assert.deepEqual(fake.boxes, []);
 	assert.deepEqual(fake.snapshots, [{ id: saved.snapshot, name: snapshotName, includeMemory: false }]);
 	assert.equal(saved.build.phase, "ready");
 });
 
 test("given a build cut off after setup, the rerun makes no Box, runs nothing and snapshots the same builder", async () => {
-	// A UUID, since the SDK reads any other reference as a Box name in the org.
-	const builder: FakeBox = {
-		id: "11111111-1111-4111-8111-111111111111",
-		name: "builder",
-		size: "small",
-		state: "running",
-	};
+	const builder = runningBuilder();
 	const cutOffAfterSetup: ProjectBuild = { ...notBuilt, phase: "snapshotting", id: buildId, builder: builder.id };
 	const { fake, saved } = await built({ build: cutOffAfterSetup, boxes: [builder] });
 
@@ -88,17 +91,16 @@ test("given a build cut off after setup, the rerun makes no Box, runs nothing an
 test("given a prepare step, such as the git token's hand-off, it readies the builder before the clone runs", async () => {
 	const prepared: { builder: string; commandsBefore?: number }[] = [];
 	const prepare = async (builder: string) => void prepared.push({ builder, commandsBefore: cubicle?.commands.length });
-	const { fake } = await built({ build: { ...notBuilt, phase: "making", id: buildId }, prepare });
+	const { fake, setup } = await built({ build: { ...notBuilt, phase: "making", id: buildId }, prepare });
 
 	assert.deepEqual(prepared, [{ builder: fake.made[0]?.id, commandsBefore: 0 }]);
-	assert.deepEqual(fake.commands[0]?.slice(-2), [helloWorld.repo, helloWorld.branch]);
+	assert.equal(setup.starts.length, 1);
 });
 
 test("given a build whose setup passes, the builder installs the resume unit before its snapshot", async () => {
 	const { fake, saved } = await built({ build: { ...notBuilt, phase: "making", id: buildId } });
 
-	const [clone, resumeInstall] = fake.commands;
-	assert.deepEqual(clone?.slice(-2), [helloWorld.repo, helloWorld.branch]);
+	const resumeInstall = fake.commands.find((argv) => argv.join(" ").includes("cubicle-pi-resume"));
 	assert.match(resumeInstall?.join(" ") ?? "", /systemctl enable cubicle-pi-resume\.service/);
 	assert.match(resumeInstall?.join(" ") ?? "", /ExecStart=\/home\/cubicle\/repo\/\.agents\/resume/);
 	assert.equal(saved.build.phase, "ready");
@@ -106,7 +108,8 @@ test("given a build whose setup passes, the builder installs the resume unit bef
 
 test("given a repo with .amp/services.yaml, the builder enables its services and the log names what was skipped", async () => {
 	const servicesFile = "services:\n  web:\n    command: npm run dev\n    review: false\n";
-	const stdoutOf = (argv: string[]) => (argv.join(" ").includes("|| cat ") ? servicesFile : "");
+	const setup = setupUnit();
+	const stdoutOf = (argv: string[]) => (argv.join(" ").includes("|| cat ") ? servicesFile : setup.stdoutOf(argv));
 	const { fake, saved } = await built({ build: { ...notBuilt, phase: "making", id: buildId }, stdoutOf });
 
 	const servicesInstall = fake.commands.at(-1)?.join(" ") ?? "";
@@ -117,13 +120,11 @@ test("given a repo with .amp/services.yaml, the builder enables its services and
 
 test("given .agents/setup exits 1, the build ends Setup failed with its log, the builder gone and the previous snapshot kept", async () => {
 	const setupOutput = "npm ERR! missing script: setup\n";
-	const setupExitsOne = (argv: string[]) => (argv.includes(helloWorld.repo) ? 1 : 0);
 	const { fake, saved } = await built({
 		build: { ...notBuilt, phase: "making", id: buildId },
 		snapshot: previous.id,
 		snapshots: [previous],
-		stdoutOf: (argv) => (argv.includes(helloWorld.repo) ? setupOutput : ""),
-		exitCodeOf: setupExitsOne,
+		setup: setupUnit({ exitStatus: 1, log: setupOutput }),
 	});
 
 	assert.equal(saved.build.phase, "setupFailed");
@@ -151,9 +152,32 @@ test("given Cubicle refuses to delete the replaced snapshot, the build stays rea
 });
 
 test("given a clone of master, the build records master's head as the commit it cloned", async () => {
-	const { saved } = await built({ build: { ...notBuilt, phase: "making", id: buildId }, stdoutOf: cloneOfMaster });
+	const setup = setupUnit({ head: masterHead });
+	const { saved } = await built({ build: { ...notBuilt, phase: "making", id: buildId }, setup });
 
 	assert.equal(saved.build.head, masterHead);
+});
+
+test("given a rerun that finds the setup unit started before a restart, it reads that unit's journal and starts no second setup", async () => {
+	const setupOutput = "installed 12 packages\n";
+	const setup = setupUnit({ startedBefore: true, log: setupOutput });
+	const builder = runningBuilder();
+	const cutOffInSetup: ProjectBuild = { ...notBuilt, phase: "setup", id: buildId, builder: builder.id };
+	const { saved } = await built({ build: cutOffInSetup, boxes: [builder], setup });
+
+	assert.deepEqual(setup.starts, []);
+	assert.equal(saved.build.log, setupOutput);
+	assert.equal(saved.build.phase, "ready");
+});
+
+test("given a setup still running after two reads, the build takes no snapshot until it ends", async () => {
+	const setup = setupUnit({ running: true });
+	const building = built({ build: { ...notBuilt, phase: "making", id: buildId }, setup });
+	await setup.readTwiceRunning;
+
+	assert.deepEqual(cubicle?.snapshots, []);
+	setup.end();
+	assert.equal((await building).saved.build.phase, "ready");
 });
 
 /** Check branch for Hello World at master against a fake GitHub where master points at `masterHead`. */
