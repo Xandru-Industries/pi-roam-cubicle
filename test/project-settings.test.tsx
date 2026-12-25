@@ -158,3 +158,17 @@ it("given an editor, pasting the App's key sends it to the vault alone and leave
 	assert.deepEqual(changesSent(on), []);
 	assert.equal((keyField as HTMLInputElement).value, "");
 });
+
+it("given a build whose setup failed after an earlier one was ready, the page says Setup failed, keeps the old snapshot and shows the log", async () => {
+	const setupLog = "npm ERR! missing script: setup\nSetup exited with code 1.";
+	const setupFailed = { ...newProject.build, phase: "setupFailed" as const, log: setupLog };
+	const readySnapshot = "snapshot-before";
+	const on = await opened({
+		settings: { ...newProject, repo: helloWorldRepo, snapshot: readySnapshot, build: setupFailed },
+		ticks: editorTicks,
+	});
+
+	assert.ok(await on.screen.findByText("Setup failed"));
+	assert.ok(on.screen.getByText(/New chat Boxes keep the last good snapshot/));
+	assert.equal(on.screen.getByRole("heading", { name: "Setup log" }).nextElementSibling?.textContent, setupLog);
+});

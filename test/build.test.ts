@@ -16,6 +16,8 @@ const notBuilt: ProjectBuild = { phase: "idle", id: "", builder: "", snapshot: "
 // Polls and retries every 10 ms, so a refused delete doesn't wait the build's 4 s.
 const fastMs = 10;
 
+const previous: FakeSnapshot = { id: "snapshot-before", name: snapshotName, includeMemory: false };
+
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
 afterEach(() => cubicle?.close());
 
@@ -38,7 +40,6 @@ async function built({ build, snapshot = "", prepare, ...fake }: BuildSetup) {
 }
 
 test("given a new build whose builder delete is refused twice while uploading, it ends ready on a new disk-only snapshot with the builder and old snapshot gone", async () => {
-	const previous: FakeSnapshot = { id: "snapshot-before", name: snapshotName, includeMemory: false };
 	const { fake, saved } = await built({
 		build: { ...notBuilt, phase: "making", id: buildId },
 		snapshot: previous.id,
@@ -98,4 +99,39 @@ test("given a repo with .amp/services.yaml, the builder enables its services and
 	assert.match(servicesInstall, /systemctl enable \$units/);
 	assert.match(servicesInstall, /ExecStart=\/etc\/cubicle-pi\/svc\/web\.sh/);
 	assert.match(saved.build.log, /Services from \.amp\/services\.yaml: web\.\nSkipped web: review\.\n$/);
+});
+
+test("given .agents/setup exits 1, the build ends Setup failed with its log, the builder gone and the previous snapshot kept", async () => {
+	const setupOutput = "npm ERR! missing script: setup\n";
+	const setupExitsOne = (argv: string[]) => (argv.includes(helloWorld.repo) ? 1 : 0);
+	const { fake, saved } = await built({
+		build: { ...notBuilt, phase: "making", id: buildId },
+		snapshot: previous.id,
+		snapshots: [previous],
+		stdoutOf: (argv) => (argv.includes(helloWorld.repo) ? setupOutput : ""),
+		exitCodeOf: setupExitsOne,
+	});
+
+	assert.equal(saved.build.phase, "setupFailed");
+	assert.equal(saved.build.log, `${setupOutput}Setup exited with code 1.`);
+	assert.equal(saved.snapshot, previous.id);
+	assert.deepEqual(fake.snapshots, [previous]);
+	assert.deepEqual(fake.boxes, []);
+});
+
+test("given Cubicle refuses to delete the replaced snapshot, the build stays ready on its new snapshot and its log names the one left", async () => {
+	const { fake, saved } = await built({
+		build: { ...notBuilt, phase: "making", id: buildId },
+		snapshot: previous.id,
+		snapshots: [previous],
+		refuseSnapshotDeletes: true,
+	});
+
+	assert.equal(saved.build.phase, "ready");
+	assert.notEqual(saved.snapshot, previous.id);
+	assert.match(saved.build.log, /The replaced snapshot snapshot-before is left: snapshot is busy$/);
+	assert.deepEqual(
+		fake.snapshots.map(({ id }) => id),
+		[previous.id, saved.snapshot],
+	);
 });

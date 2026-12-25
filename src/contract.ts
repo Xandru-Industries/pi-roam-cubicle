@@ -381,7 +381,16 @@ export type CubiclePreviewId = IdOf<typeof CubiclePreview>;
 export const CubiclePreviewId = str<CubiclePreviewId>();
 
 /** Where a project build is; a build a restart cut off carries on from its phase (`project.ts`). */
-export const BUILD_PHASES = ["idle", "making", "setup", "snapshotting", "deleting", "ready", "failed"] as const;
+export const BUILD_PHASES = [
+	"idle",
+	"making",
+	"setup",
+	"snapshotting",
+	"deleting",
+	"ready",
+	"setupFailed",
+	"failed",
+] as const;
 
 /** A project build: its phase, its builder Box, the snapshot it made and its setup's output. */
 export const ProjectBuild = obj({

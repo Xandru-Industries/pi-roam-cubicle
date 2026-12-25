@@ -37,6 +37,10 @@ type FakeOptions = {
 	pausesRefusedAsStarting?: number;
 	/** What a command prints; nothing by default. */
 	stdoutOf?: (argv: string[]) => string;
+	/** What a command exits with; 0 by default. */
+	exitCodeOf?: (argv: string[]) => number;
+	/** Refuses every snapshot delete, as Cubicle might while it's busy. */
+	refuseSnapshotDeletes?: boolean;
 };
 
 /** The plugin's made records in a map, by make key, as the store keeps them. */
@@ -105,6 +109,8 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			return json(201, { ...box, org: { id: "org-1", name: org }, failure: null });
 		}
 		const snapshot = snapshots.find((each) => route === `DELETE /v1/snapshots/${each.id}`);
+		if (snapshot && options.refuseSnapshotDeletes)
+			return json(409, { error: { code: "box_busy", message: "snapshot is busy" } });
 		if (snapshot) {
 			snapshots.splice(snapshots.indexOf(snapshot), 1);
 			return res.writeHead(204).end();
@@ -145,7 +151,8 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			const { argv } = JSON.parse(await text(req));
 			commands.push(argv);
 			const stdout = options.stdoutOf?.(argv) ?? "";
-			return json(200, { id: randomUUID(), argv, state: "complete", exitCode: 0, stdout, stderr: "" });
+			const exitCode = options.exitCodeOf?.(argv) ?? 0;
+			return json(200, { id: randomUUID(), argv, state: "complete", exitCode, stdout, stderr: "" });
 		}
 		if (box && method === "PUT" && action === "files") {
 			const path = url.searchParams.get("path") ?? "";

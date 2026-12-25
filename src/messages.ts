@@ -265,7 +265,11 @@ export const messages = boxesPlugin.messages({
 		build_snapshotting: "Taking the snapshot…",
 		build_deleting: "Deleting the builder Box…",
 		build_ready: "Ready",
+		build_setupFailed: "Setup failed",
 		build_failed: "Build failed",
+		setupFailedKept: ".agents/setup exited with an error. New chat Boxes keep the last good snapshot.",
+		setupFailedNone: ".agents/setup exited with an error, so there is no snapshot yet.",
+		setupLog: "Setup log",
 
 		// A chat's Box in the composer
 		chatBox_making: "Making this chat's Box…",

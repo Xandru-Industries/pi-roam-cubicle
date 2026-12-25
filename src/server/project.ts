@@ -152,6 +152,8 @@ export type BuildJob = {
 export async function buildProject(job: BuildJob) {
 	const { client, project, snapshot, save, labels, name, prepare, retryMs = 4000, signal } = job;
 	let { build } = job;
+	// How the build ends if it throws: a setup that exits non-zero is the repo's to fix, not the build's.
+	let failed: "setupFailed" | "failed" = "failed";
 	const step = (change: Partial<ProjectBuild>, newSnapshot?: string) => {
 		build = { ...build, ...change };
 		return save(build, newSnapshot);
@@ -168,7 +170,10 @@ export async function buildProject(job: BuildJob) {
 				const setup = ["sh", "-c", cloneAndSetup, "sh", project.repo, project.branch];
 				const { exitCode, log } = await run(client, build.builder, setup, setupLimitSeconds);
 				await step({ log: log.slice(-logLimit) });
-				if (exitCode !== 0) throw new Error(`Setup exited with code ${exitCode}.`);
+				if (exitCode !== 0) {
+					failed = "setupFailed";
+					throw new Error(`Setup exited with code ${exitCode}.`);
+				}
 				// The snapshot keeps the unit, so every Box made from it runs .agents/resume when it boots.
 				await installResume(client, build.builder);
 				// Enabled, not started: every Box made from the snapshot starts them when it boots.
@@ -197,16 +202,22 @@ export async function buildProject(job: BuildJob) {
 		// Leave nothing behind but the snapshot chat Boxes use now.
 		if (build.builder !== "") await client.boxes.delete(build.builder).catch(unlessNotFound);
 		if (build.phase === "deleting") await client.snapshots.delete(build.snapshot).catch(unlessNotFound);
-		const log = `${build.log}${error instanceof Error ? error.message : String(error)}`;
-		return step({ phase: "failed", builder: "", log: log.slice(-logLimit) });
+		return step({ phase: failed, builder: "", log: `${build.log}${messageOf(error)}`.slice(-logLimit) });
 	}
 
-	// The build is ready; a throw here leaves it ready, and a rerun deletes the replaced snapshot again.
+	// The build stays ready if this fails: the replaced snapshot keeps its quota slot, and the log names it.
 	if (build.phase === "ready" && build.snapshot !== "") {
-		await client.snapshots.delete(build.snapshot).catch(unlessNotFound);
-		await step({ snapshot: "" });
+		try {
+			await client.snapshots.delete(build.snapshot).catch(unlessNotFound);
+			await step({ snapshot: "" });
+		} catch (error) {
+			const left = `\nThe replaced snapshot ${build.snapshot} is left: ${messageOf(error)}`;
+			await step({ log: `${build.log}${left}`.slice(-logLimit) });
+		}
 	}
 }
+
+const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
 /** Deletes the builder, trying again every `retryMs` for up to 2 minutes while Cubicle refuses. */
 async function deleteBuilder(client: CubicleClient, builder: string, retryMs: number, signal?: AbortSignal) {
