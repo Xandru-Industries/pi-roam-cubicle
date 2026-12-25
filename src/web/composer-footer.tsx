@@ -1,7 +1,7 @@
 import { Button } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { ErrorLine, useAction, useComponent, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, useAction, useComponent, useHeld, useMessages, useWatch } from "@earendil-works/pi-roam/v1/web";
 import { useOpenCommandMenu } from "@earendil-works/pi-roam/v1/web/commands";
 import {
 	LocationPage,
@@ -15,7 +15,7 @@ import { type ComponentProps, isValidElement, type ReactNode } from "react";
 import type { CubicleProjectId } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { CubicleChatBox, CubicleChats } from "../own.ts";
-import { BoxBadge, useBoxName } from "./box-badge.tsx";
+import { BoxBadge, useBox } from "./box-badge.tsx";
 import styles from "./composer-footer.module.css";
 import { ThreadLocation } from "./thread-location.tsx";
 
@@ -37,7 +37,8 @@ export function ComposerFooter(props: ComposerFooterViewProps) {
 function BoxLocation({ session, conversation, children }: LocationProps & { children: ReactNode }) {
 	const where = useConversationLocation(session, conversation);
 	const machine = where.kind === "ready" ? where.chosen?.machine : undefined;
-	const name = useBoxName(session, machine);
+	const { name, edit } = useBox(session, machine);
+	const boxState = useWatch(edit?.boxState);
 	const agent = useSessionAgent(session, []);
 	const configure = agent.kind === "ready" ? agent.held.can.configure : undefined;
 	const open = useOpenCommandMenu();
@@ -80,6 +81,25 @@ function BoxLocation({ session, conversation, children }: LocationProps & { chil
 					configure={configure}
 				/>
 			)}
+			{name && boxState === "paused" && edit && <Wake edit={edit} />}
+		</>
+	);
+}
+
+/** Starts the chat's paused Box: opening the chat leaves it paused (PRD D6, state 3). */
+function Wake({ edit }: { edit: NonNullable<ReturnType<typeof useBox>["edit"]> }) {
+	const { t } = useMessages(messages);
+	const action = useAction(edit);
+	return (
+		<>
+			<Button
+				hierarchy="tertiary"
+				disabled={action.pending}
+				onClick={() => void action.run((ctx) => edit.start({}, ctx))}
+			>
+				{t("wakeBox")}
+			</Button>
+			<ErrorLine text={action.error} />
 		</>
 	);
 }

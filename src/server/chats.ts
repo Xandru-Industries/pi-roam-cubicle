@@ -90,7 +90,7 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 				// SAFETY: a made record names the CubicleBox thing its make made, or "" before the thing exists.
 				const machine = (record?.thing ?? "") as CubicleBoxId;
 				if (machine !== "" && (await store.boxes.get(machine, ctx))?.boxId) {
-					// The move connects first, so a paused Box wakes before it (R2.6).
+					// The move connects first, so a paused Box wakes before it (R2.6); the chat's request is the wake intent.
 					if (!(await access.isRunning({ machine }, ctx))) {
 						await access.startBox({ machine }, ctx);
 						await reconnectMachine(machine, ctx);

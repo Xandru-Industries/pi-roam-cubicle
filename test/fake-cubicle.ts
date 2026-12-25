@@ -39,6 +39,8 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 	let deletesToRefuse = options.deletesRefusedWhileUploading ?? 0;
 	const made: FakeBox[] = [];
 	const commands: string[][] = [];
+	/** The ID of each Box the plugin started, in order. */
+	const starts: string[] = [];
 	const createsByIdempotencyKey = new Map<string, FakeBox>();
 
 	const server = createServer(async (req, res) => {
@@ -105,6 +107,11 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			if (box.state === "running") box.state = "starting";
 			return json(202, { size, state: box.state, memorySaved: false });
 		}
+		if (box && method === "POST" && action === "start") {
+			starts.push(box.id);
+			box.state = "running";
+			return json(200, { labels: {}, ...box, org: { name: org }, memorySaved: false, failure: null });
+		}
 		if (box && method === "POST" && action === "commands") {
 			const { argv } = JSON.parse(await text(req));
 			commands.push(argv);
@@ -137,6 +144,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		snapshots,
 		made,
 		commands,
+		starts,
 		refuseDeletes(count: number) {
 			deletesToRefuse = count;
 		},

@@ -153,16 +153,21 @@ type ComposerOffItsBox = {
 	moveLocation?: (args: unknown) => Promise<null>;
 	/** The chat's `CubicleChats`, which Try again calls. */
 	chats?: { ensure: () => Promise<{ machine: CubicleBoxId; folder: string }>; moved: () => Promise<null> };
+	/** Puts the chat on its Box instead, in `boxState`, for a person with the Box's edit tick. */
+	onItsBox?: { boxState: StandInValue<string>; start: () => Promise<null> };
 };
 
-/** The composer of a chat on This device whose Box is at `chatStep`, for a person with `agentTicks` on its agent. */
+/** The composer of a chat whose Box is at `chatStep`, on This device or `onItsBox`, for a person with `agentTicks`. */
 async function composerOffItsBox({
 	chatStep,
 	agentTicks,
 	moveLocation = unexpected,
 	chats = { ensure: unexpected, moved: unexpected },
+	onItsBox,
 }: ComposerOffItsBox) {
 	const session = ids.session("chat");
+	const chatBox = ids.thing("chat-box", CubicleBox);
+	const onChatBox = { machine: chatBox, folder: ids.folder("/home/cubicle/repo") };
 	// SAFETY: a stand-in for This device's machine id; no Box has it.
 	const thisDevice = { machine: ids.thing("this-device") as MachineId, folder: ids.folder("/home/me/project") };
 	const page = await pageStandIns(
@@ -176,14 +181,17 @@ async function composerOffItsBox({
 						workspace: session,
 						kind: ids.kind("pi.sessions.session"),
 						name: "Chat",
-						things: [{ thing: ids.thing("agent"), kind: AgentKind.name, name: "Agent", ticks: agentTicks }],
+						things: [
+							{ thing: ids.thing("agent"), kind: AgentKind.name, name: "Agent", ticks: agentTicks },
+							{ thing: chatBox, kind: CubicleBox.name, name: "Chat Box", ticks: ["edit", "read"] },
+						],
 					},
 				],
 			},
 			serve: [
 				standIn(AgentKind, () => ({
 					main: constant(ROOT_MAIN),
-					location: constant(thisDevice),
+					location: constant(onItsBox ? onChatBox : thisDevice),
 					settings: constant({ rows: [], moreAfter: false }),
 					conversations: constant({ rows: [], moreAfter: false }),
 					subagents: constant({ rows: [], moreAfter: false }),
@@ -199,6 +207,27 @@ async function composerOffItsBox({
 				})),
 				chatBoxAt({ step: chatStep }),
 				{ serve: (host) => host.serve(CubicleChats, () => chats, { admit: () => constant(allow({})) }) },
+				standIn(CubicleBox, ({ self }) => ({
+					status: constant("ready" as const),
+					boxName: () => constant("chat-box"),
+					boxId: () => constant(""),
+					org: () => constant(""),
+					environment: () => constant(""),
+					boxState: () => onItsBox?.boxState.watch(self) ?? constant(""),
+					size: () => constant(""),
+					sshHost: () => constant(""),
+					problem: () => constant(null),
+					desktopInfo: unexpected,
+					beginDesktop: unexpected,
+					listeningPorts: unexpected,
+					setEnvironment: unexpected,
+					refresh: unexpected,
+					start: onItsBox?.start ?? unexpected,
+					pause: unexpected,
+					snapshot: unexpected,
+					resize: unexpected,
+					deleteRemote: unexpected,
+				})),
 			],
 			builtIns: ["things", "transcript", "mentions", "preferences"],
 			facets: [{ name: "cubicle.boxes", facet: boxesWeb }],
@@ -271,6 +300,32 @@ it("given a failed Box and a person who may move the chat, Try again ensures the
 
 		await waitFor(() => assert.deepEqual(calls, ["ensure", "moveLocation", "moved"]));
 		assert.deepEqual(moves, [{ conversation: ROOT_MAIN, location: chatBoxLocation }]);
+	} finally {
+		await page.close(context);
+	}
+});
+
+it("given a chat on its running Box, the composer offers no Wake until the Box pauses, and Wake starts it", async () => {
+	const boxState = standInValue<string>("running");
+	let startCalls = 0;
+	const start = async () => {
+		startCalls++;
+		return null;
+	};
+	const page = await composerOffItsBox({
+		chatStep: standInValue(noStep),
+		agentTicks: ["read"],
+		onItsBox: { boxState, start },
+	});
+	try {
+		assert.ok(await page.screen.findByText("chat-box"));
+		assert.equal(page.screen.queryByRole("button", { name: "Wake" }), null);
+
+		boxState.set("paused");
+		await page.user.click(await page.screen.findByRole("button", { name: "Wake" }));
+
+		const onePress = 1;
+		await waitFor(() => assert.equal(startCalls, onePress));
 	} finally {
 		await page.close(context);
 	}

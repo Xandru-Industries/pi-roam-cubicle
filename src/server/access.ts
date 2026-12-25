@@ -63,6 +63,7 @@ import { make } from "./boxes.ts";
 import type { CubicleClient, CubicleClientFactory } from "./client.ts";
 import { desktopSocket } from "./desktop.ts";
 import { checkProxyEnvironment, describeEnvironment, readEnvironments } from "./environments.ts";
+import { wakeGate } from "./gate.ts";
 import {
 	type Approval,
 	beginApproval,
@@ -246,6 +247,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 		const controllerUrl = constant(api.controllerUrl);
 		const pending = new Map<CubicleAccountId, Approval>();
 		const machines = new Set<CubicleBoxId>();
+		const gate = wakeGate();
 		async function resetConnections(ctx: Ctx<PiRoamPrincipal>) {
 			await Promise.all([...machines].map((machine) => reconnectMachine(machine, ctx)));
 		}
@@ -776,7 +778,12 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 								throw error;
 							}
 						}
-						return change.kind === "start" ? client.boxes.start(id, options) : client.boxes.pause(id, options);
+						if (change.kind === "pause") {
+							gate.paused(id);
+							return client.boxes.pause(id, options);
+						}
+						gate.intent(id);
+						return gate.admit(client, id, options.signal);
 					},
 					ctx,
 				);
@@ -920,9 +927,10 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			startBox: async ({ machine }, ctx) => {
 				const box = await readBox(machine, ctx);
 				try {
+					gate.intent(box.boxId);
 					const info = await withClient(
 						undefined,
-						(client) => client.boxes.start(box.boxId, { signal: ctx.abortSignal }),
+						(client) => gate.admit(client, box.boxId, ctx.abortSignal),
 						ctx,
 					);
 					await saveBoxFromInfo(machine, info, box.revision, ctx);
@@ -935,6 +943,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 
 			pauseBox: async ({ machine, includeMemory }, ctx) => {
 				const box = await readBox(machine, ctx);
+				gate.paused(box.boxId);
 				try {
 					const info = await withClient(
 						undefined,
@@ -1000,8 +1009,11 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				return null;
 			},
 
-			prepareTarget: ({ machine }, ctx) =>
-				exclusive(async () => {
+			prepareTarget: async ({ machine }, ctx) => {
+				// The keeper's and workers' connections both come here, and the SSH gateway wakes any Box it reaches.
+				const { boxId } = await readBox(machine, ctx);
+				await withClient(undefined, (client) => gate.admit(client, boxId, ctx.abortSignal), ctx);
+				return exclusive(async () => {
 					const box = await readBox(machine, ctx);
 					const accountId = await findAccountId(ctx);
 					let account = await readAccount(accountId, ctx);
@@ -1090,7 +1102,8 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 						hostKeyAlias,
 						revision: revision + account.revision,
 					};
-				}),
+				});
+			},
 
 			reportBoxProblem: async ({ machine, revision, problem }, ctx) => {
 				const box = await store.boxes.get(machine, ctx);
