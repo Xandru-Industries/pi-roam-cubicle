@@ -1,9 +1,14 @@
 // A fake GitHub REST API for server tests: it answers every installation token request with `token`, and keeps each,
 // and each branch head read with the commit `heads` holds for its path.
 
+import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { text } from "node:stream/consumers";
+import { int, obj } from "@earendil-works/pi-roam/v1";
+import { fits } from "../src/shared/fits.ts";
+
+/** A server's address once it listens on a TCP port. */
+const Listening = obj({ port: int() }, { open: true });
 
 /** A token request as the fake saw it. */
 type TokenRequest = { path: string; authorization: string; body: { repositories: string[]; permissions: object } };
@@ -32,8 +37,9 @@ export async function fakeGithub({ token, heads = {} }: FakeGithubOptions) {
 	});
 
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	// SAFETY: a server listening on a TCP port reports an AddressInfo.
-	const { port } = server.address() as AddressInfo;
+	const address = server.address();
+	assert.ok(fits(Listening, address), "the server listens on a TCP port");
+	const { port } = address;
 
 	return {
 		url: `http://127.0.0.1:${port}`,

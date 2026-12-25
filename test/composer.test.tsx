@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { IconButton } from "@earendil-works/elanor-react";
 import { allow, constant, BACKGROUND_CONTEXT as context, defineFacet } from "@earendil-works/pi-roam/v1";
-import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { Machine } from "@earendil-works/pi-roam/v1/environments";
 import { AgentKind, ROOT_MAIN } from "@earendil-works/pi-roam/v1/sessions";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
 import {
@@ -181,8 +181,7 @@ async function composerOffItsBox({
 	const chatBox = ids.thing("chat-box", CubicleBox);
 	const onChatBox = { machine: chatBox, folder: ids.folder("/home/cubicle/repo") };
 	const chatsStandIn = { ...chats, toolStarted: unexpected, toolEnded: unexpected };
-	// SAFETY: a stand-in for This device's machine id; no Box has it.
-	const thisDevice = { machine: ids.thing("this-device") as MachineId, folder: ids.folder("/home/me/project") };
+	const thisDevice = { machine: ids.thing("this-device", Machine), folder: ids.folder("/home/me/project") };
 
 	const page = await pageStandIns(
 		{

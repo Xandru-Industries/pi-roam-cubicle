@@ -13,6 +13,7 @@ import { type Ctx, BACKGROUND_CONTEXT as ctx, type Reference, until, Workspace }
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import {
+	ids,
 	owner,
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
@@ -21,15 +22,7 @@ import {
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import {
-	CubicleAccount,
-	type CubicleAccountId,
-	CubicleBox,
-	type CubicleBoxId,
-	CubicleProject,
-	type CubicleProjectId,
-	type ProjectVariable,
-} from "../src/contract.ts";
+import { CubicleAccount, CubicleBox, CubicleProject, type ProjectVariable } from "../src/contract.ts";
 import { type ChatStep, CubicleChatBox, CubicleChats } from "../src/own.ts";
 import { CubicleAccess } from "../src/server/access.ts";
 import { ProjectBuilds } from "../src/server/project.ts";
@@ -110,15 +103,15 @@ async function chatInProject({
 	const project = await server.host.root(
 		async (c) => {
 			const store = await c.get(CubicleStore, {});
-			// SAFETY: the store seeds the active account with the CubicleAccount thing's id.
-			const account = (await store.meta.get("default", c))?.activeAccount as CubicleAccountId;
+			const account = ids.thing((await store.meta.get("default", c))?.activeAccount ?? "", CubicleAccount);
 			const cubicleAccount = await c.get(CubicleAccount.contract, { workspace: pi, thing: account });
 			await cubicleAccount.configure!({ apiKey: fake.apiKey }, c);
 			const input = { kind: CubicleProject.name, name: "Hello World", input: {} };
 
-			// SAFETY: makeThing made a thing of the CubicleProject kind.
-			const thing = (await (await c.get(Workspace, { workspace: pi })).makeThing!(input, c))
-				.thing as CubicleProjectId;
+			const thing = ids.thing(
+				(await (await c.get(Workspace, { workspace: pi })).makeThing!(input, c)).thing,
+				CubicleProject,
+			);
 
 			const settings = await c.get(CubicleProject.contract, { workspace: pi, thing });
 			await settings.change!({ perChat: true, environment: projectEnvironment, variables }, c);
@@ -222,8 +215,7 @@ test("given a project with a GitHub App, the chat's first request leaves a token
 test("given a Restart, then a Stop and Start, each between two ticks, the tick after each hands the chat's Box a new token", async () => {
 	const { github, chat, root, sendMessage, madeRecord, asOwner } = await chatWithGithubApp();
 	await sendMessage();
-	// SAFETY: the chat's made record names its CubicleBox thing.
-	const thing = (await madeRecord(`chat-${chat.session}-1`))?.thing as CubicleBoxId;
+	const thing = ids.thing((await madeRecord(`chat-${chat.session}-1`))?.thing ?? "", CubicleBox);
 	const boxPage = (c: Ctx) => c.get(CubicleBox.contract, { workspace: chat.session, thing });
 	const tick = () => root(async (c) => (await c.get(CubicleAccess, {})).pauseIdle({}, c));
 
@@ -250,8 +242,7 @@ test("given a chat's Box still starting, Pause on its Box page refuses in the pl
 	});
 
 	await sendMessage();
-	// SAFETY: the chat's made record names its CubicleBox thing.
-	const thing = (await madeRecord(`chat-${chat.session}-1`))?.thing as CubicleBoxId;
+	const thing = ids.thing((await madeRecord(`chat-${chat.session}-1`))?.thing ?? "", CubicleBox);
 
 	// The page shows "This Box is still starting. Try Pause again in a few seconds."
 	const pauseWhileStarting = { namespace: "cubicle.boxes", key: "pauseWhileStarting", params: [] };
@@ -362,8 +353,7 @@ test("given the chat's Box paused, a connection without a wake intent is refused
 	const [chatBox] = fake.made;
 	assert.ok(chatBox);
 	chatBox.state = "paused";
-	// SAFETY: the chat's made record names its CubicleBox thing.
-	const machine = (await madeRecord(`chat-${chat.session}-1`))?.thing as CubicleBoxId;
+	const machine = ids.thing((await madeRecord(`chat-${chat.session}-1`))?.thing ?? "", CubicleBox);
 
 	// What the server's keeper and the chat's worker ask before every connection, as on reconnects and the Box page.
 	const connect = root(async (c) => (await c.get(CubicleAccess, {})).prepareTarget({ machine }, c));
@@ -384,8 +374,7 @@ test("given a person's Pause still under way at Cubicle, a reconnect waits for i
 	});
 
 	await sendMessage();
-	// SAFETY: the chat's made record names its CubicleBox thing.
-	const machine = (await madeRecord(`chat-${chat.session}-1`))?.thing as CubicleBoxId;
+	const machine = ids.thing((await madeRecord(`chat-${chat.session}-1`))?.thing ?? "", CubicleBox);
 	const boxPage = (c: Ctx) => c.get(CubicleBox.contract, { workspace: chat.session, thing: machine });
 
 	const pause = asOwner(async (c) => (await boxPage(c)).pause?.({}, c));
@@ -415,7 +404,7 @@ test("given the chat's Box paused, its services read as none without waking it, 
 	// SAFETY: the chat's made record names its CubicleBox thing.
 	const boxPage = {
 		workspace: chat.session,
-		thing: (await madeRecord(`chat-${chat.session}-1`))?.thing as CubicleBoxId,
+		thing: ids.thing((await madeRecord(`chat-${chat.session}-1`))?.thing ?? "", CubicleBox),
 	};
 
 	const [listedWhilePaused, logs] = await asOwner(async (c) => {
@@ -447,8 +436,7 @@ test("given windows of no time, the loop's tick pauses the chat's Box and stores
 	});
 
 	await sendMessage();
-	// SAFETY: the chat's made record names its CubicleBox thing.
-	const machine = (await madeRecord(`chat-${chat.session}-1`))?.thing as CubicleBoxId;
+	const machine = ids.thing((await madeRecord(`chat-${chat.session}-1`))?.thing ?? "", CubicleBox);
 
 	await root(async (c) => (await c.get(CubicleAccess, {})).pauseIdle({}, c));
 
@@ -501,8 +489,7 @@ test("given the chat's Box thing deleted with the chat, its Box is paused, and i
 
 	await sendMessage();
 	const firstKey = `chat-${chat.session}-1`;
-	// SAFETY: the chat's made record names its CubicleBox thing.
-	const machine = (await madeRecord(firstKey))?.thing as CubicleBoxId;
+	const machine = ids.thing((await madeRecord(firstKey))?.thing ?? "", CubicleBox);
 
 	// What deleting the chat does to each thing living in it; the things layer runs the deleted hook in the background.
 	await asOwner(async (c) =>
@@ -558,8 +545,7 @@ test("given snapshots of the chat's Box and of another Box, its page restores an
 	const workbench = { id: "44444444-4444-4444-8444-444444444444", name: "workbench" };
 	const workbenchBackup = { id: "snapshot-of-workbench", name: "backup", includeMemory: false, box: workbench };
 	fake.snapshots.push(beforeChange, afterChange, workbenchBackup);
-	// SAFETY: the chat's made record names its CubicleBox thing.
-	const thing = (await madeRecord(`chat-${chat.session}-1`))?.thing as CubicleBoxId;
+	const thing = ids.thing((await madeRecord(`chat-${chat.session}-1`))?.thing ?? "", CubicleBox);
 	const boxPage = async (c: Ctx) => await c.get(CubicleBox.contract, { workspace: chat.session, thing });
 
 	await asOwner(async (c) => (await boxPage(c)).restore?.({ snapshot: beforeChange.id }, c));
@@ -585,14 +571,12 @@ test("given a memory snapshot taken while the chat's Box was small, New Box from
 	// The chat's Box is at the project's size, default, which can't boot this snapshot's memory (R2.19).
 	const whileSmall = { id: "snapshot-small", name: "before-resize", includeMemory: true, box: chatBox, size: "small" };
 	fake.snapshots.push(whileSmall);
-	// SAFETY: the chat's made record names its CubicleBox thing.
-	const thing = (await madeRecord(`chat-${chat.session}-1`))?.thing as CubicleBoxId;
+	const thing = ids.thing((await madeRecord(`chat-${chat.session}-1`))?.thing ?? "", CubicleBox);
 	const boxPage = async (c: Ctx) => await c.get(CubicleBox.contract, { workspace: chat.session, thing });
 
 	await asOwner(async (c) => (await boxPage(c)).newBoxFrom?.({ snapshot: whileSmall.id }, c));
 	const { snapshotId, size, environment, labels = {} } = fake.made[1] ?? {};
-	// SAFETY: the copy's made record names its CubicleBox thing.
-	const copyThing = (await madeRecord(labels["pi-roam-key"] ?? ""))?.thing as CubicleBoxId;
+	const copyThing = ids.thing((await madeRecord(labels["pi-roam-key"] ?? ""))?.thing ?? "", CubicleBox);
 	const machineName = await root(async (c) => (await c.get(Things, {})).nameOf({ thing: copyThing }, c));
 
 	assert.deepEqual(
@@ -614,8 +598,7 @@ test("given the chat's Box deleted from its page, Cubicle and Pi Roam hold neith
 
 	await sendMessage();
 	const firstKey = `chat-${chat.session}-1`;
-	// SAFETY: the chat's made record names its CubicleBox thing.
-	const machine = (await madeRecord(firstKey))?.thing as CubicleBoxId;
+	const machine = ids.thing((await madeRecord(firstKey))?.thing ?? "", CubicleBox);
 
 	await asOwner(async (c) =>
 		(await c.get(CubicleBox.contract, { workspace: chat.session, thing: machine })).deleteRemote?.({}, c),
@@ -642,8 +625,7 @@ test("given the chat's Box reset from its page, its machine holds a new Box from
 
 	await sendMessage();
 	const [firstKey, secondKey] = [`chat-${chat.session}-1`, `chat-${chat.session}-2`];
-	// SAFETY: the chat's made record names its CubicleBox thing.
-	const machine = (await madeRecord(firstKey))?.thing as CubicleBoxId;
+	const machine = ids.thing((await madeRecord(firstKey))?.thing ?? "", CubicleBox);
 	const boxPage = async (c: Ctx) => await c.get(CubicleBox.contract, { workspace: chat.session, thing: machine });
 
 	await asOwner(async (c) => (await boxPage(c)).reset?.({}, c));
@@ -678,8 +660,7 @@ test("given a deleted project whose chat still has its Box, the cleanup refuses 
 	});
 
 	await sendMessage();
-	// SAFETY: the chat's made record names its CubicleBox thing.
-	const machine = (await madeRecord(`chat-${chat.session}-1`))?.thing as CubicleBoxId;
+	const machine = ids.thing((await madeRecord(`chat-${chat.session}-1`))?.thing ?? "", CubicleBox);
 	const forget = () => root(async (c) => (await c.get(ProjectBuilds, {})).forget({ thing: project }, c));
 
 	const whileBoxLeft = await forget().then(
@@ -744,8 +725,7 @@ test("given the chat's Box last used on 20 December, its page reads a delete dat
 	await root(async (c) =>
 		(await c.get(CubicleStore, {})).setMade({ key: firstKey, made: { ...record, lastUsedAt } }, c),
 	);
-	// SAFETY: the chat's made record names its CubicleBox thing.
-	const boxPage = { workspace: chat.session, thing: record.thing as CubicleBoxId };
+	const boxPage = { workspace: chat.session, thing: ids.thing(record.thing, CubicleBox) };
 
 	const [beforeKeep, afterKeep] = await asOwner(async (c) => {
 		const box = await c.get(CubicleBox.contract, boxPage);
@@ -783,9 +763,10 @@ async function deletedChatOnAccountPage() {
 		asOwner(async (c) => {
 			const pi = await (await c.get(Things, {})).pi({}, c);
 
-			// SAFETY: the store seeds the active account with the CubicleAccount thing's id.
-			const thing = (await (await c.get(CubicleStore, {})).meta.get("default", c))
-				?.activeAccount as CubicleAccountId;
+			const thing = ids.thing(
+				(await (await c.get(CubicleStore, {})).meta.get("default", c))?.activeAccount ?? "",
+				CubicleAccount,
+			);
 
 			return use(await c.get(CubicleAccount.contract, { workspace: pi, thing }), c);
 		});

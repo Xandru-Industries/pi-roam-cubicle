@@ -2,11 +2,11 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { CubicleBoxId } from "../src/contract.ts";
+import { ids } from "@earendil-works/pi-roam/v1/testing";
+import { CubicleBox } from "../src/contract.ts";
 import { boxSection, refusal } from "../src/worker/chat-box.ts";
 
-// SAFETY: a test stand-in for the id of the chat's CubicleBox thing.
-const chatBox = "box-of-this-chat" as CubicleBoxId;
+const chatBox = ids.thing("box-of-this-chat", CubicleBox);
 
 const thisDevice = "this-device";
 

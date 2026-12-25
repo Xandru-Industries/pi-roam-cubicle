@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as ctx, type PersonId } from "@earendil-works/pi-roam/v1";
-import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { Machine, type MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { ids } from "@earendil-works/pi-roam/v1/testing";
 import type { CubicleAccessRef, PreviewRecord } from "../src/server/access.ts";
 import { cubicleForwardsCarrier, forwardIdForPort, portFromForwardId } from "../src/server/forwards.ts";
 
@@ -75,9 +76,14 @@ describe("cubicleForwardsCarrier", () => {
 	it("given an agent's tool asks for a public forward, refuses it and opens nothing", async () => {
 		const { ref, previews } = fakeAccess();
 		const carrier = cubicleForwardsCarrier(ref);
-		// SAFETY: the carrier only passes the machine ID on, and reads only the opener's kind.
-		const machine = "box-thing-1" as MachineId;
-		const opened = { kind: "agent" as const, session: "session-1", conversation: "conversation-1" } as never;
+		const machine = ids.thing("box-thing-1", Machine);
+
+		const opened = {
+			kind: "agent" as const,
+			session: ids.session("session-1"),
+			conversation: ids.conversation("conversation-1"),
+		};
+
 		const webPort = 3000;
 
 		await assert.rejects(carrier.open(machine, { port: webPort, public: true, opened }, ctx), /agents can't/);

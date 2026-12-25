@@ -8,8 +8,8 @@ import { after, afterEach, before, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as ctx, until, Workspace } from "@earendil-works/pi-roam/v1";
 import { Things } from "@earendil-works/pi-roam/v1/server";
-import { owner, type TestServer, testServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { type CubicleBoxId, type CubiclePreviewId, CubicleProject, type CubicleProjectId } from "../src/contract.ts";
+import { ids, owner, type TestServer, testServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { CubicleBox, CubiclePreview, CubicleProject } from "../src/contract.ts";
 import { CubicleStore } from "../src/server/store.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -30,8 +30,7 @@ const accountFrom761511e = {
 	revision: 3,
 };
 
-// SAFETY: the 761511e script saved its Box under this thing ID.
-const boxThingFrom761511e = "box-from-761511e" as CubicleBoxId;
+const boxThingFrom761511e = ids.thing("box-from-761511e", CubicleBox);
 
 const boxFrom761511e = {
 	boxId: "11111111-1111-4111-8111-111111111111",
@@ -44,8 +43,7 @@ const boxFrom761511e = {
 	revision: 2,
 };
 
-// SAFETY: the 761511e script saved its preview under this thing ID.
-const previewThingFrom761511e = "preview-from-761511e" as CubiclePreviewId;
+const previewThingFrom761511e = ids.thing("preview-from-761511e", CubiclePreview);
 
 const previewFrom761511e = { box: boxThingFrom761511e, port: 3000, path: "/docs" };
 
@@ -121,8 +119,7 @@ test("given a project's repo, branch and an allow-list host saved, a restart kee
 		async (c) => {
 			const workspace = await c.get(Workspace, { workspace: pi });
 			const made = await workspace.makeThing!({ kind: CubicleProject.name, name: "Checkout", input: {} }, c);
-			// SAFETY: makeThing made a thing of the CubicleProject kind.
-			const project = made.thing as CubicleProjectId;
+			const project = ids.thing(made.thing, CubicleProject);
 			const ref = await c.get(CubicleProject.contract, { workspace: pi, thing: project });
 			await ref.change!({ repo: savedRepo, branch: savedBranch, egress: [savedEgressHost] }, c);
 

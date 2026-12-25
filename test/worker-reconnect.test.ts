@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { Cubicle } from "@cubicle-hq/sdk";
-import { BACKGROUND_CONTEXT, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT } from "@earendil-works/pi-roam/v1";
+import { ids } from "@earendil-works/pi-roam/v1/testing";
 import {
 	Connection,
 	connectionFetch,
@@ -13,7 +14,7 @@ import {
 	type Transport,
 	type TransportEvents,
 } from "@earendil-works/pi-roam/v1/worker";
-import type { CubicleBoxId } from "../src/contract.ts";
+import { CubicleBox } from "../src/contract.ts";
 import { wakeGate } from "../src/server/gate.ts";
 import { BoxConnections } from "../src/worker/host-connections.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
@@ -26,11 +27,9 @@ const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: 
 // A UUID, since the SDK reads any other reference as a Box name in the org.
 const boxId = "66666666-6666-4666-8666-666666666666";
 
-// SAFETY: BoxConnections passes the workspace only to lookup, which this test's stand-in ignores.
-const workspace = "workspace-1" as WorkspaceId;
+const workspace = ids.workspace("workspace-1");
 
-// SAFETY: Pi Roam names a CubicleBox machine by its thing ID; this test has no thing, so the Box ID stands in.
-const chatBox = boxId as CubicleBoxId;
+const chatBox = ids.thing(boxId, CubicleBox);
 
 const repoFolder = { machine: chatBox, folder: "/home/cubicle/repo" };
 

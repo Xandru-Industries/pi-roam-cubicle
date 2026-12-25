@@ -9,8 +9,8 @@ import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as ctx, until, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
-import { owner, type TestServer, testServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { CubicleAccount, type CubicleAccountId, CubicleProject, type CubicleProjectId } from "../src/contract.ts";
+import { ids, owner, type TestServer, testServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { CubicleAccount, CubicleProject, type CubicleProjectId } from "../src/contract.ts";
 import { CubicleStore } from "../src/server/store.ts";
 import { fakeCubicle, setupUnit } from "./fake-cubicle.ts";
 
@@ -93,7 +93,7 @@ async function buildOnPi(fake: NonNullable<typeof cubicle>) {
 
 			const cubicleAccount = await c.get(CubicleAccount.contract, {
 				workspace: pi,
-				thing: account as CubicleAccountId,
+				thing: ids.thing(account ?? "", CubicleAccount),
 			});
 
 			await cubicleAccount.configure!({ apiKey: fake.apiKey }, c);
@@ -103,12 +103,15 @@ async function buildOnPi(fake: NonNullable<typeof cubicle>) {
 				c,
 			);
 
-			// SAFETY: makeThing made a thing of the CubicleProject kind.
-			const project = await c.get(CubicleProject.contract, { workspace: pi, thing: made.thing as CubicleProjectId });
+			const project = await c.get(CubicleProject.contract, {
+				workspace: pi,
+				thing: ids.thing(made.thing, CubicleProject),
+			});
+
 			await project.change!(helloWorld, c);
 			await project.build!({}, c);
 
-			return made.thing as CubicleProjectId;
+			return ids.thing(made.thing, CubicleProject);
 		},
 		ctx,
 		{ principal: me },

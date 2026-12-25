@@ -10,10 +10,11 @@ import { waitFor } from "@testing-library/dom";
 import {
 	type BoxOptions,
 	CubicleProject,
-	type ProjectChange,
+	ProjectChange,
 	type ProjectSettings,
 	type SnapshotQuota,
 } from "../src/contract.ts";
+import { fits } from "../src/shared/fits.ts";
 import { PROJECT_READ, ProjectSettingsPart } from "../src/web/project-settings.tsx";
 
 const pi = ids.workspace("pi");
@@ -131,10 +132,7 @@ const buildsAsked = (on: PageStandIns) => on.log.calls.filter(({ method }) => me
 
 /** The changes the page sent, in order. */
 const changesSent = (on: PageStandIns) =>
-	on.log.calls.flatMap(({ method, args }) =>
-		// SAFETY: change takes a ProjectChange, and its contract refuses any other argument.
-		method === "change" ? [args as ProjectChange] : [],
-	);
+	on.log.calls.flatMap(({ method, args }) => (method === "change" && fits(ProjectChange, args) ? [args] : []));
 
 it("given an editor, typing a repo and a branch saves each field alone as it is left", async () => {
 	const on = await opened({ settings: newProject, ticks: editorTicks });
@@ -256,7 +254,8 @@ it("given an editor, pasting the App's key sends it to the vault alone and leave
 		),
 	);
 	assert.deepEqual(changesSent(on), []);
-	assert.equal((keyField as HTMLInputElement).value, "");
+	assert.ok("value" in keyField);
+	assert.equal(keyField.value, "");
 });
 
 it("given a build whose setup failed after an earlier one was ready, the page says Setup failed, keeps the old snapshot and shows the log", async () => {

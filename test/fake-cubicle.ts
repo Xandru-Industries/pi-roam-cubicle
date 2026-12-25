@@ -1,13 +1,18 @@
 // A fake Cubicle API for server tests (TDD D19). Each slice adds the routes its tests call; server.test.ts keeps its own.
 
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { text } from "node:stream/consumers";
+import { int, obj } from "@earendil-works/pi-roam/v1";
 import type { MadeRecords } from "../src/server/boxes.ts";
 import type { StoredMade } from "../src/server/store.ts";
+import { fits } from "../src/shared/fits.ts";
+
+/** A server's address once it listens on a TCP port. */
+const Listening = obj({ port: int() }, { open: true });
 
 /** The connection an application key carries on `GET /v1/me`. */
 export type FakeConnection = { id: string; applicationId: string; org: { name: string }; permissions: string[] };
@@ -342,8 +347,9 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 	});
 
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	// SAFETY: a server listening on a TCP port reports an AddressInfo.
-	const { port } = server.address() as AddressInfo;
+	const address = server.address();
+	assert.ok(fits(Listening, address), "the server listens on a TCP port");
+	const { port } = address;
 
 	return {
 		url: `http://127.0.0.1:${port}`,

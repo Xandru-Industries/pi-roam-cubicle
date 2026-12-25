@@ -3,13 +3,18 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { obj, str } from "@earendil-works/pi-roam/v1";
 import type { ProjectBuild } from "../../src/contract.ts";
 import { repoToken } from "../../src/server/github.ts";
 import { gitTokenPath, handToken, run } from "../../src/server/on-box.ts";
 import { buildProject } from "../../src/server/project.ts";
+import { fits } from "../../src/shared/fits.ts";
 import { cubicle, liveLabels as labels, liveRun, runner } from "./live.ts";
 
 const appJson = process.env.CUBICLE_LIVE_GITHUB_APP;
+
+/** The App's fields in CUBICLE_LIVE_GITHUB_APP. */
+const GithubApp = obj({ appId: str(), installationId: str(), repo: str(), privateKey: str() }, { open: true });
 
 const needsApp = { skip: appJson ? false : "set CUBICLE_LIVE_GITHUB_APP to a GitHub App installed on a private repo" };
 
@@ -17,13 +22,8 @@ test(
 	"given a private repo's GitHub App, the build clones it and its snapshot's Box pushes, with no token outside /run",
 	needsApp,
 	async () => {
-		// SAFETY: CUBICLE_LIVE_GITHUB_APP holds the App's fields as JSON, as this file's header says.
-		const app = JSON.parse(appJson ?? "{}") as {
-			appId: string;
-			installationId: string;
-			repo: string;
-			privateKey: string;
-		};
+		const app: unknown = JSON.parse(appJson ?? "{}");
+		assert.ok(fits(GithubApp, app), "CUBICLE_LIVE_GITHUB_APP holds the App's fields, as this file's header says");
 
 		const token = await repoToken(app, app.repo);
 		const project = { repo: app.repo, branch: "", size: "small", image: "debian-cloud" } as const;

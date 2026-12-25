@@ -10,8 +10,8 @@ import { CubicleApiError } from "@cubicle-hq/sdk";
 import { BACKGROUND_CONTEXT as ctx, until, Workspace } from "@earendil-works/pi-roam/v1";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
-import { owner, testServer } from "@earendil-works/pi-roam/v1/testing";
-import { CubicleAccount, type CubicleAccountId, CubicleBox, type CubicleBoxId } from "../../src/contract.ts";
+import { ids, owner, testServer } from "@earendil-works/pi-roam/v1/testing";
+import { CubicleAccount, CubicleBox } from "../../src/contract.ts";
 import { CubicleStore } from "../../src/server/store.ts";
 import { cubicle, liveKey, liveLabels } from "./live.ts";
 
@@ -65,17 +65,17 @@ test("given a Box attached at Pi, Delete on its page leaves no Box at Cubicle an
 				// The API key goes into Pi's file vault, which seeds after the server starts.
 				await until((await c.get(OneThing, { kind: FileVaultKind.name })).thing, (v) => v !== "", c);
 
-				// SAFETY: the store seeds the active account with the CubicleAccount thing's id.
-				const account = (await (await c.get(CubicleStore, {})).meta.get("default", c))
-					?.activeAccount as CubicleAccountId;
+				const account = ids.thing(
+					(await (await c.get(CubicleStore, {})).meta.get("default", c))?.activeAccount ?? "",
+					CubicleAccount,
+				);
 
 				const { configure } = await c.get(CubicleAccount.contract, { workspace: pi, thing: account });
 				const { makeThing } = await c.get(Workspace, { workspace: pi });
 				assert.ok(configure && makeThing);
 				await configure({ apiKey: liveKey.apiKey }, c);
 				const input = { kind: CubicleBox.name, name: "Live Box", input: { mode: "attach", boxRef: box.id } };
-				// SAFETY: makeThing made a thing of the CubicleBox kind.
-				const thing = (await makeThing(input, c)).thing as CubicleBoxId;
+				const thing = ids.thing((await makeThing(input, c)).thing, CubicleBox);
 				const { deleteRemote } = await c.get(CubicleBox.contract, { workspace: pi, thing });
 				assert.ok(deleteRemote);
 

@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CubicleApiError } from "@cubicle-hq/sdk";
-import type { CubicleBoxId } from "../../src/contract.ts";
+import { ids } from "@earendil-works/pi-roam/v1/testing";
+import { CubicleBox } from "../../src/contract.ts";
 import { wakeGate } from "../../src/server/gate.ts";
 import { idleClocks } from "../../src/server/leases.ts";
 import { pauseIdle } from "../../src/server/loop.ts";
@@ -18,8 +19,7 @@ const recordedKey = `${liveRun}-recorded`;
 
 const unrecordedKey = `${liveRun}-unrecorded`;
 
-// SAFETY: a CubicleBoxId is a thing ID string; the loop only passes it back to `saw`.
-const chatMachine = "chat-box-thing" as CubicleBoxId;
+const chatMachine = ids.thing("chat-box-thing", CubicleBox);
 
 /** Cubicle's state for Box `id`, or "gone" once it answers 404. */
 const stateOf = (id: string) =>

@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as ctx, until, Workspace } from "@earendil-works/pi-roam/v1";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
-import { owner, type TestServer, testServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { ids, owner, type TestServer, testServer, within } from "@earendil-works/pi-roam/v1/testing";
 import {
 	CubicleAccount,
 	type CubicleAccountId,
@@ -573,8 +573,7 @@ describe("cubicle.boxes integration", () => {
 				const input = { mode: "attach", boxRef: BOX_ID } as const;
 				const made = await ws.makeThing!({ kind: CubicleBox.name, name: "Old grant", input }, c);
 
-				// SAFETY: makeThing made a CubicleBox, so its thing ID is a CubicleBoxId.
-				return made.thing as CubicleBoxId;
+				return ids.thing(made.thing, CubicleBox);
 			},
 			ctx,
 			{ principal: me },

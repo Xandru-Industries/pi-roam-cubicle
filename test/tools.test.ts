@@ -13,6 +13,7 @@ import { BACKGROUND_CONTEXT as ctx, until } from "@earendil-works/pi-roam/v1";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import {
+	ids,
 	owner,
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
@@ -21,7 +22,7 @@ import {
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import { CubicleAccount, type CubicleAccountId, type CubicleBoxId, CubiclePreview } from "../src/contract.ts";
+import { CubicleAccount, CubicleBox, CubiclePreview } from "../src/contract.ts";
 import { CubicleAccess } from "../src/server/access.ts";
 import { PreviewRegistry } from "../src/server/preview.ts";
 import { CubicleStore } from "../src/server/store.ts";
@@ -81,9 +82,10 @@ async function agentRuns({
 			// The API key goes into Pi's file vault, which seeds after the server starts.
 			await until((await c.get(OneThing, { kind: FileVaultKind.name })).thing, (v) => v !== "", c);
 
-			// SAFETY: the store seeds the active account with the CubicleAccount thing's id.
-			const account = (await (await c.get(CubicleStore, {})).meta.get("default", c))
-				?.activeAccount as CubicleAccountId;
+			const account = ids.thing(
+				(await (await c.get(CubicleStore, {})).meta.get("default", c))?.activeAccount ?? "",
+				CubicleAccount,
+			);
 
 			await (await c.get(CubicleAccount.contract, { workspace: pi, thing: account })).configure!(
 				{ apiKey: fake.apiKey },
@@ -129,8 +131,7 @@ test("given an agent that made three Boxes, its fourth create is refused with th
 test("given an agent's make that attaches an existing Box, the server refuses it", async () => {
 	const { server, fake } = await agentRuns({ script: "return { ready: true };" });
 	const attachAsAgent = { input: { mode: "attach", boxRef: "existing-box" }, agent: "session-1" } as const;
-	// SAFETY: the refusal comes before the server reads the machine.
-	const machine = "box-thing-1" as CubicleBoxId;
+	const machine = ids.thing("box-thing-1", CubicleBox);
 
 	await assert.rejects(
 		server.host.root(async (c) => (await c.get(CubicleAccess, {})).makeBox({ ...attachAsAgent, machine }, c), ctx),

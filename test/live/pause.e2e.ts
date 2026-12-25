@@ -2,7 +2,8 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { CubicleBoxId } from "../../src/contract.ts";
+import { ids } from "@earendil-works/pi-roam/v1/testing";
+import { CubicleBox } from "../../src/contract.ts";
 import { wakeGate } from "../../src/server/gate.ts";
 import { idleClocks } from "../../src/server/leases.ts";
 import { pauseIdle } from "../../src/server/loop.ts";
@@ -14,8 +15,7 @@ const minute = 60_000;
 
 const madeKey = `${liveRun}-chat`;
 
-// SAFETY: a CubicleBoxId is a thing ID string; the loop only passes it back to `saw`.
-const chatMachine = "chat-box-thing" as CubicleBoxId;
+const chatMachine = ids.thing("chat-box-thing", CubicleBox);
 
 // live.ts deletes this run's Boxes when the file ends.
 test("given a made Box idle past both windows, a tick pauses it with memory, and two more ticks leave it paused", async () => {
