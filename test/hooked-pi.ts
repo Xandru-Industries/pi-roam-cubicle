@@ -1,9 +1,9 @@
 // The plugin staged as a Pi loads it, a stand-in plugin that registers a readiness check, a service and its secret, a
-// setup step, a cleanup path and an egress host through the public `contract.server`, and a Pi signed in to Cubicle with
-// one Box attached, for the Box hooks' tests.
+// setup step, a cleanup path, an egress host and a Box event listener through the public `contract.server`, and a Pi
+// signed in to Cubicle with one Box attached, for the Box hooks' tests.
 
 import assert from "node:assert/strict";
-import { cp, mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,9 +50,17 @@ export const standInCleanupPath = "/home/cubicle/.standin/id";
 
 export const standInEgressHost = "api.standin.example.com";
 
+/** How the name of a Box whose delete the stand-in's listener refuses starts. */
+export const standInKeepsBoxNamed = "standin-keeps-this";
+
+/** What the stand-in's listener heard, as `<event> <Cubicle Box ID>` lines, oldest first; none before its first event. */
+export const standInHeard = async (standIn: string) =>
+	(await readFile(join(standIn, "events.log"), "utf8").catch(() => "")).split("\n").filter((line) => line !== "");
+
 /**
  * Stages, beside `plugin`, a stand-in whose check `readyCheck` passes once `readyCommand` exits 0 on the Box, and which
  * contributes `standInService` with `standInSecret`, `standInSetupStep`, `standInCleanupPath` and `standInEgressHost`.
+ * Its listener logs each event for `standInHeard`, and refuses to delete a Box whose name starts `standInKeepsBoxNamed`.
  */
 export async function stageStandIn(
 	plugin: string,
@@ -90,9 +98,18 @@ export async function stageStandIn(
 	);
 	await writeFile(
 		join(standIn, "src/server.ts"),
-		`import { defineFacet } from "@earendil-works/pi-roam/v1";
-import { BoxCleanupPaths, BoxEgressHosts, BoxReadiness, BoxSecrets, BoxServices, BoxSetupSteps } from "@cubicle-hq/pi-roam-cubicle/contract.server";
+		`import { appendFile } from "node:fs/promises";
+import { defineFacet } from "@earendil-works/pi-roam/v1";
+import { BoxCleanupPaths, BoxEgressHosts, BoxEvents, BoxReadiness, BoxSecrets, BoxServices, BoxSetupSteps } from "@cubicle-hq/pi-roam-cubicle/contract.server";
+const heard = (line: string) => appendFile(${JSON.stringify(join(standIn, "events.log"))}, line + "\\n");
 export default defineFacet((_host, self) => {
+	self.contribute(BoxEvents, [{
+		after: ({ kind, box }) => heard(kind + " " + box.boxId),
+		beforeDelete: async (box) => {
+			await heard("beforeDelete " + box.boxId);
+			if (box.name.startsWith(${JSON.stringify(standInKeepsBoxNamed)})) throw new Error("the stand-in still needs this Box");
+		},
+	}]);
 	self.contribute(BoxReadiness, [{
 		name: ${JSON.stringify(readyCheck)},
 		check: async (_box, run) => (await run(${JSON.stringify(readyCommand)})).exitCode === 0,

@@ -216,7 +216,9 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		if (asked && source && route.endsWith("/restore")) {
 			restores.push(asked.id);
 
-			return json(200, { labels: {}, ...source, org: { name: org }, memorySaved: false, failure: null });
+			const restored = { labels: {}, ssh: { host: null }, ...source };
+
+			return json(200, { ...restored, org: { name: org }, memorySaved: false, failure: null });
 		}
 
 		const environment = /^DELETE \/v1\/orgs\/[^/]+\/environments\/([^/]+)$/.exec(route)?.[1] ?? "";

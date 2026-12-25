@@ -36,7 +36,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { reconnectMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
-import { BoxSecrets } from "../contract.server.ts";
+import { type BoxEventKind, BoxEvents, BoxSecrets } from "../contract.server.ts";
 import {
 	ApprovalLink,
 	AwakeHolder,
@@ -65,7 +65,7 @@ import { CubicleTarget } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
 import { fits } from "../shared/fits.ts";
 import { cubicleApi, restart, restoreSnapshot, routeSsh, type UseCubicle, type UseRunner } from "./api.ts";
-import { copy, type Make, make, nextKey, reset, storedRecords } from "./boxes.ts";
+import { askedBeforeDelete, boxView, copy, type Make, make, nextKey, reset, storedRecords, told } from "./boxes.ts";
 import type { CubicleClient, CubicleClientFactory } from "./client.ts";
 import { desktopSocket } from "./desktop.ts";
 import { checkProxyEnvironment, describeEnvironment, readEnvironments } from "./environments.ts";
@@ -268,6 +268,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 	host.serve(CubicleAccess, (_params, self) => {
 		const sources = self.registry(ProxySources);
 		const boxSecrets = self.registry(BoxSecrets);
+		const boxEvents = self.registry(BoxEvents);
 		const runtime = self.registry(ServerRuntime);
 		const store = self.get(CubicleStore, {});
 		const secrets = self.get(Secrets, {});
@@ -331,6 +332,10 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			}
 			return box;
 		}
+
+		/** Tells other plugins' listeners that `kind` happened to `machine`'s Box, as last saved. */
+		const tell = async (kind: BoxEventKind, machine: CubicleBoxId, ctx: Ctx) =>
+			told(boxEvents.value, kind, boxView(machine, await readBox(machine, ctx)));
 
 		const withClient = <T>(accountId: CubicleAccountId | undefined, use: UseCubicle<T>, ctx: Ctx) =>
 			api.withCubicle(ctx, use, accountId);
@@ -1057,6 +1062,11 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 					},
 					ctx,
 				);
+
+				if (input.mode !== "attach") {
+					await tell(input.mode === "copy" ? "fromSnapshot" : "made", machine, ctx);
+				}
+
 				return null;
 			},
 
@@ -1138,6 +1148,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				// The snapshot's /run, if any, holds an old token or none.
 				tokenHands.delete(boxId);
 				await saveBoxFromInfo(machine, info, revision, ctx);
+				await tell("restored", machine, ctx);
 
 				return null;
 			},
@@ -1167,6 +1178,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 					ctx,
 				);
 				tokenHands.delete(boxId);
+				await tell("reset", machine, ctx);
 
 				return null;
 			},
@@ -1230,7 +1242,8 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				}
 
 				const records = madeRecords(ctx);
-				const tick = { installId, clocks, gate, records, saw, pausing, refusals: pauseRefusals };
+				const listeners = boxEvents.value;
+				const tick = { installId, clocks, gate, records, saw, pausing, refusals: pauseRefusals, listeners };
 
 				const pause = (runner: BoxRunner, client: CubicleClient) => {
 					const hand = async ({ project, thing }: StoredMade, boxId: string) => {
@@ -1327,6 +1340,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			deleteRemoteBox: async ({ machine }, ctx) => {
 				const box = await readBox(machine, ctx);
 				try {
+					await askedBeforeDelete(boxEvents.value, boxView(machine, box));
 					await withClient(
 						undefined,
 						(client) => client.boxes.delete(box.boxId, { signal: ctx.abortSignal }),

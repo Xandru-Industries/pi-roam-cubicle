@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { Cubicle } from "@cubicle-hq/sdk";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
+import type { BoxEventListener } from "../src/contract.server.ts";
 import { CubicleBox } from "../src/contract.ts";
 import { wakeGate } from "../src/server/gate.ts";
 import { idleClocks } from "../src/server/leases.ts";
@@ -46,8 +47,10 @@ const madeBox = ({ state }: { state: string }): FakeBox => ({
 	labels: { "pi-roam-made": installId, "pi-roam-key": madeKey },
 });
 
-/** A loop whose clock reads `firstTick`, over `box`, whose record under `madeKey` names it, changed by `record`. */
-async function loopOver({ box, record }: { box: FakeBox; record: Partial<StoredMade> }) {
+type LoopOver = { box: FakeBox; record: Partial<StoredMade>; listeners?: BoxEventListener[] };
+
+/** A loop at `firstTick` over `box`, its record under `madeKey` changed by `record`; the sweep asks `listeners` first. */
+async function loopOver({ box, record, listeners = [] }: LoopOver) {
 	cubicle = await fakeCubicle({ connection, boxes: [box] });
 	const now = () => firstTick;
 	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org, pollIntervalMs: 10 });
@@ -56,7 +59,7 @@ async function loopOver({ box, record }: { box: FakeBox; record: Partial<StoredM
 	const clocks = idleClocks({ agentMs: 5 * minute, personMs: 20 * minute }, now);
 	const gate = wakeGate(now);
 	const loop = { client, runner: commandsRunner(client), installId, clocks, gate, records, saw: async () => {} };
-	const tick = ({ sweep }: { sweep: boolean }) => pauseIdle({ ...loop, refusals: new Map(), sweep, now });
+	const tick = ({ sweep }: { sweep: boolean }) => pauseIdle({ ...loop, listeners, refusals: new Map(), sweep, now });
 	const boxesAtCubicle = () => cubicle?.boxes.map((each) => each.id);
 
 	return { saved, tick, boxesAtCubicle };
@@ -108,3 +111,22 @@ for (const { which, record } of boxesTheSweepKeeps) {
 		assert.deepEqual(boxesAtCubicle(), [chatBox.id]);
 	});
 }
+
+test("given a paused Box last used 8 days ago whose delete another plugin's listener refuses, the sweep keeps it", async () => {
+	const chatBox = madeBox({ state: "paused" });
+	const askedAbout: string[] = [];
+
+	const refusesDeletes: BoxEventListener = {
+		beforeDelete: async (box) => {
+			askedAbout.push(box.boxId);
+			throw new Error("the stand-in still needs this Box");
+		},
+	};
+
+	const record = { lastUsedAt: eightDaysBeforeFirstTick };
+	const { tick, boxesAtCubicle } = await loopOver({ box: chatBox, record, listeners: [refusesDeletes] });
+
+	await tick({ sweep: true });
+
+	assert.deepEqual({ askedAbout, boxes: boxesAtCubicle() }, { askedAbout: [chatBox.id], boxes: [chatBox.id] });
+});
