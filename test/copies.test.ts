@@ -1,5 +1,6 @@
 // Boxes other plugins make for themselves against a fake Cubicle, with the stand-in plugin: a pool Box from the project
-// snapshot that no chat owns. And kept terminals listed per Box, so a copy of a Box lists none of its source's.
+// snapshot that no chat owns, and a fork of a Box the stand-in made, which loses the labels tying it to a chat. And kept
+// terminals listed per Box, so a copy of a Box lists none of its source's.
 
 import assert from "node:assert/strict";
 import { rm } from "node:fs/promises";
@@ -10,21 +11,36 @@ import { ids, owner, type TestServer, testServer } from "@earendil-works/pi-roam
 import { CubicleBoxHooks } from "../src/contract.server.ts";
 import { CubicleProject } from "../src/contract.ts";
 import { boxTerminals } from "../src/server/connector.ts";
-import { CubicleStore } from "../src/server/store.ts";
+import { CubicleStore, madeRecord } from "../src/server/store.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
-import { attachAtPi, stagePlugin, stageStandIn } from "./hooked-pi.ts";
+import { attachAtPi, stagePlugin, stageStandIn, standInHeard } from "./hooked-pi.ts";
 
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: "acme" }, permissions: [] };
 
 // A UUID, since the SDK reads any other reference as a Box name in the org.
 const boxId = "55555555-5555-4555-8555-555555555555";
 
-/** The stand-in's manifest name, which it calls the hooks as. */
+/** The stand-in's manifest name, which it calls the hooks as, and another plugin's. */
 const standInPlugin = "test.standin";
+
+const otherPlugin = "other.plugin";
+
+/** The key the stand-in forks under, which the plugin namespaces by the caller. */
+const forkKey = "fork-1";
 
 const projectSnapshot = "snapshot-of-hello-world";
 
 const readyBuild = { phase: "ready", id: "build-1", builder: "", snapshot: "", log: "" } as const;
+
+/** The labels of a chat's Box, which a fork of it must not keep. */
+const chatBoxLabels = {
+	"pi-roam": "true",
+	"pi-roam-chat": "session-1",
+	"pi-roam-agent": "session-1",
+	"pi-roam-owner": standInPlugin,
+	"pi-roam-key": "chat-session-1-1",
+	"pi-roam-project": "project-1",
+};
 
 /** What a test opened, closed after it. */
 type Opened = { server?: TestServer; cubicle?: { close(): Promise<void> }; staged?: string[] };
@@ -42,9 +58,9 @@ afterEach(async () => {
 	delete process.env.CUBICLE_API_URL;
 });
 
-/** A Pi with the stand-in, a running Box attached, and a project whose snapshot is built. */
+/** A Pi with the stand-in, a running Box carrying a chat's labels attached, and a project whose snapshot is built. */
 async function standInAtPi() {
-	const running = { id: boxId, name: "dev", size: "small", state: "running", labels: { "pi-roam": "true" } };
+	const running = { id: boxId, name: "dev", size: "small", state: "running", labels: chatBoxLabels };
 	const fake = await fakeCubicle({ connection, boxes: [running] });
 	opened.cubicle = fake;
 	process.env.CUBICLE_API_URL = fake.url;
@@ -53,10 +69,24 @@ async function standInAtPi() {
 	opened.staged = [plugin, standIn];
 	const server = await testServer({ plugins: [plugin, standIn] }, ctx);
 	opened.server = server;
-	await attachAtPi(server, { apiKey: fake.apiKey, boxRef: boxId });
+	const machine = await attachAtPi(server, { apiKey: fake.apiKey, boxRef: boxId });
 
 	const asStandIn = <T>(use: (hooks: Reference<typeof CubicleBoxHooks>) => Promise<T>) =>
 		server.host.root(async (c) => use(await c.get(CubicleBoxHooks, { caller: standInPlugin })), ctx);
+
+	const asStore = <T>(use: (store: Reference<typeof CubicleStore>) => Promise<T>) =>
+		server.host.root(async (c) => use(await c.get(CubicleStore, {})), ctx);
+
+	// The made record a pool make writes for plugin `owner`.
+	const madeFor = ({ owner: plugin }: { owner: string }) =>
+		asStore((store) => {
+			const made = {
+				...madeRecord({ boxId, org: connection.org.name, project: "", thing: machine }),
+				owner: plugin,
+			};
+
+			return store.setMade({ key: chatBoxLabels["pi-roam-key"], made }, ctx);
+		});
 
 	const project = await server.host.root(
 		async (c) => {
@@ -73,7 +103,7 @@ async function standInAtPi() {
 		{ principal: await owner(server, ctx) },
 	);
 
-	return { fake, project, asStandIn };
+	return { fake, machine, project, standIn, asStandIn, asStore, madeFor };
 }
 
 test("given a built project, two pool makes under one key give one Box from its snapshot, which the stand-in may run on", async () => {
@@ -93,6 +123,38 @@ test("given a built project, two pool makes under one key give one Box from its 
 		},
 		{ sameBox: true, made: [{ snapshotId: projectSnapshot, project }], exitCode: 0 },
 	);
+});
+
+test("given a Box the stand-in made with a chat's labels, its fork keeps the project but drops the chat, agent and owner", async () => {
+	const { fake, machine, standIn, asStandIn, asStore, madeFor } = await standInAtPi();
+	await madeFor({ owner: standInPlugin });
+
+	const forked = await asStandIn((hooks) => hooks.forkBox({ box: machine, key: forkKey }, ctx));
+
+	const installId = await asStore((store) => store.installId({}, ctx));
+
+	const expectedLabels = {
+		"pi-roam": "true",
+		"pi-roam-made": installId,
+		"pi-roam-key": "fork-test.standin-fork-1",
+		"pi-roam-project": "project-1",
+	};
+
+	assert.deepEqual(
+		{ labels: fake.made[0]?.labels, boxId: forked.boxId, heard: await standInHeard(standIn) },
+		{ labels: expectedLabels, boxId: fake.made[0]?.id, heard: [`forked ${forked.boxId}`] },
+	);
+});
+
+test("given a Box another plugin made, the stand-in's fork refuses and Cubicle makes no Box", async () => {
+	const { fake, machine, asStandIn, madeFor } = await standInAtPi();
+	await madeFor({ owner: otherPlugin });
+
+	await assert.rejects(
+		asStandIn((hooks) => hooks.forkBox({ box: machine, key: forkKey }, ctx)),
+		/test.standin didn't make box/,
+	);
+	assert.deepEqual(fake.made, []);
 });
 
 test("given a kept terminal on a source Box, the source lists it and a copy of it, which keeps the holder, lists none", async () => {

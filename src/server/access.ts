@@ -65,7 +65,7 @@ import { CubicleTarget } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
 import { fits } from "../shared/fits.ts";
 import { cubicleApi, restart, restoreSnapshot, routeSsh, type UseCubicle, type UseRunner } from "./api.ts";
-import { askedBeforeDelete, boxView, copy, type Make, make, nextKey, reset, storedRecords, told } from "./boxes.ts";
+import { askedBeforeDelete, boxView, copy, fork, make, nextKey, reset, storedRecords, told } from "./boxes.ts";
 import type { CubicleClient, CubicleClientFactory } from "./client.ts";
 import { desktopSocket } from "./desktop.ts";
 import { checkProxyEnvironment, describeEnvironment, readEnvironments } from "./environments.ts";
@@ -385,7 +385,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				key: string;
 			},
 			ctx: Ctx,
-		): Promise<Make> {
+		) {
 			const { client, runner, account, machine, project: thing, key } = made;
 			const project = await store.projects.get(thing, ctx);
 
@@ -983,8 +983,8 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			},
 
 			makeBox: async ({ machine, input, agent }, ctx) => {
-				if (agent !== "" && input.mode === "attach") {
-					throw invalid("args", "cubicle: agents can't attach Boxes; ask the person to attach it");
+				if (agent !== "" && (input.mode === "attach" || input.mode === "fork")) {
+					throw invalid("args", `cubicle: agents can't ${input.mode} Boxes; ask the person to do it`);
 				}
 
 				await withRunner(
@@ -1030,19 +1030,13 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 						} else if (input.mode === "snapshot") {
 							const { project, key } = input;
 							info = await make(await fromProject({ client, runner, account, machine, project, key }, ctx));
-						} else if (input.mode === "copy") {
+						} else if (input.mode === "copy" || input.mode === "fork") {
 							const labels = { ...ROAM_LABEL, "pi-roam-made": await store.installId({}, ctx) };
-							const { snapshot, key } = input;
 							const records = madeRecords(ctx);
-							info = await copy({
-								snapshot,
-								key,
-								client,
-								records,
-								labels,
-								thing: machine,
-								signal: ctx.abortSignal,
-							});
+							const from = { key: input.key, labels, thing: machine, client, records, signal: ctx.abortSignal };
+							info = await (input.mode === "copy"
+								? copy({ ...from, snapshot: input.snapshot })
+								: fork({ ...from, source: input.box }));
 						} else {
 							const options = { signal: ctx.abortSignal };
 							info = await client.boxes.get(input.boxRef.trim(), options);
@@ -1064,7 +1058,8 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				);
 
 				if (input.mode !== "attach") {
-					await tell(input.mode === "copy" ? "fromSnapshot" : "made", machine, ctx);
+					const kinds = { create: "made", snapshot: "made", copy: "fromSnapshot", fork: "forked" } as const;
+					await tell(kinds[input.mode], machine, ctx);
 				}
 
 				return null;

@@ -2,9 +2,9 @@
 // would, and opens the agent's 5-minute window, so the loop doesn't pause the Box again at its next tick (R2.4). Their
 // readiness check runs through the BoxRunner, so it works on either transport (TDD D4). Their leases sit beside the
 // chats' tool call leases in CubicleAccess's clocks, named by the caller so the Box page shows who holds a Box awake.
-// A caller's pool Boxes live in Pi, and their made records name it as owner. Only a Box whose record does may be run on
-// or deleted (R2.23); the caller names itself, so this guards against mistakes, not malice. Each caller's data for a Box
-// goes when the Box's thing does.
+// A caller's pool Boxes and forks live in Pi, and their made records name it as owner. Only a Box whose record does may
+// be forked, run on or deleted (R2.23); the caller names itself, so this guards against mistakes, not malice. Each
+// caller's data for a Box goes when the Box's thing does.
 
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -184,6 +184,13 @@ export function serveHooks(host: FacetHost<PiRoamPrincipal>): void {
 				const input = { mode: "snapshot", project, key: `pool-${caller}-${key}` } as const;
 
 				return madeForCaller(input, { name: `Pool Box of ${caller}`, from: project }, ctx);
+			},
+			forkBox: async ({ box, key }, ctx) => {
+				const { record } = await owned(box, ctx);
+				const { name } = await viewOf(box, ctx);
+				const input = { mode: "fork", box: record.boxId, key: `fork-${caller}-${key}` } as const;
+
+				return madeForCaller(input, { name: `Fork of ${name}`, from: box }, ctx);
 			},
 			run: async ({ box, argv, timeoutSeconds = commandSeconds }, ctx) => {
 				const { record } = await owned(box, ctx);

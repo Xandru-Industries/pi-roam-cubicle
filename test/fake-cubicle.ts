@@ -349,6 +349,18 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			return json(201, { port, url, token, browserUrl: `${url}/_cubicle/auth#${token}`, expiresAt: null });
 		}
 
+		// A fork inherits its source's labels; the request's labels override them, and null removes one, as Cubicle does.
+		if (box && method === "POST" && action === "fork") {
+			const asked = Object.entries<string | null>(JSON.parse(await text(req)).labels ?? {});
+			const inherited = Object.entries({ ...box.labels, ...Object.fromEntries(asked) });
+			const labels = Object.fromEntries(inherited.filter((label): label is [string, string] => label[1] !== null));
+			const forked = { ...box, id: randomUUID(), name: `${box.name}-fork`, state: "running", labels };
+			boxes.push(forked);
+			made.push(forked);
+
+			return json(201, info(forked));
+		}
+
 		if (box && method === "POST" && action === "snapshots") {
 			const { name, includeMemory } = JSON.parse(await text(req));
 			const snapshot = { id: randomUUID(), name, includeMemory };

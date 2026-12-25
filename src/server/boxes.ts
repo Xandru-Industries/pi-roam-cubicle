@@ -1,7 +1,7 @@
 // The one way the plugin makes a Box (TDD D5): safe to repeat under one make key, and a failed make leaves no Box. Reset
 // makes a fresh Box under the same thing. The sweep deletes a made Box only once its label and the plugin's record agree
 // (TDD D6), and a Box deleted from its page or replaced by Reset leaves its record emptied the same way. Other plugins'
-// listeners hear of each Box made, restored or reset, and may stop its delete (PRD D19).
+// listeners hear of each Box made, forked, restored or reset, and may stop its delete (PRD D19).
 
 import { randomUUID } from "node:crypto";
 import type { BoxInfo, CreateBoxParams } from "@cubicle-hq/sdk";
@@ -50,6 +50,8 @@ export type Make = {
 	spec: MakeSpec;
 	/** Readies the running Box once it has its Environment, such as handing it the git token; a throw deletes it. */
 	prepare?: (boxId: string) => Promise<void>;
+	/** Asks Cubicle for a Box carrying `labels`, once none does; creates one from `spec` unless set. */
+	create?: (labels: Labels) => Promise<BoxInfo>;
 	signal?: AbortSignal | undefined;
 };
 
@@ -65,14 +67,16 @@ type Copy = Pick<Make, "client" | "records" | "signal"> & {
  * the Box and retires the record, so nothing is left behind (R1.9). Cubicle keeps a key 7 days, so a failed key can't
  * make another Box.
  */
-export async function make({ client, records, record, spec, prepare, signal }: Make): Promise<BoxInfo> {
+export async function make({ client, records, record, spec, prepare, create, signal }: Make): Promise<BoxInfo> {
 	const { key, snapshot, size, environment, image } = spec;
 	const labels = { ...spec.labels, "pi-roam-key": key };
 	// Reserved before Cubicle answers, so a lost answer still names a Box of ours.
 	await records.set(key, madeRecord({ ...record, boxId: "", org: "" }));
 	let box = await found(client, labels, signal);
 
-	if (!box) {
+	if (!box && create) {
+		box = await create(labels);
+	} else if (!box) {
 		const params: CreateBoxParams = { size, labels, pauseOnIdleSeconds: backstopSeconds };
 
 		if (snapshot !== "") {
@@ -114,6 +118,25 @@ export async function copy({ snapshot, key, labels, thing, client, records, sign
 	const spec = { key, snapshot, size: from.size, environment: source.environment ?? "", labels: copyLabels };
 
 	return make({ client, records, record: { project, thing }, spec, signal });
+}
+
+type Fork = Omit<Copy, "snapshot"> & { source: string };
+
+/**
+ * Forks Box `source` under `key`, keeping its memory, size, Environment and project, but none of the labels that tie it
+ * to a chat, agent or owner, since a fork inherits every label (R2.21); its key label names its own make.
+ */
+export async function fork({ source, key, labels, thing, client, records, signal }: Fork) {
+	const from = await client.boxes.get(source, { signal });
+	const project = from.labels["pi-roam-project"] ?? "";
+	const dropped = { "pi-roam-chat": null, "pi-roam-agent": null, "pi-roam-owner": null };
+	const spec = { key, snapshot: "", size: from.size, environment: "", labels };
+	const options = { idempotencyKey: key, signal };
+
+	const create = async (forkLabels: Labels) =>
+		(await client.boxes.fork(source, { labels: { ...dropped, ...forkLabels } }, options)).info({ signal });
+
+	return make({ client, records, record: { project, thing }, spec, create, signal });
 }
 
 type Reset = Make & {
