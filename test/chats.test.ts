@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as ctx, until, Workspace } from "@earendil-works/pi-roam/v1";
+import { type Ctx, BACKGROUND_CONTEXT as ctx, type Reference, until, Workspace } from "@earendil-works/pi-roam/v1";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import {
@@ -373,5 +373,73 @@ test("given the chat's Box last used on 20 December, its page reads a delete dat
 			afterKeep: { keep: true, deleteAfter: "" },
 			keptInRecord: true,
 		},
+	);
+});
+
+/** The chat's first record marked as its chat deleted on 21 December, last used on 20 December, and its account page. */
+async function deletedChatOnAccountPage() {
+	const opened = await chatInProject({ environmentsAtCubicle: [projectEnvironment] });
+	const { chat, root, sendMessage, madeRecord, asOwner } = opened;
+	await sendMessage();
+	const firstKey = `chat-${chat.session}-1`;
+	const record = await madeRecord(firstKey);
+	assert.ok(record);
+	const deletedChat = { lastUsedAt: "2026-12-20T10:00:00.000Z", chatDeletedAt: "2026-12-21T09:00:00.000Z" };
+	await root(async (c) =>
+		(await c.get(CubicleStore, {})).setMade({ key: firstKey, made: { ...record, ...deletedChat } }, c),
+	);
+	const onAccountPage = <T>(use: (account: AccountPage, c: Ctx) => Promise<T>) =>
+		asOwner(async (c) => {
+			const pi = await (await c.get(Things, {})).pi({}, c);
+			// SAFETY: the store seeds the active account with the CubicleAccount thing's id.
+			const thing = (await (await c.get(CubicleStore, {})).meta.get("default", c))
+				?.activeAccount as CubicleAccountId;
+			return use(await c.get(CubicleAccount.contract, { workspace: pi, thing }), c);
+		});
+	return { ...opened, firstKey, onAccountPage };
+}
+type AccountPage = Reference<typeof CubicleAccount.contract>;
+
+test("given a deleted chat's Box, Global → Cubicle lists it with its dates, and Delete now deletes it and empties the list", async () => {
+	const { fake, onAccountPage } = await deletedChatOnAccountPage();
+	const [chatBox] = fake.made;
+	assert.ok(chatBox);
+
+	const listed = await onAccountPage((account, c) => account.deletedChatBoxes!({}, c));
+	await onAccountPage((account, c) => account.deleteChatBox!({ id: chatBox.id }, c));
+	const listedAfterDelete = await onAccountPage((account, c) => account.deletedChatBoxes!({}, c));
+
+	const sweptOn27December = "2026-12-27T10:00:00.000Z";
+	assert.deepEqual(
+		{ listed, listedAfterDelete, atCubicle: fake.boxes.length },
+		{
+			listed: [
+				{
+					id: chatBox.id,
+					name: chatBox.name,
+					chatDeletedAt: "2026-12-21T09:00:00.000Z",
+					deleteAfter: sweptOn27December,
+				},
+			],
+			listedAfterDelete: [],
+			atCubicle: 0,
+		},
+	);
+});
+
+test("given a deleted chat's Box attached again at Pi, it leaves the list and its record names the new Box thing", async () => {
+	const { fake, firstKey, madeRecord, onAccountPage } = await deletedChatOnAccountPage();
+	const attach = { kind: CubicleBox.name, name: "Kept work", input: { mode: "attach", boxRef: fake.made[0]?.id } };
+
+	const attached = await onAccountPage(async (_account, c) => {
+		const pi = await (await c.get(Things, {})).pi({}, c);
+		return (await c.get(Workspace, { workspace: pi })).makeThing!(attach, c);
+	});
+	const listed = await onAccountPage((account, c) => account.deletedChatBoxes!({}, c));
+
+	const record = await madeRecord(firstKey);
+	assert.deepEqual(
+		{ listed, thing: record?.thing, chatDeletedAt: record?.chatDeletedAt },
+		{ listed: [], thing: attached.thing, chatDeletedAt: "" },
 	);
 });

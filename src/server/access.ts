@@ -60,7 +60,7 @@ import { messages } from "../messages.ts";
 import { CubicleTarget } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
 import { cubicleApi, type UseCubicle } from "./api.ts";
-import { type MadeRecords, make } from "./boxes.ts";
+import { make, storedRecords } from "./boxes.ts";
 import type { CubicleClient, CubicleClientFactory } from "./client.ts";
 import { desktopSocket } from "./desktop.ts";
 import { checkProxyEnvironment, describeEnvironment, readEnvironments } from "./environments.ts";
@@ -260,15 +260,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 		const clocks = idleClocks(idleWindows());
 		const pauseRefusals = new Map<string, number>();
 		let sweptAt = Number.NEGATIVE_INFINITY;
-		const madeRecords = (ctx: Ctx): MadeRecords => ({
-			get: (key) => store.made.get(key, ctx),
-			set: async (key, made) => {
-				await store.setMade({ key, made }, ctx);
-			},
-			retire: async (key) => {
-				await store.clearMade({ key }, ctx);
-			},
-		});
+		const madeRecords = (ctx: Ctx) => storedRecords(store, ctx);
 		async function resetConnections(ctx: Ctx<PiRoamPrincipal>) {
 			await Promise.all([...machines].map((machine) => reconnectMachine(machine, ctx)));
 		}
@@ -895,6 +887,11 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 							if (info.labels["pi-roam"] !== ROAM_LABEL["pi-roam"]) {
 								info = await client.boxes.update(info.id, { labels: ROAM_LABEL }, options);
 							}
+							// A deleted chat's Box, attached again, leaves the deleted-chat list and its record names this thing.
+							const key = info.labels["pi-roam-key"];
+							const record = key ? await store.made.get(key, ctx) : undefined;
+							if (key && record?.boxId === info.id && record.chatDeletedAt !== "")
+								await store.setMade({ key, made: { ...record, thing: machine, chatDeletedAt: "" } }, ctx);
 						}
 						await saveBoxFromInfo(machine, info, 0, ctx);
 					},

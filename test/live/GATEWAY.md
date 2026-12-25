@@ -55,3 +55,8 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 
 1. In the slice 8 project, start a chat, send a message and wait a minute. The chat Box's Settings read **Unused until** a date 7 days out, then **this Box is deleted with any work not pushed**.
 2. Choose **Keep this Box**. The page reads **Kept: this Box isn't deleted for being unused.**; reload it, and it still does.
+
+## Slice 15.2: Boxes of deleted chats
+
+1. In the slice 8 project, start a chat, send a message, wait a minute, then delete the chat. **Global → Cubicle** lists its Box under **Boxes of deleted chats**, deleted today, with a **Deleted on** date 7 days out.
+2. Choose **Delete now**. The row goes, and `GET https://api.cubicle.sh/v1/boxes/{id}` answers 404 once Cubicle finishes deleting.

@@ -187,6 +187,10 @@ export const messages = boxesPlugin.messages({
 		statusColumn: "Status",
 		remoteBoxesHeading: "Pi Roam Boxes",
 		noRemoteBoxes: "No Pi Roam Boxes in this organization.",
+		deletedChatsHeading: "Boxes of deleted chats",
+		chatDeletedColumn: "Chat deleted",
+		deleteAfterColumn: "Deleted on",
+		deleteNow: "Delete now",
 
 		// Box make form
 		accountDefault: "Account default",
