@@ -7,6 +7,7 @@ import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as ctx, until } from "@earendil-works/pi-roam/v1";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
@@ -21,6 +22,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { CubicleAccount, type CubicleAccountId, CubiclePreview } from "../src/contract.ts";
+import { PreviewRegistry } from "../src/server/preview.ts";
 import { CubicleStore } from "../src/server/store.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
 
@@ -146,7 +148,8 @@ test("given an agent's preview of port 3000, the agent gets the bare address and
 			"const { url } = await tools.cubicle__boxes__preview__refresh({ preview }); return { preview, url };",
 	});
 	const bareAddress = `https://${fake.made[0]?.id.replaceAll("-", "")}.cubiclebox.sh`;
-	const tokenOfPort3000 = "preview-token-3000";
+	// The open made the first token and the refresh the second.
+	const tokenOfPort3000 = "preview-token-3000-2";
 
 	const browserLink = await server.host.root(
 		async (c) => {
@@ -161,5 +164,89 @@ test("given an agent's preview of port 3000, the agent gets the bare address and
 	assert.deepEqual(
 		{ agentGot: returned.url, personGot: browserLink },
 		{ agentGot: `${bareAddress}/`, personGot: `${bareAddress}/_cubicle/auth#${tokenOfPort3000}` },
+	);
+});
+
+const openPreview = `${makeBox} const { preview } = await tools.cubicle__boxes__preview__open({ box, port: 3000 }); return { preview };`;
+const hourMs = 60 * 60_000;
+/** The token in a preview's token link. */
+const tokenOf = (link: string) => new URL(link).hash.slice(1);
+
+test("given 1-hour shares, a tick now keeps one, a tick 2 hours on or Stop sharing ends it with a new token, same URL", async () => {
+	const { fake, server, session, returned } = await agentRuns({ script: openPreview });
+	const sharedAt = Date.now();
+
+	const seen = await server.host.root(
+		async (c) => {
+			const preview = await c.get(CubiclePreview.contract, { workspace: session, thing: returned.preview });
+			const now = <T>(watched: Parameters<typeof until<T>>[0]) => until(watched, () => true, c);
+
+			const tickAt = async ({ hoursFromNow }: { hoursFromNow: number }) => {
+				const dueBy = new Date(Date.now() + hoursFromNow * hourMs).toISOString();
+				await (await c.get(PreviewRegistry, {})).endShares({ dueBy }, c);
+			};
+
+			const shareOneHour = async () => {
+				await preview.share!({ hours: 1 }, c);
+
+				return until(preview.sharedUntil!, (at) => at !== "", c);
+			};
+
+			const ended = async () => ({
+				sharedUntil: await until(preview.sharedUntil!, (at) => at === "", c),
+				token: tokenOf(await now(preview.browserLink!)),
+				url: await now(preview.url!),
+			});
+
+			const hoursShared = Math.round((Date.parse(await shareOneHour()) - sharedAt) / hourMs);
+			await tickAt({ hoursFromNow: 0 });
+			const sharedAfterTickNow = (await now(preview.sharedUntil!)) !== "";
+			await tickAt({ hoursFromNow: 2 });
+			const afterLaterTick = await ended();
+			await shareOneHour();
+			await preview.stopSharing!({}, c);
+
+			return { hoursShared, sharedAfterTickNow, afterLaterTick, afterStop: await ended() };
+		},
+		ctx,
+		{ principal: await owner(server, ctx) },
+	);
+	const bareAddress = `https://${fake.made[0]?.id.replaceAll("-", "")}.cubiclebox.sh/`;
+
+	// The agent's open made token 1; each end of a share opens the port again for the next one.
+	assert.deepEqual(seen, {
+		hoursShared: 1,
+		sharedAfterTickNow: true,
+		afterLaterTick: { sharedUntil: "", token: "preview-token-3000-2", url: bareAddress },
+		afterStop: { sharedUntil: "", token: "preview-token-3000-3", url: bareAddress },
+	});
+});
+
+test("given a shared preview, deleting it opens its port again so the shared token stops working", async () => {
+	const { fake, server, session, returned } = await agentRuns({ script: openPreview });
+
+	await server.host.root(
+		async (c) => {
+			const preview = await c.get(CubiclePreview.contract, { workspace: session, thing: returned.preview });
+			await preview.share!({ hours: 1 }, c);
+			await until(preview.sharedUntil!, (at) => at !== "", c);
+		},
+		ctx,
+		{ principal: await owner(server, ctx) },
+	);
+	await server.host.root(async (c) => (await c.get(Things, {})).remove({ thing: returned.preview }, c), ctx);
+	const agentsOpen = { port: 3000 };
+	const rotationOnDelete = { port: 3000 };
+	const opensAfterDelete = [agentsOpen, rotationOnDelete];
+	// The deleted hook runs after the removal returns; wait up to 5 s for its rotation.
+	const [polls, pollMs] = [50, 100];
+
+	for (let poll = 0; poll < polls && fake.previews.length < opensAfterDelete.length; poll++) {
+		await sleep(pollMs);
+	}
+
+	assert.deepEqual(
+		fake.previews.map(({ port }) => ({ port })),
+		opensAfterDelete,
 	);
 });

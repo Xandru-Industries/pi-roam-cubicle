@@ -71,4 +71,16 @@ describe("cubicleForwardsCarrier", () => {
 		const after = await carrier.read(machine, ctx);
 		assert.equal(after.forwards.length, 0);
 	});
+
+	it("given an agent's tool asks for a public forward, refuses it and opens nothing", async () => {
+		const { ref, previews } = fakeAccess();
+		const carrier = cubicleForwardsCarrier(ref);
+		// SAFETY: the carrier only passes the machine ID on, and reads only the opener's kind.
+		const machine = "box-thing-1" as MachineId;
+		const opened = { kind: "agent" as const, session: "session-1", conversation: "conversation-1" } as never;
+		const webPort = 3000;
+
+		await assert.rejects(carrier.open(machine, { port: webPort, public: true, opened }, ctx), /agents can't/);
+		assert.equal(previews.size, 0);
+	});
 });

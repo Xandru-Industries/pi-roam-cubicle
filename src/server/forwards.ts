@@ -132,6 +132,13 @@ export function cubicleForwardsCarrier(access: CubicleAccessRef): ForwardCarrier
 		},
 		read,
 		open: async (machine, request: ForwardOpen, context) => {
+			// A public forward hands out the token link until a person makes it private, so only a person makes one (PRD D14).
+			if (request.public && request.opened.kind === "agent") {
+				throw invalid("args", "cubicle: agents can't make a forward public", {
+					message: messages.message("agentsNoPublic"),
+				});
+			}
+
 			const created = await access.openPreview({ machine: machine as CubicleBoxId, port: request.port }, context);
 			const key = metaKey(machine, request.port);
 			const existing = metadata.get(key);

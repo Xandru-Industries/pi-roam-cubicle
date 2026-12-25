@@ -248,7 +248,9 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			const { port } = JSON.parse(await text(req));
 			previews.push({ boxId: box.id, port });
 			const url = `https://${box.id.replaceAll("-", "")}.cubiclebox.sh`;
-			const token = `preview-token-${port}`;
+			// Opening a port again rotates its token, as Cubicle does: the nth open of a port gives token n.
+			const opens = previews.filter((open) => open.boxId === box.id && open.port === port).length;
+			const token = `preview-token-${port}-${opens}`;
 			return json(201, { port, url, token, browserUrl: `${url}/_cubicle/auth#${token}`, expiresAt: null });
 		}
 		if (box && method === "POST" && action === "snapshots") {
