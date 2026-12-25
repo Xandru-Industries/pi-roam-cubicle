@@ -161,10 +161,9 @@ test("given a project with variable GREETING, the chat's first request writes it
 
 	await sendMessage();
 
-	// The command that writes the variables file passes the file as its last argument.
-	const writesVariables = (argv: string[]) => argv.join(" ").includes("> /etc/cubicle-pi/env");
-	const variablesFiles = fake.commands.flatMap((argv) => (writesVariables(argv) ? [argv.at(-1)] : []));
-	assert.deepEqual(variablesFiles, ["GREETING='hello world'\n"]);
+	// The variables file reaches the Box through the files API, and the command that installs it reads it as stdin.
+	const stdinFiles = [...fake.files].flatMap(([path, bytes]) => (path.includes("/cubicle-pi-stdin-") ? [bytes] : []));
+	assert.deepEqual(stdinFiles, ["GREETING='hello world'\n"]);
 });
 
 const tokenFromGithub = "ghs_token_for_hello_world";
@@ -189,7 +188,7 @@ test("given a project with a GitHub App, the chat's first request leaves a token
 		github.requests.map(({ body }) => body.repositories),
 		[["Hello-World"]],
 	);
-	assert.deepEqual([...fake.files], [[`${fake.made[0]?.id}:/run/cubicle-pi/git-token`, tokenFromGithub]]);
+	assert.equal(fake.files.get(`${fake.made[0]?.id}:/run/cubicle-pi/git-token`), tokenFromGithub);
 });
 
 test("given a Restart, then a Stop and Start, each between two ticks, the tick after each hands the chat's Box a new token", async () => {

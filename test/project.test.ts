@@ -18,14 +18,13 @@ let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
 afterEach(() => cubicle?.close());
 
 /** A fake holding a chat Box, the project snapshot and its Environment; a client for it; and the project's forget. */
-async function setUp({ refuseCommands = false }: { refuseCommands?: boolean } = {}) {
+async function setUp() {
 	const snapshots = [{ ...projectSnapshot }];
 	cubicle = await fakeCubicle({
 		connection,
 		boxes: [{ ...chatBox }],
 		snapshots,
 		environments: [projectEnvironment],
-		refuseCommands,
 	});
 	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org });
 	const project = { snapshot: projectSnapshot.id, environment: projectEnvironment };
@@ -54,21 +53,15 @@ test("given a deleted project with no Box left, forgetting twice deletes its sna
 	);
 });
 
-test("given a value with a quote and a space, the variables file quotes it for the shell, and the command restarts the services", async () => {
+test("given a value with a quote and a space, the variables reach the Box quoted on stdin, never in the command's argv", async () => {
 	const { fake, client } = await setUp();
+	const valueAsTheShellQuotesIt = "'it'\\''s here'";
 
 	await writeVariables(commandsRunner(client), chatBox.id, [{ name: "GREETING", value: "it's here" }]);
 
 	const [command = []] = fake.commands;
-	const variablesFile = command.at(-1);
-	assert.equal(variablesFile, "GREETING='it'\\''s here'\n");
+	const stdinFiles = [...fake.files.values()];
+	assert.deepEqual(stdinFiles, ["GREETING='it'\\''s here'\n"]);
+	assert.equal(command.join(" ").includes(valueAsTheShellQuotesIt), false);
 	assert.match(command.join(" "), /systemctl restart cubicle-pi.target/);
-});
-
-test("given a connection not granted boxes:exec, writing variables refuses with the message naming that permission", async () => {
-	const { client } = await setUp({ refuseCommands: true });
-
-	await assert.rejects(writeVariables(commandsRunner(client), chatBox.id, [{ name: "GREETING", value: "hello" }]), {
-		details: { message: { namespace: "cubicle.boxes", key: "variablesNeedExec", params: [] } },
-	});
 });

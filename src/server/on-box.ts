@@ -1,9 +1,6 @@
 // The plugin's own work on a Box, through a `BoxRunner` (TDD D4). It never wakes a Box: a paused one refuses.
 
-import { CubicleApiError } from "@cubicle-hq/sdk";
-import { invalid } from "@earendil-works/pi-roam/v1";
 import type { ProjectVariable } from "../contract.ts";
-import { messages } from "../messages.ts";
 import type { BoxRunner } from "./runner.ts";
 import { quoted, type Service, serviceScript, servicesTarget, serviceUnit } from "./services.ts";
 
@@ -14,45 +11,35 @@ export async function run(runner: BoxRunner, boxId: string, argv: string[], time
 	return { exitCode, log: stdout + stderr };
 }
 
-/** How long Try it lets a person's command run, and writing variables may take. */
+/** How long Try it lets a person's command run, on the Box, and writing variables may take. */
 const commandLimitSeconds = 30;
+/** How long the runner waits past Try it's own limit, so `timeout` on the Box ends the command first on either transport. */
+const tryItMarginSeconds = 10;
 
-/** Runs `argv` as `run` does, but a connection not granted boxes:exec gets refused with message `needsExec`. */
-async function runNamingExec(
-	runner: BoxRunner,
-	boxId: string,
-	argv: string[],
-	needsExec: "tryItNeedsExec" | "variablesNeedExec",
-) {
-	try {
-		return await run(runner, boxId, argv, commandLimitSeconds);
-	} catch (error) {
-		if (error instanceof CubicleApiError && error.code === "insufficient_permission")
-			throw invalid("args", `cubicle: ${error.message}`, { message: messages.message(needsExec) });
-
-		throw error;
-	}
-}
-
-/** Runs a person's `command` in a login shell on Box `boxId` for up to 30 seconds, naming boxes:exec if it's missing. */
+/** Runs a person's `command` in a login shell on Box `boxId`, stopped after 30 seconds with exit code 124. */
 export const tryIt = (runner: BoxRunner, boxId: string, command: string) =>
-	runNamingExec(runner, boxId, ["bash", "-lc", command], "tryItNeedsExec");
+	run(
+		runner,
+		boxId,
+		["timeout", `${commandLimitSeconds}s`, "bash", "-lc", command],
+		commandLimitSeconds + tryItMarginSeconds,
+	);
 
-// Run as root: the plain variables in shell syntax, a profile script that exports them to every login shell, and so to
-// every service's script (`#!/bin/bash -l`), then a restart of the services, which started at boot before the Box got
-// its variables and its Environment.
+// Run as root, with the plain variables in shell syntax on stdin: the variables file, a profile script that exports them
+// to every login shell, and so to every service's script (`#!/bin/bash -l`), then a restart of the services, which
+// started at boot before the Box got its variables and its Environment.
 const installVariables = `mkdir -p /etc/cubicle-pi
-printf %s "$1" > /etc/cubicle-pi/env
+cat > /etc/cubicle-pi/env
 echo "set -a; . /etc/cubicle-pi/env; set +a" > /etc/profile.d/cubicle-pi.sh
 [ ! -e /etc/systemd/system/cubicle-pi.target ] || systemctl restart cubicle-pi.target`;
 
 /** Writes `variables` to Box `boxId` for every shell and service, and restarts its services so they read them. */
 export async function writeVariables(runner: BoxRunner, boxId: string, variables: ProjectVariable[]) {
 	const file = variables.map(({ name, value }) => `${name}=${quoted(value)}\n`).join("");
-	const argv = ["sudo", "sh", "-ec", installVariables, "sh", file];
-	const { exitCode, log } = await runNamingExec(runner, boxId, argv, "variablesNeedExec");
+	const job = { argv: ["sh", "-ec", installVariables], timeoutSeconds: commandLimitSeconds, root: true, stdin: file };
+	const { exitCode, stdout, stderr } = await runner.run(boxId, job);
 
-	if (exitCode !== 0) throw new Error(`Writing the project's variables failed: ${log}`);
+	if (exitCode !== 0) throw new Error(`Writing the project's variables failed: ${stdout}${stderr}`);
 }
 
 /** Where a Box keeps its git token: `/run` is tmpfs, so the token never reaches the disk or a disk snapshot. */

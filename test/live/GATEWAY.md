@@ -106,3 +106,9 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 1. On a Pi signed in with **Connect Cubicle**, start a chat in the slice 20 project, ask the agent to run `hostname`, and keep the chat open. Open the chat Box's Settings and keep **Services** open too.
 2. Choose **Pause**. For 2 minutes, `GET https://api.cubicle.sh/v1/boxes/{id}` with the org API key reads `pausing`, then `paused`, never `running`. The plugin log may show the gate refusing reconnects ("is paused and nobody asked to wake it"); before this slice, the worker's ssh came back about 1 s after the pause and the Box read `running` about 8 s later.
 3. Send the chat another message asking for `hostname`. The Box wakes, and the agent answers with the Box's name.
+
+## Slice 24.1: Try it and variables on either transport
+
+1. On a Pi signed in with **Connect Cubicle**, open a running chat Box's Settings and run **Try it** with `echo early; sleep 40; echo late`. After about 30 seconds it shows **Exited with 124** and `early`, never `late`.
+2. In the slice 20 project's settings, add the variable `GREETING=hello from 24.1`, then start a new chat and ask the agent to run `echo $GREETING` and `cat /etc/cubicle-pi/env`. Both show `hello from 24.1`; before this slice a sign-in's variables failed for want of `boxes:exec`.
+3. `GET https://api.cubicle.sh/v1/boxes/{id}/commands` with the org API key lists none of these jobs.

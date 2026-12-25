@@ -2,7 +2,7 @@
 // machine, and SSH through the wake gate with a local `sh` standing in for the gateway.
 
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -18,12 +18,35 @@ const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: 
 const boxId = "44444444-4444-4444-8444-444444444444";
 const runningBox = { id: boxId, name: "dev", size: "small", state: "running" };
 
-runnerCases("commands API", async () => {
+/** A commands runner on a running Box of a fake Cubicle that runs each command, and writes, on this machine. */
+async function overCommands() {
 	const fake = await fakeCubicle({ connection, boxes: [runningBox], runCommands: true });
 	const runner = commandsRunner(new Cubicle({ apiUrl: fake.url, apiKey: fake.apiKey, org }));
+	const folder = await mkdtemp(join(tmpdir(), "cubicle-commands-box-"));
 	const written = (path: string) => fake.files.get(`${boxId}:${path}`);
+	const stop = async () => {
+		await fake.close();
+		await rm(folder, { recursive: true, force: true });
+	};
 
-	return { runner, boxId, folder: "/run/cubicle-pi", written, stop: () => fake.close() };
+	return { runner, boxId, folder, written, stop };
+}
+
+runnerCases("commands API", overCommands);
+
+test("commands API: given a job with stdin, the file carrying it is gone once the job ends", async () => {
+	const { runner, stop } = await overCommands();
+	const jobLimitSeconds = 10;
+	const variablesFile = "GREETING=hello\n";
+	const stdinFiles = async () => (await readdir("/dev/shm")).filter((name) => name.startsWith("cubicle-pi-stdin-"));
+
+	try {
+		await runner.run(boxId, { argv: ["cat"], timeoutSeconds: jobLimitSeconds, stdin: variablesFile });
+
+		assert.deepEqual(await stdinFiles(), []);
+	} finally {
+		await stop();
+	}
 });
 
 /** An SSH runner on a running Box of a fake Cubicle, writing under a fresh folder of this machine. */

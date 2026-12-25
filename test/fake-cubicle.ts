@@ -2,6 +2,7 @@
 
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { text } from "node:stream/consumers";
@@ -49,9 +50,7 @@ type FakeOptions = {
 	stdoutOf?: (argv: string[]) => string;
 	/** What a command exits with; 0 by default. */
 	exitCodeOf?: (argv: string[]) => number;
-	/** Refuses every command, as Cubicle does for a connection not granted boxes:exec. */
-	refuseCommands?: boolean;
-	/** Runs each command on this machine, ending it as timed out after its `timeoutSeconds`. */
+	/** Runs each command on this machine, ending it as timed out after its `timeoutSeconds`; writes files here too. */
 	runCommands?: boolean;
 	/** Refuses every snapshot delete, as Cubicle might while it's busy. */
 	refuseSnapshotDeletes?: boolean;
@@ -220,10 +219,6 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			box.state = "paused";
 			return json(200, { labels: {}, ...box, org: { name: org }, memorySaved: true, failure: null });
 		}
-		if (box && method === "POST" && action === "commands" && options.refuseCommands) {
-			const message = "this connection was not granted boxes:exec; reconnect to request it";
-			return json(403, { error: { code: "insufficient_permission", message, required: "boxes:exec" } });
-		}
 		if (box && method === "POST" && action === "commands" && options.runCommands) {
 			const { argv, timeoutSeconds } = JSON.parse(await text(req));
 			const ran = spawnSync(argv[0], argv.slice(1), { encoding: "utf8", timeout: timeoutSeconds * 1000 });
@@ -244,7 +239,9 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		}
 		if (box && method === "PUT" && action === "files") {
 			const path = url.searchParams.get("path") ?? "";
-			files.set(`${box.id}:${path}`, await text(req));
+			const bytes = await text(req);
+			files.set(`${box.id}:${path}`, bytes);
+			if (options.runCommands) await writeFile(path, bytes, { mode: 0o600 });
 			return json(200, { name: path.split("/").at(-1), path, type: "file", mode: "0600" });
 		}
 		if (box && method === "POST" && action === "previews") {

@@ -1,5 +1,6 @@
 // Live variables and project delete: a running service reads a variable written after it started, as a login shell
-// does, and a deleted project's Environment goes once no Box made for it remains.
+// does, while no command Cubicle records holds its value; and a deleted project's Environment goes once no Box made for
+// it remains.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -18,7 +19,7 @@ const polls = 12;
 const pollMs = 5000;
 
 // live.ts deletes this run's Boxes when the file ends.
-test("given a service started before the variables, writing them restarts it with GREETING, and a login shell has it", async (t) => {
+test("given a service started before the variables, writing them restarts it with GREETING, a login shell has it, and no recorded argv does", async (t) => {
 	const box = await cubicle.boxes.create({ size: "small", baseImage: "debian-cloud", labels: liveLabels });
 	const onBox = async (command: string) => (await run(runner, box.id, ["sh", "-c", command], commandLimitSeconds)).log;
 
@@ -30,11 +31,15 @@ test("given a service started before the variables, writing them restarts it wit
 	for (let poll = 0; poll < polls && printed.trim() !== greeting.value; poll++)
 		printed = await sleep(pollMs).then(() => onBox(`cat ${greetingFile}`));
 	const inLoginShell = await onBox("bash -lc 'echo $GREETING'");
+	const recordedArgvs: string[] = [];
+	for await (const command of cubicle.boxes.commands(box.id).list()) recordedArgvs.push(command.argv.join(" "));
+	const argvsWithTheValue = recordedArgvs.filter((argv) => argv.includes(greeting.value)).length;
 	t.diagnostic(`service printed ${JSON.stringify(printed)}; login shell ${JSON.stringify(inLoginShell)}`);
+	t.diagnostic(`${recordedArgvs.length} recorded commands, ${argvsWithTheValue} holding the value`);
 
 	assert.deepEqual(
-		{ printed: printed.trim(), inLoginShell: inLoginShell.trim() },
-		{ printed: greeting.value, inLoginShell: greeting.value },
+		{ printed: printed.trim(), inLoginShell: inLoginShell.trim(), argvsWithTheValue },
+		{ printed: greeting.value, inLoginShell: greeting.value, argvsWithTheValue: 0 },
 	);
 });
 

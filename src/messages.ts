@@ -232,7 +232,6 @@ export const messages = boxesPlugin.messages({
 		tryItLabel: "Try it: a command in a login shell on the Box, for up to 30 seconds",
 		tryItRun: "Run",
 		tryItExit: (code: number) => `Exited with ${code}`,
-		tryItNeedsExec: "Try it needs the boxes:exec permission, which Cubicle didn't grant this connection.",
 		changeSize: "Change size",
 		changeSizeHint: "The Box restarts at the new size and loses what was in memory. Its ID, disk and links stay.",
 		resetBox: "Reset…",
@@ -278,8 +277,6 @@ export const messages = boxesPlugin.messages({
 		variablesHint:
 			"One NAME=value per line. Every shell and service on Boxes made from now on gets them; they're not secret.",
 		variablesInvalid: (line: string) => `"${line}" isn't NAME=value with a name of letters, digits and underscores.`,
-		variablesNeedExec:
-			"Writing the project's variables on the Box needs the boxes:exec permission, which Cubicle didn't grant this connection.",
 		projectSnapshotHeading: "Project snapshot",
 		projectSnapshotStatus: "Status",
 		projectSnapshotHint: "The repo after .agents/setup ran; every chat Box starts from it.",

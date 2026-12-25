@@ -1,11 +1,13 @@
-// Try it against a fake Cubicle: it runs a person's command, or says which permission Cubicle refused.
+// Try it against a fake Cubicle, on both transports: a person's command under a 30 s limit on the Box, in a login shell.
 
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { Cubicle } from "@cubicle-hq/sdk";
+import { wakeGate } from "../src/server/gate.ts";
 import { tryIt } from "../src/server/on-box.ts";
-import { commandsRunner } from "../src/server/runner.ts";
+import { commandsRunner, sshRunner } from "../src/server/runner.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
+import { localSh, unusedTarget } from "./runner-cases.ts";
 
 const org = "acme";
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: org }, permissions: ["boxes:write"] };
@@ -21,7 +23,9 @@ async function runningBox(options: Omit<Parameters<typeof fakeCubicle>[0], "conn
 	const box = { id: boxId, name: "dev", size: "small", state: "running" };
 	cubicle = await fakeCubicle({ connection, boxes: [box], ...options });
 
-	return { fake: cubicle, runner: commandsRunner(new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org })) };
+	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org });
+
+	return { fake: cubicle, client, runner: commandsRunner(client) };
 }
 
 test("given a command that prints and fails, Try it runs it in a login shell and answers its exit code and log", async () => {
@@ -34,15 +38,15 @@ test("given a command that prints and fails, Try it runs it in a login shell and
 
 	assert.deepEqual(
 		{ ran: fake.commands, tried },
-		{ ran: [["bash", "-lc", command]], tried: { exitCode: failedExitCode, log: unameLine } },
+		{ ran: [["timeout", "30s", "bash", "-lc", command]], tried: { exitCode: failedExitCode, log: unameLine } },
 	);
 });
 
-test("given a connection not granted boxes:exec, Try it refuses with the page's message naming boxes:exec", async () => {
-	const { runner } = await runningBox({ refuseCommands: true });
+test("given a sign-in's SSH runner, Try it runs the command in a login shell on the Box and answers its log", async () => {
+	const { client } = await runningBox();
+	const runner = sshRunner({ gate: wakeGate(), client, targetOf: async () => unusedTarget, launch: localSh });
 
-	await assert.rejects(tryIt(runner, boxId, "uname -a"), {
-		message: "cubicle: this connection was not granted boxes:exec; reconnect to request it",
-		details: { message: { namespace: "cubicle.boxes", key: "tryItNeedsExec", params: [] } },
-	});
+	const tried = await tryIt(runner, boxId, "echo tried over ssh");
+
+	assert.deepEqual(tried, { exitCode: 0, log: "tried over ssh\n" });
 });
