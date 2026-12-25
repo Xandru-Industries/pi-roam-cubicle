@@ -138,7 +138,10 @@ export function chatBoxPart(
 
 					// Every wake runs the gate again, so a call already holding the Box keeps its one timer.
 					if (!renewals.has(call.id)) {
-						renewals.set(call.id, setInterval(tell, renewMs, "toolStarted", call.id, context));
+						renewals.set(
+							call.id,
+							setInterval(() => void tell("toolStarted", call.id, context), renewMs),
+						);
 						await tell("toolStarted", call.id, context);
 					}
 

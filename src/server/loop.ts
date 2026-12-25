@@ -62,7 +62,7 @@ export type PauseTick = {
 	/** Whether this tick also deletes paused Boxes unused for 7 days and not kept. */
 	sweep?: boolean;
 	/** Keeps what the loop saw of `machine`'s Box, `paused` once the loop paused it. */
-	saw(machine: CubicleBoxId, box: BoxInfo, paused: boolean): Promise<void>;
+	saw: (machine: CubicleBoxId, box: BoxInfo, paused: boolean) => Promise<void>;
 	/** Runs under the Box's lock just before the loop pauses `machine`'s Box. */
 	pausing?(machine: CubicleBoxId): Promise<void>;
 	/** How many ticks in a row each Box, by Cubicle Box ID, refused its pause as starting. */
@@ -77,7 +77,7 @@ export type PauseTick = {
 export type TokenHands = {
 	/** When the loop last handed each running Box, by Cubicle Box ID; a Box seen not running leaves it. */
 	handed: Map<string, number>;
-	hand(record: StoredMade, boxId: string): Promise<void>;
+	hand: (record: StoredMade, boxId: string) => Promise<void>;
 };
 
 /** The SDK's "box is starting" refusal of a pause. */
@@ -225,7 +225,7 @@ export function serveLoop(host: FacetHost<PiRoamPrincipal>): void {
 		};
 
 		self.open(
-			async () => setInterval(tick, tickMs),
+			async () => setInterval(() => void tick(), tickMs),
 			(timer) => clearInterval(timer),
 		);
 	});

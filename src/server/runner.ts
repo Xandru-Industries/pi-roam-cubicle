@@ -56,7 +56,7 @@ export function commandsRunner(client: CubicleClient): BoxRunner {
 export type SshRunnerInput = {
 	gate: WakeGate;
 	client: CubicleClient;
-	targetOf(box: BoxInfo): Promise<SshTarget>;
+	targetOf: (box: BoxInfo) => Promise<SshTarget>;
 	launch: SshLaunch;
 };
 

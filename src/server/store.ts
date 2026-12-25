@@ -311,7 +311,16 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const projects = self.document(Projects);
 		const made = self.document(Made);
 		const madeChanges = self.document(MadeChanges);
-		const changed = (ctx: Ctx) => madeChanges.change("default", (draft) => void draft.count++, ctx);
+
+		const changed = (ctx: Ctx) =>
+			madeChanges.change(
+				"default",
+				(draft) => {
+					draft.count++;
+				},
+				ctx,
+			);
+
 		return {
 			meta,
 			accounts,

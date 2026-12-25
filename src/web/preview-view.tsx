@@ -174,7 +174,7 @@ export function PreviewShare({ link, sharedUntil, sharing }: { link: string; sha
 									<Button
 										hierarchy="secondary"
 										disabled={acting.pending}
-										onClick={() => acting.run((ctx) => sharing.stopSharing({}, ctx))}
+										onClick={() => void acting.run((ctx) => sharing.stopSharing({}, ctx))}
 									>
 										{t("previewStopSharing")}
 									</Button>
@@ -196,7 +196,7 @@ export function PreviewShare({ link, sharedUntil, sharing }: { link: string; sha
 									<Button
 										hierarchy="primary"
 										disabled={acting.pending}
-										onClick={() => acting.run((ctx) => sharing.share({ hours }, ctx))}
+										onClick={() => void acting.run((ctx) => sharing.share({ hours }, ctx))}
 									>
 										{t("previewShare")}
 									</Button>

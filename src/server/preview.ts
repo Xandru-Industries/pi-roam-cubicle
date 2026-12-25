@@ -176,7 +176,7 @@ export function servePreview(host: FacetHost<PiRoamPrincipal>): void {
 				.catch((error) => reportError("cubicle: ending public shares", error));
 
 		self.open(
-			async () => setInterval(tick, shareTickMs),
+			async () => setInterval(() => void tick(), shareTickMs),
 			(timer) => clearInterval(timer),
 		);
 	});

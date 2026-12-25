@@ -157,7 +157,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 									disabled={busy}
 									hierarchy="secondary"
 									onClick={() =>
-										keeping.run(async (ctx) => {
+										void keeping.run(async (ctx) => {
 											await edit.keep({ keep: !deletion.keep }, ctx);
 											setDeletion(await edit.deletion({}, ctx));
 										})
@@ -219,7 +219,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 									<Button
 										disabled={busy}
 										hierarchy="secondary"
-										onClick={() => restarting.run((ctx) => edit.restart({}, ctx))}
+										onClick={() => void restarting.run((ctx) => edit.restart({}, ctx))}
 										pending={restarting.pending}
 									>
 										{t("restartBox")}
@@ -229,7 +229,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 									<Button
 										disabled={busy}
 										hierarchy="secondary"
-										onClick={() => stopping.run((ctx) => edit.pause({ includeMemory: false }, ctx))}
+										onClick={() => void stopping.run((ctx) => edit.pause({ includeMemory: false }, ctx))}
 										pending={stopping.pending}
 									>
 										{t("stopBox")}
@@ -251,7 +251,9 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 									<Button
 										disabled={busy || command.trim() === ""}
 										hierarchy="secondary"
-										onClick={() => trying.run(async (ctx) => setTried(await edit.tryIt({ command }, ctx)))}
+										onClick={() =>
+											void trying.run(async (ctx) => setTried(await edit.tryIt({ command }, ctx)))
+										}
 										pending={trying.pending}
 									>
 										{t("tryItRun")}
@@ -316,7 +318,11 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 									<Button
 										disabled={busy || nextSize === undefined || nextSize === size}
 										hierarchy="secondary"
-										onClick={() => nextSize && resizing.run((ctx) => edit.resize({ size: nextSize }, ctx))}
+										onClick={() => {
+											if (nextSize) {
+												void resizing.run((ctx) => edit.resize({ size: nextSize }, ctx));
+											}
+										}}
 										pending={resizing.pending}
 									>
 										{t("changeSize")}
@@ -331,14 +337,18 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 									<Button
 										disabled={busy}
 										hierarchy={resetAsked ? "primary" : "secondary"}
-										onClick={() =>
-											resetAsked
-												? resetting.run(async (ctx) => {
-														await restoring.reset({}, ctx);
-														setResetAsked(false);
-													})
-												: setResetAsked(true)
-										}
+										onClick={() => {
+											if (!resetAsked) {
+												setResetAsked(true);
+
+												return;
+											}
+
+											void resetting.run(async (ctx) => {
+												await restoring.reset({}, ctx);
+												setResetAsked(false);
+											});
+										}}
 										pending={resetting.pending}
 										semantic="negative"
 									>
@@ -376,7 +386,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 										<Button
 											disabled={busy || typedName !== deleteName}
 											hierarchy="primary"
-											onClick={() => deleting.run((ctx) => remover.deleteRemote({}, ctx))}
+											onClick={() => void deleting.run((ctx) => remover.deleteRemote({}, ctx))}
 											pending={deleting.pending}
 											semantic="negative"
 										>

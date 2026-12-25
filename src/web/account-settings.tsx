@@ -222,7 +222,7 @@ export function AccountSettings({ held, readOnly }: ThingSettingsProps<typeof Cu
 
 	const onConnect = () => {
 		setSaved(false);
-		connection.run(async (ctx) => setApproval(await manage.beginConnect({ allowEnvironments: true }, ctx)));
+		void connection.run(async (ctx) => setApproval(await manage.beginConnect({ allowEnvironments: true }, ctx)));
 	};
 
 	const customController = controllerUrl && controllerUrl !== PROD_API_URL ? controllerUrl : undefined;
@@ -688,7 +688,7 @@ function DeletedChatBoxes({ manage, readOnly }: { manage: Manage; readOnly: bool
 										disabled={deleting.pending}
 										hierarchy="tertiary"
 										onClick={() =>
-											deleting.run(async (ctx) => {
+											void deleting.run(async (ctx) => {
 												await manage.deleteChatBox({ id: box.id }, ctx);
 												await load();
 											})

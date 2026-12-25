@@ -84,7 +84,7 @@ export function BoxSnapshots({ restoring, boxId, readOnly }: SnapshotsProps) {
 											density="compact"
 											disabled={acting.pending}
 											hierarchy="tertiary"
-											onClick={() => act(action, holder)}
+											onClick={() => void act(action, holder)}
 										>
 											{t(action)}
 										</Button>

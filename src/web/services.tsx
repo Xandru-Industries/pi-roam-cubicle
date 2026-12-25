@@ -82,7 +82,7 @@ export function BoxServices({ edit, boxState, readOnly }: ServicesProps) {
 												density="compact"
 												disabled={acting.pending}
 												hierarchy="tertiary"
-												onClick={() => act(name)}
+												onClick={() => void act(name)}
 											>
 												{t(label)}
 											</Button>
