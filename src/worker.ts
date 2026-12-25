@@ -63,7 +63,8 @@ const PREVIEW_FROM = `\`preview\` from ${agentTool(Workspace.name, "things")} or
 type BoxFor = (box: CubicleBoxId | undefined, api: { conversationId: ConversationId }) => CubicleBoxId;
 
 const INSTRUCTIONS =
-	"Cubicle Boxes are cloud Linux VMs that act as Pi Roam machines. Create or attach a Box, then move your session " +
+	"Cubicle Boxes are cloud Linux VMs that act as Pi Roam machines. Create (at most 3 per chat, up to the default " +
+	"size) or attach a Box, then move your session " +
 	'to it with `pi__sessions__session__configure({ location: { machine: box, folder: "/home/cubicle" } })` to run ' +
 	"coding tools and terminals inside it. To show a live web app running in the Box right beside the chat, bind the " +
 	"server to `0.0.0.0`, call `cubicle__boxes__preview__open({ box, port, name?, path? })`, and open it with " +
@@ -151,38 +152,20 @@ function createBoxTool(here: Parameters<NonNullable<Parameters<typeof thingTools
 	return defineTool({
 		name: "create",
 		description:
-			"Creates a new Cubicle Box and registers it as a machine in this workspace. Answers `{ box }` (the machine id).",
+			"Creates a new Cubicle Box, up to the default size, and registers it as a machine in this workspace; a chat's " +
+			"agents make at most 3. Answers `{ box }` (the machine id).",
 		parameters: obj({
 			name: str({ min: 1, max: 128 }),
-			boxName: opt(str({ max: 128 })),
 			size: opt(BoxSize),
 			baseImage: opt(BaseImage),
-			pauseOnIdleSeconds: opt(int({ min: 60 })),
 			environment: opt(str({ max: 128 })),
 		}),
 		structuredOutputSchema: obj({ box: CubicleBoxId }),
-		execute: async ({ name, boxName, size, baseImage, pauseOnIdleSeconds, environment }, _api, context) => {
-			const box = await chord(
-				(ctx) =>
-					makeAsAgents(
-						here,
-						undefined,
-						CubicleBox,
-						{
-							name,
-							input: {
-								mode: "create",
-								...(boxName === undefined ? {} : { boxName }),
-								...(size === undefined ? {} : { size }),
-								...(baseImage === undefined ? {} : { baseImage }),
-								...(pauseOnIdleSeconds === undefined ? {} : { pauseOnIdleSeconds }),
-								...(environment === undefined ? {} : { environment }),
-							},
-						},
-						ctx,
-					),
-				context,
-			);
+		execute: async ({ name, ...asked }, api, context) => {
+			// The call keys the make, so a rerun of this call gets the same Box (TDD D21).
+			const input = { ...asked, mode: "create", call: api.callId } as const;
+			const box = await chord((ctx) => makeAsAgents(here, undefined, CubicleBox, { name, input }, ctx), context);
+
 			return answered({ box });
 		},
 	});

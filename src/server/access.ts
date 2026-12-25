@@ -68,6 +68,7 @@ import { checkProxyEnvironment, describeEnvironment, readEnvironments } from "./
 import { wakeGate } from "./gate.ts";
 import { handProjectToken } from "./github.ts";
 import { idleClocks, idleWindows, toolLeaseMs } from "./leases.ts";
+import { agentLedger } from "./ledger.ts";
 import { pauseIdle, sweepEveryMs } from "./loop.ts";
 import {
 	type Approval,
@@ -155,8 +156,8 @@ export const CubicleAccess = boxesPlugin.local("access", {
 		changeRemoteBox: method(obj({ account: CubicleAccountId, args: RemoteBoxAction }), nul()),
 		listRemoteBoxes: method(obj({ account: CubicleAccountId }), arr(ListedRemoteBox)),
 
-		/** Creates or attaches a Box during `CubicleBox`'s `making` hook. */
-		makeBox: method(obj({ machine: CubicleBoxId, input: CubicleBoxInput }), nul()),
+		/** Creates or attaches a Box during `CubicleBox`'s `making` hook; `agent` names the chat whose agent makes it, else "". */
+		makeBox: method(obj({ machine: CubicleBoxId, input: CubicleBoxInput, agent: str() }), nul()),
 		beginDesktop: method(obj({ machine: CubicleBoxId }), union([str(), nul()])),
 		desktopInfo: method(obj({ machine: CubicleBoxId }), DesktopInfo),
 		isRunning: method(obj({ machine: CubicleBoxId }), bool()),
@@ -279,6 +280,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 		const clocks = idleClocks(idleWindows());
 		const pauseRefusals = new Map<string, number>();
 		const tokenHands = new Map<string, number>();
+		const makeForAgent = agentLedger();
 		let sweptAt = Number.NEGATIVE_INFINITY;
 		const madeRecords = (ctx: Ctx) => storedRecords(store, ctx);
 		async function resetConnections(ctx: Ctx<PiRoamPrincipal>) {
@@ -920,12 +922,22 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				}
 			},
 
-			makeBox: async ({ machine, input }, ctx) => {
+			makeBox: async ({ machine, input, agent }, ctx) => {
 				await withRunner(
 					undefined,
 					async (runner, client, account) => {
 						let info: BoxInfo;
-						if (input.mode === "create") {
+						if (input.mode === "create" && agent !== "") {
+							const environment = input.environment?.trim() ?? "";
+							// An agent's Box never gets direct secrets, so it may use only a proxy-only Environment.
+							if (environment) await checkProxyEnvironment(client, environment, ctx.abortSignal);
+							const size = input.size ?? account.defaultSize;
+							const image = input.baseImage ?? account.defaultBaseImage;
+							const labels = { ...ROAM_LABEL, "pi-roam-made": await store.installId({}, ctx) };
+							const from = { session: agent, call: input.call ?? machine, thing: machine };
+							const spec = { ...from, size, image, environment, labels, keys: () => store.madeOf({}, ctx) };
+							info = await makeForAgent({ ...spec, client, records: madeRecords(ctx), signal: ctx.abortSignal });
+						} else if (input.mode === "create") {
 							const environment = input.environment?.trim();
 							// Managed grants must never enable the old direct-secret path.
 							if (environment && (input.proxyOnly || account.managed))

@@ -3,9 +3,9 @@
 // (TDD D6), and a Box deleted from its page or replaced by Reset leaves its record emptied the same way.
 
 import { randomUUID } from "node:crypto";
-import type { BoxInfo } from "@cubicle-hq/sdk";
+import type { BoxInfo, CreateBoxParams } from "@cubicle-hq/sdk";
 import { type Ctx, type Reference, reportError } from "@earendil-works/pi-roam/v1";
-import type { ProjectSettings } from "../contract.ts";
+import type { BaseImage, ProjectSettings } from "../contract.ts";
 import type { CubicleClient } from "./client.ts";
 import { type CubicleStore, madeRecord, type StoredMade } from "./store.ts";
 
@@ -32,8 +32,12 @@ export const storedRecords = (store: Reference<typeof CubicleStore>, ctx: Ctx): 
 	},
 });
 
-/** What to make: from which snapshot, at which size, with which Environment and labels. */
-export type MakeSpec = Pick<ProjectSettings, "snapshot" | "size" | "environment"> & { key: string; labels: Labels };
+/** What to make: from which snapshot, or from which image when there's none, at which size, with which labels. */
+export type MakeSpec = Pick<ProjectSettings, "snapshot" | "size" | "environment"> & {
+	key: string;
+	labels: Labels;
+	image?: BaseImage;
+};
 
 export type Make = {
 	client: CubicleClient;
@@ -59,13 +63,16 @@ type Copy = Pick<Make, "client" | "records" | "signal"> & {
  * make another Box.
  */
 export async function make({ client, records, record, spec, prepare, signal }: Make): Promise<BoxInfo> {
-	const { key, snapshot, size, environment } = spec;
+	const { key, snapshot, size, environment, image } = spec;
 	const labels = { ...spec.labels, "pi-roam-key": key };
 	// Reserved before Cubicle answers, so a lost answer still names a Box of ours.
 	await records.set(key, madeRecord({ ...record, boxId: "", org: "" }));
 	let box = await found(client, labels, signal);
 	if (!box) {
-		const params = { snapshotId: snapshot, size, labels, pauseOnIdleSeconds: backstopSeconds };
+		const params: CreateBoxParams = { size, labels, pauseOnIdleSeconds: backstopSeconds };
+
+		if (snapshot !== "") params.snapshotId = snapshot;
+		else if (image) params.baseImage = image;
 		box = await (await client.boxes.create(params, { idempotencyKey: key, signal })).info({ signal });
 	}
 	await records.set(key, madeRecord({ ...record, boxId: box.id, org: box.org.name }));
