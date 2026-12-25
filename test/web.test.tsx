@@ -1039,6 +1039,7 @@ it("given a Box of a chat deleted on 21 December, Global → Cubicle lists it wi
 		deleteChatBox: async (args: { id: string }) => deletes.push(args),
 	};
 
+	// SAFETY: AccountSettings reads only the manage members given here.
 	const props = { held: { can: { manage } }, readOnly: false } as unknown as Parameters<typeof AccountSettings>[0];
 	page.render(<AccountSettings {...props} />);
 
@@ -1057,7 +1058,8 @@ it("given a Box of a chat deleted on 21 December, Global → Cubicle lists it wi
 it("given Global → Cubicle open when a chat is deleted, both Box tables list again without a reload", async () => {
 	const chatBox = { id: "chat-box-id", name: "chat-box", org: "studio", size: "small", state: "running" };
 	const deletedChat = { id: chatBox.id, name: chatBox.name, chatDeletedAt: "", deleteAfter: "" };
-	const atCubicle = { boxes: [chatBox], deletedChats: [] as (typeof deletedChat)[] };
+	const deletedChats: (typeof deletedChat)[] = [];
+	const atCubicle = { boxes: [chatBox], deletedChats };
 
 	const manage = {
 		configured: constant(true),
