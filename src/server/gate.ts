@@ -51,7 +51,9 @@ export function wakeGate(now = Date.now) {
 			const done = result.catch(() => undefined);
 			locks.set(boxId, done);
 			void done.then(() => {
-				if (locks.get(boxId) === done) locks.delete(boxId);
+				if (locks.get(boxId) === done) {
+					locks.delete(boxId);
+				}
 			});
 
 			return result;
@@ -63,11 +65,15 @@ export function wakeGate(now = Date.now) {
 			const known = seen.get(boxId);
 
 			// A refusal answers from the loop's last tick, so a paused Box's open page costs no read every 5 s.
-			if (!asked(boxId) && known !== undefined && asleep(known)) throw refusal(boxId, known);
+			if (!asked(boxId) && known !== undefined && asleep(known)) {
+				throw refusal(boxId, known);
+			}
 
 			const box = await client.boxes.get(boxId, { signal });
 
-			if (asleep(box.state) && !asked(boxId)) throw refusal(boxId, box.state);
+			if (asleep(box.state) && !asked(boxId)) {
+				throw refusal(boxId, box.state);
+			}
 
 			// Only the loop marks a Box asleep, so a wake from outside can't leave a stale refusal behind.
 			seen.delete(boxId);
@@ -79,11 +85,15 @@ export function wakeGate(now = Date.now) {
 		 * it may have paused the Box and the gateway woken it, so pauses it again, keeping memory, and throws.
 		 */
 		async recheck(client: CubicleClient, box: BoxInfo, connectedAt: number) {
-			if (asked(box.id) || !box.pauseAt || Date.parse(box.pauseAt) > connectedAt) return;
+			if (asked(box.id) || !box.pauseAt || Date.parse(box.pauseAt) > connectedAt) {
+				return;
+			}
 
 			const again = await client.boxes.get(box.id);
 
-			if (again.state === "running") await client.boxes.pause(box.id, { includeMemory: true });
+			if (again.state === "running") {
+				await client.boxes.pause(box.id, { includeMemory: true });
+			}
 
 			throw refusal(box.id, "paused");
 		},

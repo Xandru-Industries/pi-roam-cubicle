@@ -17,10 +17,14 @@ export async function deletedChatBoxes(client: CubicleClient, store: Store, ctx:
 	for (const key of await store.madeOf({}, ctx)) {
 		const record = await store.made.get(key, ctx);
 
-		if (record?.chatDeletedAt && record.boxId) records.set(record.boxId, record);
+		if (record?.chatDeletedAt && record.boxId) {
+			records.set(record.boxId, record);
+		}
 	}
 
-	if (records.size === 0) return [];
+	if (records.size === 0) {
+		return [];
+	}
 
 	const listed: DeletedChatBox[] = [];
 	const labels = { "pi-roam-made": await store.installId({}, ctx) };
@@ -28,13 +32,14 @@ export async function deletedChatBoxes(client: CubicleClient, store: Store, ctx:
 	for await (const box of client.boxes.list({ labels, signal: ctx.abortSignal })) {
 		const record = records.get(box.id);
 
-		if (record)
+		if (record) {
 			listed.push({
 				id: box.id,
 				name: box.name,
 				chatDeletedAt: record.chatDeletedAt,
 				deleteAfter: deleteAfter(record),
 			});
+		}
 	}
 
 	return listed;
@@ -48,6 +53,7 @@ export async function deleteChatBox(client: CubicleClient, store: Store, id: str
 	const installId = await store.installId({}, ctx);
 	const made = { client, records: storedRecords(store, ctx), installId };
 
-	if (!chatDeleted || !(await deleteMade(made, box, ctx.abortSignal)))
+	if (!chatDeleted || !(await deleteMade(made, box, ctx.abortSignal))) {
 		throw invalid("args", `cubicle: box ${id} isn't the Box of a chat deleted on this Pi`);
+	}
 }

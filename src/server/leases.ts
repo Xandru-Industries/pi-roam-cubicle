@@ -34,7 +34,9 @@ export function idleClocks(windows: IdleWindows, now = Date.now) {
 			const held = leases.get(lease);
 			leases.delete(lease);
 
-			if (held) agent.set(held.boxId, now());
+			if (held) {
+				agent.set(held.boxId, now());
+			}
 		},
 		/**
 		 * Whether Box `boxId`, now in `state`, is past both windows. Its first sight counts as the agent's work, so nothing
@@ -45,14 +47,22 @@ export function idleClocks(windows: IdleWindows, now = Date.now) {
 			const was = states.get(boxId);
 			states.set(boxId, state);
 
-			if ((was === "paused" || was === "pausing") && state === "running") person.set(boxId, now());
+			if ((was === "paused" || was === "pausing") && state === "running") {
+				person.set(boxId, now());
+			}
 
 			const last = agent.get(boxId) ?? now();
 			agent.set(boxId, last);
 
-			for (const [lease, { until }] of leases) if (until <= now()) leases.delete(lease);
+			for (const [lease, { until }] of leases) {
+				if (until <= now()) {
+					leases.delete(lease);
+				}
+			}
 
-			if ([...leases.values()].some((held) => held.boxId === boxId)) return false;
+			if ([...leases.values()].some((held) => held.boxId === boxId)) {
+				return false;
+			}
 
 			return now() - last >= windows.agentMs && now() - (person.get(boxId) ?? -Infinity) >= windows.personMs;
 		},

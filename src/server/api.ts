@@ -48,8 +48,9 @@ export function cubicleApi(self: Self<PiRoamPrincipal>, factory: CubicleClientFa
 		const account = await readAccount(id, ctx);
 		const endpoint = account.managed?.endpoint ?? account.apiUrl;
 
-		if (account.apiKeyToken && endpoint && endpoint.replace(/\/+$/, "") !== controllerUrl)
+		if (account.apiKeyToken && endpoint && endpoint.replace(/\/+$/, "") !== controllerUrl) {
 			throw new Error("Restore the original Cubicle endpoint before using this connection.");
+		}
 
 		if (account.apiKeyToken === "") {
 			throw invalid("args", "cubicle: API key not configured", {
@@ -109,7 +110,9 @@ export async function canExec(client: CubicleClient, account: StoredAccount): Pr
 	const credential = `${account.apiKeyToken}@${account.revision}`;
 	const known = execByRevision.get(credential);
 
-	if (known !== undefined) return known;
+	if (known !== undefined) {
+		return known;
+	}
 
 	const { apiKey } = await client.me();
 	const can = apiKey?.scope === "write" || apiKey?.connection?.permissions.includes("boxes:exec") === true;
@@ -131,7 +134,10 @@ export async function raw<T>(key: CubicleKey, method: "GET" | "POST", path: stri
 	const data = await response.json().catch(() => ({}));
 
 	// SAFETY: Cubicle answers each route with the JSON shape the caller names as T.
-	if (response.ok) return data as T;
+	if (response.ok) {
+		return data as T;
+	}
+
 	const { code = "http_error", message = response.statusText, reason, ...detail } = data.error ?? {};
 	throw new CubicleApiError(response.status, code, message, reason, detail, undefined);
 }
@@ -153,7 +159,9 @@ export async function snapshotQuota(client: CubicleClient, org: string): Promise
 export async function snapshotOf(client: CubicleClient, boxId: string, id: string, signal?: AbortSignal) {
 	const snapshot = await client.snapshots.get(id, { signal });
 
-	if (snapshot.box.id !== boxId) throw invalid("args", `cubicle: snapshot ${id} wasn't taken from this Box`);
+	if (snapshot.box.id !== boxId) {
+		throw invalid("args", `cubicle: snapshot ${id} wasn't taken from this Box`);
+	}
 
 	return snapshot;
 }

@@ -320,7 +320,10 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			const targetOf = async ({ id: boxId, ssh }: BoxInfo) => {
 				const { managed, gatewayHost: host } = await readAccount(id, ctx);
 
-				if (!managed || ssh.host !== host) throw new Error("Box SSH Gateway differs from the verified gateway.");
+				if (!managed || ssh.host !== host) {
+					throw new Error("Box SSH Gateway differs from the verified gateway.");
+				}
+
 				const identityFile = identityPath(dataDir(), managed.file);
 
 				return {
@@ -350,16 +353,25 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			const { client, runner, account, machine, project: thing, key } = made;
 			const project = await store.projects.get(thing, ctx);
 
-			if (!project?.snapshot) throw invalid("args", "cubicle: build the project snapshot first");
+			if (!project?.snapshot) {
+				throw invalid("args", "cubicle: build the project snapshot first");
+			}
+
 			const { snapshot, size, environment, variables } = project;
 
-			if (environment && account.managed) await checkProxyEnvironment(client, environment, ctx.abortSignal);
+			if (environment && account.managed) {
+				await checkProxyEnvironment(client, environment, ctx.abortSignal);
+			}
+
 			const installId = await store.installId({}, ctx);
 			const labels = { ...ROAM_LABEL, "pi-roam-made": installId, "pi-roam-project": thing };
 			const hand = { runner, secrets, thing, project };
 
 			const prepare = async (boxId: string) => {
-				if (variables.length > 0 || environment) await writeVariables(runner, boxId, variables);
+				if (variables.length > 0 || environment) {
+					await writeVariables(runner, boxId, variables);
+				}
+
 				await handProjectToken(hand, boxId, ctx);
 				await openServicePreviews(runner, client, boxId);
 			};
@@ -920,7 +932,9 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 					await accountProblems.change(
 						accountId,
 						(draft) => {
-							if (draft.problem?.message.key !== "reconnectForPermissions") draft.problem = null;
+							if (draft.problem?.message.key !== "reconnectForPermissions") {
+								draft.problem = null;
+							}
 						},
 						ctx,
 					);
@@ -932,8 +946,10 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			},
 
 			makeBox: async ({ machine, input, agent }, ctx) => {
-				if (agent !== "" && input.mode === "attach")
+				if (agent !== "" && input.mode === "attach") {
 					throw invalid("args", "cubicle: agents can't attach Boxes; ask the person to attach it");
+				}
+
 				await withRunner(
 					undefined,
 					async (runner, client, account) => {
@@ -943,7 +959,10 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 							const environment = input.environment?.trim() ?? "";
 
 							// An agent's Box never gets direct secrets, so it may use only a proxy-only Environment.
-							if (environment) await checkProxyEnvironment(client, environment, ctx.abortSignal);
+							if (environment) {
+								await checkProxyEnvironment(client, environment, ctx.abortSignal);
+							}
+
 							const size = input.size ?? account.defaultSize;
 							const image = input.baseImage ?? account.defaultBaseImage;
 							const labels = { ...ROAM_LABEL, "pi-roam-made": await store.installId({}, ctx) };
@@ -998,8 +1017,9 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 							const key = info.labels["pi-roam-key"];
 							const record = key ? await store.made.get(key, ctx) : undefined;
 
-							if (key && record?.boxId === info.id && record.chatDeletedAt !== "")
+							if (key && record?.boxId === info.id && record.chatDeletedAt !== "") {
 								await store.setMade({ key, made: { ...record, thing: machine, chatDeletedAt: "" } }, ctx);
+							}
 						}
 						await saveBoxFromInfo(machine, info, 0, ctx);
 					},
@@ -1094,11 +1114,16 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				const { boxId, revision } = await readBox(machine, ctx);
 				const record = await store.made.get(key, ctx);
 
-				if (!record?.project || record.boxId !== boxId)
+				if (!record?.project || record.boxId !== boxId) {
 					throw invalid("args", "cubicle: only a Box made from a project snapshot can be reset");
+				}
+
 				let next = nextKey(key);
 
-				while (await store.made.get(next, ctx)) next = nextKey(next);
+				while (await store.made.get(next, ctx)) {
+					next = nextKey(next);
+				}
+
 				// SAFETY: a made record's project names the CubicleProject thing its Box was made for.
 				const project = record.project as CubicleProjectId;
 				const swap = (box: BoxInfo) => saveBoxFromInfo(machine, box, revision, ctx);
@@ -1119,15 +1144,20 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				const { boxId } = await readBox(machine, ctx);
 				clocks.agentWorked(boxId);
 
-				if (person) clocks.personSpoke(boxId);
+				if (person) {
+					clocks.personSpoke(boxId);
+				}
 
 				return null;
 			},
 			hold: async ({ machine, lease, held }, ctx) => {
 				const { boxId } = await readBox(machine, ctx);
 
-				if (held) clocks.hold(boxId, lease, toolLeaseMs);
-				else clocks.drop(lease);
+				if (held) {
+					clocks.hold(boxId, lease, toolLeaseMs);
+				} else {
+					clocks.drop(lease);
+				}
 
 				return null;
 			},
@@ -1135,24 +1165,32 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				// A Pi that never made a Box has nothing to pause.
 				const installId = (await store.meta.get("default", ctx))?.installId;
 
-				if (!installId) return null;
+				if (!installId) {
+					return null;
+				}
 
 				// The stored state drives the composer's Wake, so a pause from outside shows it too.
 				const saw = async (machine: CubicleBoxId, info: BoxInfo) => {
 					const box = await store.boxes.get(machine, ctx);
 
-					if (box?.boxId === info.id && box.boxState !== info.state)
+					if (box?.boxId === info.id && box.boxState !== info.state) {
 						await saveBoxFromInfo(machine, info, box.revision, ctx);
+					}
 				};
 
 				// As for a person's Pause: the kept connection closes first, and its reconnect waits at the lock.
 				const pausing = async (machine: CubicleBoxId) => {
-					if (machines.has(machine)) await reconnectMachine(machine, ctx);
+					if (machines.has(machine)) {
+						await reconnectMachine(machine, ctx);
+					}
 				};
 
 				const sweep = Date.now() - sweptAt >= sweepEveryMs;
 
-				if (sweep) sweptAt = Date.now();
+				if (sweep) {
+					sweptAt = Date.now();
+				}
+
 				const records = madeRecords(ctx);
 				const tick = { installId, clocks, gate, records, saw, pausing, refusals: pauseRefusals };
 
@@ -1162,7 +1200,9 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 						const thing = project as CubicleProjectId;
 						const settings = thing ? await store.projects.get(thing, ctx) : undefined;
 
-						if (settings) await handProjectToken({ runner, secrets, thing, project: settings }, boxId, ctx);
+						if (settings) {
+							await handProjectToken({ runner, secrets, thing, project: settings }, boxId, ctx);
+						}
 					};
 
 					const rehand = { handed: tokenHands, hand };
@@ -1180,16 +1220,22 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				gate.paused(box.boxId);
 
 				// A Stop drops /run, token and all, as a Restart does.
-				if (includeMemory === false) tokenHands.delete(box.boxId);
+				if (includeMemory === false) {
+					tokenHands.delete(box.boxId);
+				}
 
 				const options: { includeMemory?: boolean; signal: AbortSignal | undefined } = { signal: ctx.abortSignal };
 
-				if (includeMemory !== undefined) options.includeMemory = includeMemory;
+				if (includeMemory !== undefined) {
+					options.includeMemory = includeMemory;
+				}
 
 				// Under the Box's lock, a reconnect waits for the pause, then admit refuses it. The kept connection closes
 				// first: pi-env reconnects by itself once the pause drops it, and the gateway would wake the Box.
 				const pause = async () => {
-					if (machines.has(machine)) await reconnectMachine(machine, ctx);
+					if (machines.has(machine)) {
+						await reconnectMachine(machine, ctx);
+					}
 
 					return withClient(undefined, (client) => client.boxes.pause(box.boxId, options), ctx);
 				};
@@ -1255,15 +1301,19 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				for (const key of await store.madeOf({ thing: machine }, ctx)) {
 					const record = await store.made.get(key, ctx);
 
-					if (!record || record.boxId === "") continue;
+					if (!record || record.boxId === "") {
+						continue;
+					}
+
 					gate.paused(record.boxId);
 					const options = { includeMemory: true, signal: ctx.abortSignal };
 					await withClient(undefined, (client) => client.boxes.pause(record.boxId, options), ctx).catch((error) =>
 						reportError(`cubicle: pausing box ${record.boxId} of a deleted chat`, error),
 					);
 
-					if (record.chatDeletedAt === "")
+					if (record.chatDeletedAt === "") {
 						await store.setMade({ key, made: { ...record, chatDeletedAt: new Date().toISOString() } }, ctx);
+					}
 				}
 				await store.clearBox({ thing: machine }, ctx);
 				await boxProblems.retire(machine, ctx);

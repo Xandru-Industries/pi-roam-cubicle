@@ -131,7 +131,9 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 			async function hold({ call, held }: { call: string; held: boolean }, ctx: Ctx<PiRoamPrincipal>) {
 				const { machine } = await latest(ctx);
 
-				if (machine !== "") await access.hold({ machine, lease: `${session}/${call}`, held }, ctx);
+				if (machine !== "") {
+					await access.hold({ machine, lease: `${session}/${call}`, held }, ctx);
+				}
 
 				return null;
 			}
@@ -184,10 +186,15 @@ function admitChat(
 	self: AdmitSelf,
 ) {
 	// Try again ensures the Box, then the person's page moves the chat as the agent's part would.
-	if (principal.kind === "person") return admitPerson({ workspace }, principal, self, "configure");
+	if (principal.kind === "person") {
+		return admitPerson({ workspace }, principal, self, "configure");
+	}
+
 	const caller = callerOfPrincipal(principal);
 
-	if (caller.kind !== "agent" || caller.session !== sessionOf(workspace)) return constant(NOT_IN_CHAT);
+	if (caller.kind !== "agent" || caller.session !== sessionOf(workspace)) {
+		return constant(NOT_IN_CHAT);
+	}
 
 	return self.derive([givesTo(self, workspace, caller)], ([answers]) => {
 		const answer = Object.hasOwn(answers, project) ? answers[project] : undefined;
@@ -205,7 +212,10 @@ function admitPerson(
 	self: AdmitSelf,
 	tick = "read",
 ) {
-	if (principal.kind !== "person") return constant(NOT_IN_SESSION);
+	if (principal.kind !== "person") {
+		return constant(NOT_IN_SESSION);
+	}
+
 	const access = self.get(SessionAccess, { session: sessionOf(workspace), callerKey: callerKey(principal) });
 
 	return self.derive([access.answer], ([answer]) => (answer?.ticks.includes(tick) ? IN_CHAT : NOT_IN_SESSION));

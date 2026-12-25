@@ -72,8 +72,12 @@ export async function make({ client, records, record, spec, prepare, signal }: M
 	if (!box) {
 		const params: CreateBoxParams = { size, labels, pauseOnIdleSeconds: backstopSeconds };
 
-		if (snapshot !== "") params.snapshotId = snapshot;
-		else if (image) params.baseImage = image;
+		if (snapshot !== "") {
+			params.snapshotId = snapshot;
+		} else if (image) {
+			params.baseImage = image;
+		}
+
 		box = await (await client.boxes.create(params, { idempotencyKey: key, signal })).info({ signal });
 	}
 
@@ -99,7 +103,10 @@ export async function copy({ snapshot, key, labels, thing, client, records, sign
 	const project = source.labels["pi-roam-project"] ?? "";
 	const copyLabels = { ...labels };
 
-	if (project) copyLabels["pi-roam-project"] = project;
+	if (project) {
+		copyLabels["pi-roam-project"] = project;
+	}
+
 	// A memory snapshot boots only at its source's size (R2.19), and a Box from a snapshot has no Environment (R1.20).
 	const spec = { key, snapshot, size: from.size, environment: source.environment ?? "", labels: copyLabels };
 
@@ -159,7 +166,9 @@ export async function deleteMade(
 	const key = box.labels["pi-roam-key"];
 	const record = key ? await records.get(key) : undefined;
 
-	if (!key || box.labels["pi-roam-made"] !== installId || record?.boxId !== box.id) return false;
+	if (!key || box.labels["pi-roam-made"] !== installId || record?.boxId !== box.id) {
+		return false;
+	}
 
 	await client.boxes.delete(box.id, { signal });
 	await records.set(key, unmade(record));
@@ -172,7 +181,11 @@ export const unmade = (record: StoredMade): StoredMade => ({ ...record, boxId: "
 
 /** The Box carrying all of `labels`, unless Cubicle is deleting it. */
 async function found(client: CubicleClient, labels: Labels, signal?: AbortSignal) {
-	for await (const box of client.boxes.list({ labels, signal })) if (box.state !== "deleting") return box;
+	for await (const box of client.boxes.list({ labels, signal })) {
+		if (box.state !== "deleting") {
+			return box;
+		}
+	}
 
 	return undefined;
 }

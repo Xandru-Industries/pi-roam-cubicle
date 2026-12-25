@@ -36,12 +36,16 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 			const made = async (ctx: Ctx) => {
 				const boxId = (await store.boxes.get(thing, ctx))?.boxId;
 
-				if (!boxId) return undefined;
+				if (!boxId) {
+					return undefined;
+				}
 
 				for (const key of await store.madeOf({ thing }, ctx)) {
 					const record = await store.made.get(key, ctx);
 
-					if (record?.boxId === boxId) return { key, record };
+					if (record?.boxId === boxId) {
+						return { key, record };
+					}
 				}
 
 				return undefined;
@@ -51,7 +55,9 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 			const boxIdOf = async (ctx: Ctx) => {
 				const boxId = (await store.boxes.get(thing, ctx))?.boxId;
 
-				if (!boxId) throw invalid("args", `cubicle: box ${thing} has no Cubicle Box`);
+				if (!boxId) {
+					throw invalid("args", `cubicle: box ${thing} has no Cubicle Box`);
+				}
 
 				return boxId;
 			};
@@ -131,7 +137,10 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 					const found = await made(ctx);
 					await access.deleteRemoteBox({ machine: thing }, ctx);
 
-					if (found) await store.setMade({ key: found.key, made: unmade(found.record) }, ctx);
+					if (found) {
+						await store.setMade({ key: found.key, made: unmade(found.record) }, ctx);
+					}
+
 					// The machine goes with the Box, so none stays marked "Deleted" (R1.24). With the record emptied, the
 					// thing's deleted hook finds no Box to pause.
 					await machineGone(thing, ctx);
@@ -147,13 +156,18 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 				keep: async ({ keep }, ctx) => {
 					const found = await made(ctx);
 
-					if (!found) throw invalid("args", "cubicle: only a Box the plugin made can be kept");
+					if (!found) {
+						throw invalid("args", "cubicle: only a Box the plugin made can be kept");
+					}
+
 					await store.setMade({ key: found.key, made: { ...found.record, keep } }, ctx);
 
 					return null;
 				},
 				services: async (_args, ctx) => {
-					if (!(await access.isRunning({ machine: thing }, ctx))) return null;
+					if (!(await access.isRunning({ machine: thing }, ctx))) {
+						return null;
+					}
 
 					const boxId = await boxIdOf(ctx);
 

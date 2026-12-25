@@ -51,7 +51,9 @@ export async function repoToken(app: GithubApp, repo: string) {
 	// SAFETY: GitHub answers in JSON, with a created token's `token` or a refusal's `message`.
 	const answer = (await response.json().catch(() => ({}))) as { token?: string; message?: string };
 
-	if (!answer.token) throw new Error(`GitHub gave no token for ${repo}: ${answer.message ?? response.statusText}`);
+	if (!answer.token) {
+		throw new Error(`GitHub gave no token for ${repo}: ${answer.message ?? response.statusText}`);
+	}
 
 	return answer.token;
 }
@@ -62,7 +64,9 @@ type ProjectApp = { secrets: Reference<typeof Secrets>; thing: CubicleProjectId;
 async function projectToken({ secrets, thing, project }: ProjectApp, ctx: Ctx) {
 	const { githubAppId: appId, githubInstallation: installationId, githubKey, repo } = project;
 
-	if (githubKey === "") return undefined;
+	if (githubKey === "") {
+		return undefined;
+	}
 
 	return withSecret(
 		secrets,
@@ -80,7 +84,9 @@ export async function handProjectToken(
 ): Promise<void> {
 	const token = await projectToken(app, ctx);
 
-	if (token !== undefined) await handToken(runner, boxId, token);
+	if (token !== undefined) {
+		await handToken(runner, boxId, token);
+	}
 }
 
 /** Each part of `path` URL-encoded, keeping its slashes. */
@@ -90,12 +96,17 @@ const encodePath = (path: string) => path.split("/").map(encodeURIComponent).joi
 export async function branchHead({ repo, branch }: Pick<ProjectSettings, "repo" | "branch">, token?: string) {
 	const headers: Record<string, string> = { accept: "application/vnd.github.sha" };
 
-	if (token !== undefined) headers.authorization = `Bearer ${token}`;
+	if (token !== undefined) {
+		headers.authorization = `Bearer ${token}`;
+	}
+
 	const path = `/repos/${encodePath(repo)}/commits/${encodePath(branch || "HEAD")}`;
 	const response = await fetch(`${githubApi()}${path}`, { redirect: "error", headers });
 	const head = (await response.text()).trim();
 
-	if (!response.ok) throw new Error(`GitHub gave no head for ${repo}: ${head || response.statusText}`);
+	if (!response.ok) {
+		throw new Error(`GitHub gave no head for ${repo}: ${head || response.statusText}`);
+	}
 
 	return head;
 }
