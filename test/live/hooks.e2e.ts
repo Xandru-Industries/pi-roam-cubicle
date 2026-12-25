@@ -1,6 +1,6 @@
 // Live Box hooks: a stand-in plugin wakes a memory-paused Box through the hooks and waits for its own readiness check,
 // a made Box another plugin's lease held awake pauses one lease length after the last renewal, and a stand-in's listener
-// that refuses a delete keeps the Box at Cubicle.
+// that refuses a delete keeps the Box at Cubicle, and a plugin runs a command on a Box it made.
 
 import assert from "node:assert/strict";
 import { rm } from "node:fs/promises";
@@ -13,7 +13,7 @@ import { CubicleBox } from "../../src/contract.ts";
 import { wakeGate } from "../../src/server/gate.ts";
 import { idleClocks } from "../../src/server/leases.ts";
 import { pauseIdle } from "../../src/server/loop.ts";
-import { madeRecord } from "../../src/server/store.ts";
+import { CubicleStore, madeRecord } from "../../src/server/store.ts";
 import { messageOf } from "../../src/shared/fits.ts";
 import { memoryRecords } from "../fake-cubicle.ts";
 import { attachAtPi, stagePlugin, stageStandIn, standInKeepsBoxNamed } from "../hooked-pi.ts";
@@ -125,6 +125,37 @@ test("given a Box the stand-in's listener refuses to delete, Delete on its page 
 			{ answer, deleting: state === "deleting" },
 			{ answer: "the stand-in still needs this Box", deleting: false },
 		);
+	} finally {
+		await server.close(ctx);
+
+		for (const dir of [plugin, standIn]) {
+			await rm(dir, { recursive: true, force: true });
+		}
+	}
+});
+
+test("given a Box the stand-in made, its run answers the Box's host name", async (t) => {
+	const labels = { ...liveLabels, "pi-roam": "true" };
+	const box = await cubicle.boxes.create({ size: "small", baseImage: "debian-cloud", labels });
+	const plugin = await stagePlugin();
+	const standIn = await stageStandIn(plugin);
+	const server = await testServer({ plugins: [plugin, standIn] }, ctx);
+
+	try {
+		const machine = await attachAtPi(server, { apiKey: liveKey.apiKey, boxRef: box.id });
+		const made = { ...madeRecord({ boxId: box.id, org: "", project: "", thing: machine }), owner: "test.standin" };
+
+		const result = await server.host.root(async (c) => {
+			await (await c.get(CubicleStore, {})).setMade({ key: `${liveRun}-owned`, made }, c);
+
+			return (await c.get(CubicleBoxHooks, { caller: "test.standin" })).run({ box: machine, argv: ["hostname"] }, c);
+		}, ctx);
+
+		// The same command through the suite's own runner, as the plugin's isn't in the way.
+		const hostName = (await runner.run(box.id, { argv: ["hostname"], timeoutSeconds: 30 })).stdout;
+		t.diagnostic(`run answered ${result.exitCode}: ${result.stdout.trim()}`);
+
+		assert.deepEqual({ exitCode: result.exitCode, stdout: result.stdout }, { exitCode: 0, stdout: hostName });
 	} finally {
 		await server.close(ctx);
 

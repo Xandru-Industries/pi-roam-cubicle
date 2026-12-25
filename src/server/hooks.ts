@@ -2,10 +2,14 @@
 // would, and opens the agent's 5-minute window, so the loop doesn't pause the Box again at its next tick (R2.4). Their
 // readiness check runs through the BoxRunner, so it works on either transport (TDD D4). Their leases sit beside the
 // chats' tool call leases in CubicleAccess's clocks, named by the caller so the Box page shows who holds a Box awake.
+// Only a Box whose made record names the caller as owner may be run on or deleted (R2.23); the caller names itself, so
+// this guards against mistakes, not malice. Each caller's data for a Box goes when the Box's thing does.
 
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+import { Things } from "@earendil-works/pi-roam/v1/server";
+import { machineGone } from "@earendil-works/pi-roam/v1/server/environments";
 import {
 	BoxCleanupPaths,
 	BoxEgressHosts,
@@ -21,7 +25,7 @@ import {
 import type { CubicleBoxId } from "../contract.ts";
 import { CubicleAccess } from "./access.ts";
 import { cubicleApi } from "./api.ts";
-import { boxView } from "./boxes.ts";
+import { boxView, unmade } from "./boxes.ts";
 import { CubicleStore } from "./store.ts";
 
 /** How long a wake waits for its readiness check to pass. */
@@ -30,7 +34,7 @@ const readyMs = 60_000;
 /** How long a wake waits between tries of its readiness check. */
 const retryMs = 500;
 
-/** Each readiness command's limit on the Box. */
+/** Each readiness command's limit on the Box, and a `run`'s unless the caller sets one. */
 const commandSeconds = 30;
 
 /** Serves `CubicleBoxHooks` and the registries other plugins contribute to on `host`. */
@@ -63,6 +67,7 @@ export function serveHooks(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(CubicleBoxHooks, ({ caller }, self) => {
 		const access = self.get(CubicleAccess, {});
 		const store = self.get(CubicleStore, {});
+		const things = self.get(Things, {});
 		const readiness = self.registry(BoxReadiness);
 		const api = cubicleApi(self);
 
@@ -74,6 +79,27 @@ export function serveHooks(host: FacetHost<PiRoamPrincipal>): void {
 			}
 
 			return boxView(box, stored);
+		};
+
+		/** The make key and record of `box`'s Box, when the caller made it; refuses any other Box (R2.23). */
+		const owned = async (box: CubicleBoxId, ctx: Ctx) => {
+			const { boxId } = await viewOf(box, ctx);
+
+			for (const key of await store.madeOf({ thing: box }, ctx)) {
+				const record = await store.made.get(key, ctx);
+
+				if (caller !== "" && record?.boxId === boxId && record.owner === caller) {
+					return { key, record };
+				}
+			}
+
+			throw invalid("args", `cubicle: ${caller} didn't make box ${box}, so it may only wake, lease and read it`);
+		};
+
+		/** Wakes the Box through the gate, as an agent's use would. */
+		const woken = async (box: CubicleBoxId, ctx: Ctx) => {
+			await access.startBox({ machine: box }, ctx);
+			await access.used({ machine: box, person: false }, ctx);
 		};
 
 		return {
@@ -103,8 +129,7 @@ export function serveHooks(host: FacetHost<PiRoamPrincipal>): void {
 					throw invalid("args", `cubicle: no plugin registered the readiness check ${ready}`);
 				}
 
-				await access.startBox({ machine: box }, ctx);
-				await access.used({ machine: box, person: false }, ctx);
+				await woken(box, ctx);
 
 				const view = await viewOf(box, ctx);
 
@@ -126,6 +151,29 @@ export function serveHooks(host: FacetHost<PiRoamPrincipal>): void {
 				});
 
 				return view;
+			},
+			run: async ({ box, argv, timeoutSeconds = commandSeconds }, ctx) => {
+				const { record } = await owned(box, ctx);
+				await woken(box, ctx);
+
+				return api.withRunner(ctx, (runner) => runner.run(record.boxId, { argv, timeoutSeconds }));
+			},
+			deleteBox: async ({ box }, ctx) => {
+				const { key, record } = await owned(box, ctx);
+				// As the Box page's Delete: the machine and thing go with the Box, and the thing's deleted hook finds no record.
+				await access.deleteRemoteBox({ machine: box }, ctx);
+				await store.setMade({ key, made: unmade(record) }, ctx);
+				await machineGone(box, ctx);
+				await things.remove({ thing: box }, ctx);
+
+				return null;
+			},
+			boxData: async ({ box }, ctx) => (await store.boxData.get(`${box}/${caller}`, ctx))?.value ?? "",
+			setBoxData: async ({ box, value }, ctx) => {
+				await viewOf(box, ctx);
+				await store.setBoxData({ key: `${box}/${caller}`, value }, ctx);
+
+				return null;
 			},
 		};
 	});

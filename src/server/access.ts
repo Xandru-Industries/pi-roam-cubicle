@@ -1382,6 +1382,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 					}
 				}
 				await store.clearBox({ thing: machine }, ctx);
+				await store.clearBoxData({ thing: machine }, ctx);
 				await boxProblems.retire(machine, ctx);
 				return null;
 			},
