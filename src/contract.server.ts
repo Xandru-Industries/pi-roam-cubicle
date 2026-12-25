@@ -1,7 +1,7 @@
 // The Cubicle Boxes plugin's API for other plugins' server code (TDD D14): `CubicleBoxHooks` wakes a Box as an agent's
 // use would, waits until the caller's own readiness check passes, and holds a Box awake with a lease; `BoxReadiness` is
-// where a plugin registers that check. Hook names avoid the five names Pi Roam reserves: then, release, granted, state
-// and retry (R2.11).
+// where a plugin registers that check. `BoxServices` runs a plugin's services on chat Boxes. Hook names avoid the five
+// names Pi Roam reserves: then, release, granted, state and retry (R2.11).
 
 import { int, method, nul, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
 import { CubicleBoxId } from "./contract.ts";
@@ -26,6 +26,15 @@ export const BoxReadiness = boxesPlugin.registry<readonly BoxReadinessCheck[], R
 	"box-readiness",
 	{ version: 1 },
 );
+
+/** A service another plugin runs on chat Boxes: `command` runs in a shell, from the repo, as `cubicle`. */
+export type BoxService = { name: string; command: string };
+
+/** Each plugin's services, beside the plugin's source path (R2.17). */
+export type PluginServices = readonly { plugin: string; services: readonly BoxService[] }[];
+
+/** Services other plugins' server facets contribute; each project build installs them, and they start at each boot. */
+export const BoxServices = boxesPlugin.registry<readonly BoxService[], PluginServices>("box-services", { version: 1 });
 
 /** Box hooks for other plugins' server code; `caller` is the calling plugin's manifest name. */
 export const CubicleBoxHooks = boxesPlugin.local("hooks", {

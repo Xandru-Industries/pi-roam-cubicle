@@ -1,4 +1,5 @@
-// A build a Pi restart cuts off carries on at its saved phase, through the Build member and the server's own job.
+// A build a Pi restart cuts off carries on at its saved phase, through the Build member and the server's own job, which
+// also installs other plugins' services.
 
 import assert from "node:assert/strict";
 import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
@@ -13,6 +14,7 @@ import { ids, owner, type TestServer, testServer, within } from "@earendil-works
 import { CubicleAccount, CubicleProject, type CubicleProjectId } from "../src/contract.ts";
 import { CubicleStore } from "../src/server/store.ts";
 import { fakeCubicle, setupUnit } from "./fake-cubicle.ts";
+import { stageStandIn } from "./hooked-pi.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -27,12 +29,12 @@ let server: TestServer | undefined;
 
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
 
-let staged = "";
+let staged: string[] = [];
 
 afterEach(async () => {
 	await server?.close(ctx);
 	await cubicle?.close();
-	await rm(staged, { recursive: true, force: true });
+	await Promise.all(staged.map((dir) => rm(dir, { recursive: true, force: true })));
 	delete process.env.CUBICLE_API_URL;
 });
 
@@ -73,12 +75,13 @@ async function projectAt({ on, pi, thing, phase }: ProjectAt) {
 	);
 }
 
-/** Starts a Pi with the plugin on `fake`'s org API key, and Hello World's build there. */
-async function buildOnPi(fake: NonNullable<typeof cubicle>) {
+/** Starts a Pi with the plugin, and the stand-in plugin if `withStandIn`, on `fake`'s org API key, and Hello World's build there. */
+async function buildOnPi(fake: NonNullable<typeof cubicle>, { withStandIn = false } = {}) {
 	cubicle = fake;
 	process.env.CUBICLE_API_URL = fake.url;
-	staged = await stagePlugin();
-	const firstServer = await testServer({ plugins: [staged] }, ctx);
+	const plugin = await stagePlugin();
+	staged = withStandIn ? [plugin, await stageStandIn(plugin)] : [plugin];
+	const firstServer = await testServer({ plugins: staged }, ctx);
 	server = firstServer;
 	const me = await owner(firstServer, ctx);
 	const pi = await firstServer.host.root(async (c) => (await c.get(Things, {})).pi({}, c), ctx);
@@ -152,4 +155,16 @@ test("given a Pi restart while setup runs, the build reads the same setup unit a
 
 	assert.equal(setup.starts.length, 1);
 	assert.equal(project.build.log, setupOutput);
+});
+
+test("given a stand-in plugin's service, the build installs its unit and the log names it with the plugin's title", async () => {
+	const fake = await fakeCubicle({ connection, stdoutOf: setupUnit().stdoutOf });
+	const { firstServer, pi, thing } = await buildOnPi(fake, { withStandIn: true });
+
+	const project = await projectAt({ on: firstServer, pi, thing, phase: "ready" });
+
+	const servicesInstall = fake.commands.find((argv) => argv.join(" ").includes("systemctl enable $units"))?.join(" ");
+	assert.match(servicesInstall ?? "", /ExecStart=\/etc\/cubicle-pi\/svc\/standin-agent\.sh/);
+	assert.match(servicesInstall ?? "", /exec standin-agent --serve/);
+	assert.match(project.build.log, /\nService standin-agent from Stand-in\.\n$/);
 });

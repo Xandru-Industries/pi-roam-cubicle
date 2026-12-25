@@ -13,11 +13,13 @@ import {
 	nul,
 	obj,
 	type PiRoamPrincipal,
+	pluginPathOf,
 	reportError,
 	str,
 } from "@earendil-works/pi-roam/v1";
-import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import { ServerRuntime, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { Secrets } from "@earendil-works/pi-roam/v1/server/secrets";
+import { type BoxService, BoxServices } from "../contract.server.ts";
 import { CubicleProject, CubicleProjectId, type ProjectBuild, type ProjectSettings } from "../contract.ts";
 import { boxesPlugin } from "../plugin.ts";
 import { fits, messageOf } from "../shared/fits.ts";
@@ -27,7 +29,7 @@ import type { CubicleClient } from "./client.ts";
 import { handProjectToken, pemOf, projectHead } from "./github.ts";
 import { installResume, installServices, run, setupState, startSetup } from "./on-box.ts";
 import type { BoxRunner } from "./runner.ts";
-import { parseServices, quoted, readServicesFile } from "./services.ts";
+import { parseServices, quoted, readServicesFile, type Service, serviceName } from "./services.ts";
 import { CubicleStore } from "./store.ts";
 
 const BuildArgs = obj({ thing: CubicleProjectId, id: str() });
@@ -111,6 +113,8 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 		const store = self.get(CubicleStore, {});
 		const secrets = self.get(Secrets, {});
 		const api = cubicleApi(self);
+		const runtime = self.registry(ServerRuntime);
+		const services = self.registry(BoxServices);
 		// CubicleAccess holds the wake gate that admits a sign-in's build jobs over SSH, so it serves before a build resumes.
 		self.get(CubicleAccess, {});
 
@@ -141,6 +145,13 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 				const labels = { "pi-roam": "true", "pi-roam-made": installId, "pi-roam-project": thing };
 				const name = `pi-roam-${thing}`;
 
+				// Each plugin by its manifest's title, since registry rows name it by its source path (R2.17).
+				const pluginServices = services.value.map(({ plugin, services: theirs }) => {
+					const title = runtime.value.plugins.rows().byPath(pluginPathOf({ plugin }))?.manifest?.title;
+
+					return { title: title ?? plugin, services: theirs };
+				});
+
 				const signal = ctx.abortSignal;
 				await api
 					.withRunner(ctx, (runner, client) => {
@@ -149,7 +160,7 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 
 						const job = { client, project: saved, build, snapshot: saved.snapshot, save, labels, name, prepare };
 
-						return buildProject({ ...job, runner, signal });
+						return buildProject({ ...job, runner, pluginServices, signal });
 					})
 					.catch(async (error: Error) => {
 						// The server stopping cuts the build off; the rerun after its start carries on.
@@ -223,6 +234,8 @@ export type BuildJob = {
 	save: (build: ProjectBuild, snapshot?: string) => Promise<void>;
 	labels: Record<string, string>;
 	name: string;
+	/** Other plugins' services, by plugin title; each runs beside the repo's unless the repo has one of its name. */
+	pluginServices?: { title: string; services: readonly BoxService[] }[];
 	/** Readies the builder before the clone, such as handing it the git token. */
 	prepare?: (builderId: string) => Promise<void>;
 	/** How long to wait between tries to delete the builder while Cubicle still uploads its snapshot (R1.18). */
@@ -290,15 +303,35 @@ export async function buildProject(job: BuildJob) {
 
 				// The snapshot keeps the unit, so every Box made from it runs .agents/resume when it boots.
 				await installResume(runner, build.builder);
-				// Enabled, not started: every Box made from the snapshot starts them when it boots.
+				// The repo's services, then other plugins' whose names are free.
 				const servicesFile = await run(runner, build.builder, ["sh", "-c", readServicesFile], 30);
+				const repoServices = servicesFile.log.trim() === "" ? undefined : parseServices(servicesFile.log);
+				const services: Service[] = repoServices?.services ?? [];
+				const notes: string[] = [];
 
-				if (servicesFile.log.trim() !== "") {
-					const { services, skipped } = parseServices(servicesFile.log);
-					await installServices(runner, build.builder, services);
+				if (repoServices) {
 					const names = services.map(({ name }) => name).join(", ") || "none for Linux";
-					const notes = `Services from .amp/services.yaml: ${names}.\n${skipped.map((line) => `Skipped ${line}.\n`).join("")}`;
-					await step({ log: `${build.log}\n${notes}`.slice(-logLimit) });
+					notes.push(
+						`Services from .amp/services.yaml: ${names}.`,
+						...repoServices.skipped.map((line) => `Skipped ${line}.`),
+					);
+				}
+
+				for (const { title, services: theirs } of job.pluginServices ?? []) {
+					for (const { name, command } of theirs) {
+						if (!serviceName.test(name) || services.some((each) => each.name === name)) {
+							notes.push(`Skipped ${title}'s service ${name}: the name is taken or isn't a service name.`);
+						} else {
+							services.push({ name, command, cwd: "", port: undefined, env: {} });
+							notes.push(`Service ${name} from ${title}.`);
+						}
+					}
+				}
+
+				// Enabled, not started: every Box made from the snapshot starts them when it boots.
+				if (repoServices || services.length > 0) {
+					await installServices(runner, build.builder, services);
+					await step({ log: `${build.log}\n${notes.map((note) => `${note}\n`).join("")}`.slice(-logLimit) });
 				}
 
 				await step({ phase: "snapshotting" });
