@@ -13,6 +13,7 @@ import {
 	nul,
 	obj,
 	type PiRoamPrincipal,
+	reportError,
 	str,
 } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
@@ -32,10 +33,14 @@ const BuildArgs = obj({ thing: CubicleProjectId, id: str() });
 const BuildRun = boxesPlugin.job("build", { version: 1, args: BuildArgs, result: nul(), persist: { resume: "rerun" } });
 
 /** Runs builds outside the call that asked; the server holds it from its start, so cut-off builds resume. */
-const ProjectBuilds = boxesPlugin.local("builds", {
+export const ProjectBuilds = boxesPlugin.local("builds", {
 	version: 1,
 	params: {},
-	members: { start: method(BuildArgs, nul()) },
+	members: {
+		start: method(BuildArgs, nul()),
+		/** Cleans up after a deleted project; throws while a Box made for it remains, so Pi Roam tries again. */
+		forget: method(obj({ thing: CubicleProjectId }), nul()),
+	},
 });
 
 /** Serves the `CubicleProject` kind on `host`, and the builds it starts. */
@@ -80,7 +85,7 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 			};
 		},
 		deleted: async (thing, ctx) => {
-			await (await ctx.get(CubicleStore, {})).clearProject({ thing }, ctx);
+			await (await ctx.get(ProjectBuilds, {})).forget({ thing }, ctx);
 		},
 	});
 
@@ -126,6 +131,19 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 		return {
 			start: async (args, ctx) => {
 				await job.start(args, ctx, { key: args.thing });
+				return null;
+			},
+			forget: async ({ thing }, ctx) => {
+				const project = await store.projects.get(thing, ctx);
+
+				// Its settings are gone already, so there is nothing left to clean up.
+				if (!project) return null;
+				const records = await Promise.all((await store.madeOf({}, ctx)).map((key) => store.made.get(key, ctx)));
+				const boxesLeft = records.filter((made) => made?.project === thing && made.boxId !== "").length;
+				const signal = ctx.abortSignal;
+				await api.withCubicle(ctx, (client) => forgetProject({ client, project, boxesLeft, signal }));
+				await store.clearProject({ thing }, ctx);
+
 				return null;
 			},
 		};
@@ -234,6 +252,34 @@ export async function buildProject(job: BuildJob) {
 			await step({ log: `${build.log}${left}`.slice(-logLimit) });
 		}
 	}
+}
+
+type Forget = {
+	client: CubicleClient;
+	project: Pick<ProjectSettings, "snapshot" | "environment">;
+	/** How many Boxes made for the project Cubicle may still hold. */
+	boxesLeft: number;
+	signal?: AbortSignal | undefined;
+};
+
+/**
+ * Deletes a deleted project's snapshot, then its Environment once no Box made for it remains (R2.36); until then it
+ * throws, and Pi Roam runs the deleted hook again. Safe to repeat: what's gone already passes. An Environment this
+ * connection may not delete is left and reported, since asking again can't grant environments:write.
+ */
+export async function forgetProject({ client, project, boxesLeft, signal }: Forget) {
+	const { snapshot, environment } = project;
+
+	if (snapshot !== "") await client.snapshots.delete(snapshot, { signal }).catch(unlessNotFound);
+
+	if (environment === "") return;
+
+	if (boxesLeft > 0) throw new Error(`cubicle: Environment ${environment} waits for ${boxesLeft} Boxes to go`);
+
+	await client.environments.delete(environment, { signal }).catch((error: unknown) => {
+		if (!(error instanceof CubicleApiError && error.code === "insufficient_permission")) return unlessNotFound(error);
+		reportError(`cubicle: leaving Environment ${environment} of a deleted project`, error);
+	});
 }
 
 type CheckBranch = { build: ProjectBuild; readHead: () => Promise<string>; start: () => Promise<void> };

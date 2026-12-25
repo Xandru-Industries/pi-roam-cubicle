@@ -145,6 +145,12 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			return json(200, { labels: {}, ...source, org: { name: org }, memorySaved: false, failure: null });
 		}
 
+		const environment = /^DELETE \/v1\/orgs\/[^/]+\/environments\/([^/]+)$/.exec(route)?.[1] ?? "";
+		if (environments.includes(environment)) {
+			environments.splice(environments.indexOf(environment), 1);
+			return res.writeHead(204).end();
+		}
+
 		const [, method, id, action] = /^(GET|POST|PUT|PATCH|DELETE) \/v1\/boxes\/([^/]+)\/?(\w*)$/.exec(route) ?? [];
 		const box = boxes.find((each) => each.id === id);
 		if (box && method === "GET") {
@@ -227,6 +233,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		apiKey,
 		boxes,
 		snapshots,
+		environments,
 		made,
 		commands,
 		files,
