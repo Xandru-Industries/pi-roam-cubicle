@@ -11,12 +11,17 @@ import { fakeCubicle } from "./fake-cubicle.ts";
 import { fakeGithub } from "./fake-github.ts";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+
 const appKey = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+
 const app = { appId: "1234567", installationId: "89012345", privateKey: appKey };
+
 const tokenFromGithub = "ghs_token_for_hello_world";
+
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: "acme" }, permissions: ["boxes:exec"] };
 
 const opened: { close(): Promise<void> }[] = [];
+
 afterEach(async () => {
 	await Promise.all(opened.splice(0).map((server) => server.close()));
 	delete process.env.GITHUB_API_URL;
@@ -27,6 +32,7 @@ function verifiedClaims(jwt: string) {
 	const [header = "", claims = "", signature = ""] = jwt.split(".");
 	const verify = createVerify("RSA-SHA256").update(`${header}.${claims}`);
 	assert.ok(verify.verify(publicKey, signature, "base64url"), "the App's public key verifies the JWT");
+
 	return JSON.parse(Buffer.from(claims, "base64url").toString());
 }
 
@@ -58,10 +64,12 @@ test("given octocat/Hello-World, the token request goes to the App's installatio
 
 test("given a token, the Box gets it at /run/cubicle-pi/git-token, and git's helper is set up as root without it", async () => {
 	const boxId = "11111111-1111-4111-8111-111111111111";
+
 	const fake = await fakeCubicle({
 		connection,
 		boxes: [{ id: boxId, name: "chat", size: "small", state: "running" }],
 	});
+
 	opened.push(fake);
 	const client = new Cubicle({ apiUrl: fake.url, apiKey: fake.apiKey, org: connection.org.name });
 

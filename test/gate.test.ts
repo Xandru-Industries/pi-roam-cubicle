@@ -7,10 +7,14 @@ import { wakeGate } from "../src/server/gate.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
 
 const org = "acme";
+
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: org }, permissions: ["boxes:write"] };
+
 // A UUID, since the SDK reads any other reference as a Box name in the org.
 const boxId = "22222222-2222-4222-8222-222222222222";
+
 const oneMinute = 60_000;
+
 const threeMinutes = 3 * oneMinute;
 
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
@@ -24,6 +28,7 @@ async function gateBeforeBox({ state }: { state: string }) {
 	const gate = wakeGate(() => clock.now);
 	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org, pollIntervalMs: 10 });
 	const admit = async () => (await gate.admit(client, boxId)).state;
+
 	return { fake: cubicle, clock, gate, admit };
 }
 

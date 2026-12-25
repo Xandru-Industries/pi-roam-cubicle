@@ -15,13 +15,20 @@ import { madeRecord } from "../src/server/store.ts";
 import { type FakeBox, fakeCubicle, memoryRecords } from "./fake-cubicle.ts";
 
 const org = "acme";
+
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: org }, permissions: ["boxes:write"] };
+
 const installId = "this-pi";
+
 const madeKey = "chat-session-1-1";
+
 // SAFETY: a CubicleBoxId is a thing ID string; the loop only passes it back to `saw`.
 const chatMachine = "chat-box-thing" as CubicleBoxId;
+
 const minute = 60_000;
+
 const firstTickIso = "2026-12-25T12:00:00.000Z";
+
 const firstTick = Date.parse(firstTickIso);
 
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
@@ -63,9 +70,13 @@ async function loopOver({
 	const reported: string[] = [];
 	const record = { ...madeRecord({ boxId: "", org, project: "", thing: chatMachine }), lastUsedAt };
 	const { saved, records } = memoryRecords({ [madeKey]: record });
+
 	const saw: PauseTick["saw"] = async (machine, _box, paused) => {
-		if (paused) pausedByLoop.push(machine);
+		if (paused) {
+			pausedByLoop.push(machine);
+		}
 	};
+
 	const gate = wakeGate(now);
 	const refusals = new Map<string, number>();
 	const report = (what: string) => void reported.push(what);
@@ -73,7 +84,9 @@ async function loopOver({
 	let failuresLeft = handsFailing;
 
 	const hand: TokenHands["hand"] = async (_record, boxId) => {
-		if (failuresLeft-- > 0) throw new Error("GitHub gave no token");
+		if (failuresLeft-- > 0) {
+			throw new Error("GitHub gave no token");
+		}
 
 		handed.push(boxId);
 	};
@@ -85,6 +98,7 @@ async function loopOver({
 		pauseIdle({ client, runner, installId, clocks, gate, records, saw, refusals, rehand, now, report });
 
 	const lastUsedAtNow = () => saved.get(madeKey)?.lastUsedAt;
+
 	return { fake: cubicle, clock, clocks, gate, tick, pausedByLoop, reported, lastUsedAtNow, handed };
 }
 
@@ -153,6 +167,7 @@ test("given a tool call's lease renewed every minute for 40 minutes, the Box run
 	const chatBox = box();
 	const { clock, clocks, tick } = await loopOver({ boxes: [chatBox] });
 	const statesAtEachRenewal: string[] = [];
+
 	for (let minutes = 1; minutes <= 40; minutes++) {
 		clock.now += minute;
 		clocks.hold(chatBox.id, "session-1/call-1", toolLeaseMs);
@@ -217,6 +232,7 @@ test("given a Box held running, the record's last use is written at the first ti
 	const leaseOfAnHour = 60 * minute;
 	clocks.hold(chatBox.id, "session-1/call-1", leaseOfAnHour);
 	const lastUseAtEachTick: (string | undefined)[] = [];
+
 	for (const minutesSinceLastTick of [0, 9, 2]) {
 		clock.now += minutesSinceLastTick * minute;
 		await tick();
@@ -228,12 +244,13 @@ test("given a Box held running, the record's last use is written at the first ti
 });
 
 const eightDaysBeforeFirstTick = "2026-12-17T12:00:00.000Z";
+
 const pausedBoxRecords = [
 	{ which: "was last used 8 days ago", lastUsedAt: eightDaysBeforeFirstTick, expected: eightDaysBeforeFirstTick },
 	{ which: "has no last use, as one from before this version", lastUsedAt: "", expected: firstTickIso },
 ];
 
-for (const { which, lastUsedAt, expected } of pausedBoxRecords)
+for (const { which, lastUsedAt, expected } of pausedBoxRecords) {
 	test(`given a paused Box whose record ${which}, its last use after a tick is ${expected}`, async () => {
 		const { tick, lastUsedAtNow } = await loopOver({ boxes: [box({ state: "paused" })], lastUsedAt });
 
@@ -241,6 +258,7 @@ for (const { which, lastUsedAt, expected } of pausedBoxRecords)
 
 		assert.equal(lastUsedAtNow(), expected);
 	});
+}
 
 test("given a Box held running, its token is handed at the first tick, not again at 44 minutes, and again at 46", async () => {
 	const chatBox = box();

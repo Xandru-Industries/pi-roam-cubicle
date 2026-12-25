@@ -13,10 +13,12 @@ import { type CubicleBoxId, type CubiclePreviewId, CubicleProject, type CubicleP
 import { CubicleStore } from "../src/server/store.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
+
 const storeFrom761511e = fileURLToPath(new URL("fixtures/store-761511e.db", import.meta.url));
 
 // What the 761511e build saved into the fixture, written out as it saved them.
 const accountSeededAt761511e = "01a2aa1f-2ed3-77fa-aafa-a80068b04f22";
+
 const accountFrom761511e = {
 	apiKeyToken: "token-from-761511e",
 	org: "acme",
@@ -30,6 +32,7 @@ const accountFrom761511e = {
 
 // SAFETY: the 761511e script saved its Box under this thing ID.
 const boxThingFrom761511e = "box-from-761511e" as CubicleBoxId;
+
 const boxFrom761511e = {
 	boxId: "11111111-1111-4111-8111-111111111111",
 	boxName: "dev",
@@ -43,20 +46,28 @@ const boxFrom761511e = {
 
 // SAFETY: the 761511e script saved its preview under this thing ID.
 const previewThingFrom761511e = "preview-from-761511e" as CubiclePreviewId;
+
 const previewFrom761511e = { box: boxThingFrom761511e, port: 3000, path: "/docs" };
 
 let server: TestServer;
+
 let staged: string;
 
 /** The plugin as a Pi loads it: its files and the Cubicle SDK, without the test's own Pi Roam. */
 async function stagePlugin() {
 	const dir = await mkdtemp(join(tmpdir(), "cubicle-store-plugin-"));
+
 	for (const entry of await readdir(ROOT)) {
-		if (entry === "node_modules" || entry === "test" || entry.startsWith(".")) continue;
+		if (entry === "node_modules" || entry === "test" || entry.startsWith(".")) {
+			continue;
+		}
+
 		await cp(join(ROOT, entry), join(dir, entry), { recursive: true });
 	}
+
 	await cp(join(ROOT, "node_modules/@cubicle-hq"), join(dir, "node_modules/@cubicle-hq"), { recursive: true });
 	await cp(join(ROOT, "node_modules/yaml"), join(dir, "node_modules/yaml"), { recursive: true });
+
 	return dir;
 }
 
@@ -105,6 +116,7 @@ test("given a project's repo, branch and an allow-list host saved, a restart kee
 	const savedEgressHost = "api.example.com";
 	const me = await owner(server, ctx);
 	const pi = await server.host.root(async (c) => (await c.get(Things, {})).pi({}, c), ctx);
+
 	const thing = await server.host.root(
 		async (c) => {
 			const workspace = await c.get(Workspace, { workspace: pi });
@@ -121,6 +133,7 @@ test("given a project's repo, branch and an allow-list host saved, a restart kee
 	);
 
 	server = await server.restart(ctx);
+
 	const settings = await server.host.root(
 		async (c) => {
 			const project = await c.get(CubicleProject.contract, { workspace: pi, thing });

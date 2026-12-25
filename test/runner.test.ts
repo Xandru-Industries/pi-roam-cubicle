@@ -13,9 +13,12 @@ import { fakeCubicle } from "./fake-cubicle.ts";
 import { localSh, runnerCases, unusedTarget } from "./runner-cases.ts";
 
 const org = "acme";
+
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: org }, permissions: ["boxes:exec"] };
+
 // A UUID, since the SDK reads any other reference as a Box name in the org.
 const boxId = "44444444-4444-4444-8444-444444444444";
+
 const runningBox = { id: boxId, name: "dev", size: "small", state: "running" };
 
 /** A commands runner on a running Box of a fake Cubicle that runs each command, and writes, on this machine. */
@@ -24,6 +27,7 @@ async function overCommands() {
 	const runner = commandsRunner(new Cubicle({ apiUrl: fake.url, apiKey: fake.apiKey, org }));
 	const folder = await mkdtemp(join(tmpdir(), "cubicle-commands-box-"));
 	const written = (path: string) => fake.files.get(`${boxId}:${path}`);
+
 	const stop = async () => {
 		await fake.close();
 		await rm(folder, { recursive: true, force: true });
@@ -56,6 +60,7 @@ async function overSsh() {
 	const runner = sshRunner({ gate: wakeGate(), client, targetOf: async () => unusedTarget, launch: localSh });
 	const folder = await mkdtemp(join(tmpdir(), "cubicle-ssh-box-"));
 	const written = (path: string) => readFile(path, "utf8").catch(() => undefined);
+
 	const stop = async () => {
 		await fake.close();
 		await rm(folder, { recursive: true, force: true });

@@ -13,15 +13,24 @@ import { madeRecord, type StoredMade } from "../src/server/store.ts";
 import { type FakeBox, fakeCubicle, memoryRecords } from "./fake-cubicle.ts";
 
 const org = "acme";
+
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: org }, permissions: ["boxes:delete"] };
+
 const installId = "this-pi";
+
 const madeKey = "chat-session-1-1";
+
 const project = "hello-world";
+
 // SAFETY: a CubicleBoxId is a thing ID string; the loop only passes it back to `saw`.
 const chatMachine = "chat-box-thing" as CubicleBoxId;
+
 const minute = 60_000;
+
 const firstTick = Date.parse("2026-12-25T12:00:00.000Z");
+
 const eightDaysBeforeFirstTick = "2026-12-17T12:00:00.000Z";
+
 const sixDaysBeforeFirstTick = "2026-12-19T12:00:00.000Z";
 
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
@@ -49,11 +58,13 @@ async function loopOver({ box, record }: { box: FakeBox; record: Partial<StoredM
 	const loop = { client, runner: commandsRunner(client), installId, clocks, gate, records, saw: async () => {} };
 	const tick = ({ sweep }: { sweep: boolean }) => pauseIdle({ ...loop, refusals: new Map(), sweep, now });
 	const boxesAtCubicle = () => cubicle?.boxes.map((each) => each.id);
+
 	return { saved, tick, boxesAtCubicle };
 }
 
 test("given a paused Box last used 8 days ago, a tick without the sweep keeps it, and the sweep deletes it and empties its record", async () => {
 	const chatBox = madeBox({ state: "paused" });
+
 	const { saved, tick, boxesAtCubicle } = await loopOver({
 		box: chatBox,
 		record: { lastUsedAt: eightDaysBeforeFirstTick },
@@ -87,7 +98,7 @@ const boxesTheSweepKeeps = [
 	{ which: "whose record names another Box", record: { lastUsedAt: eightDaysBeforeFirstTick, boxId: "another-box" } },
 ];
 
-for (const { which, record } of boxesTheSweepKeeps)
+for (const { which, record } of boxesTheSweepKeeps) {
 	test(`given a paused Box ${which}, the sweep keeps it`, async () => {
 		const chatBox = madeBox({ state: "paused" });
 		const { tick, boxesAtCubicle } = await loopOver({ box: chatBox, record });
@@ -96,3 +107,4 @@ for (const { which, record } of boxesTheSweepKeeps)
 
 		assert.deepEqual(boxesAtCubicle(), [chatBox.id]);
 	});
+}

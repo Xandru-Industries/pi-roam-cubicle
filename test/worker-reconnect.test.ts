@@ -20,18 +20,25 @@ import { fakeCubicle } from "./fake-cubicle.ts";
 import { unusedTarget } from "./runner-cases.ts";
 
 const org = "acme";
+
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: org }, permissions: ["boxes:connect"] };
+
 // A UUID, since the SDK reads any other reference as a Box name in the org.
 const boxId = "66666666-6666-4666-8666-666666666666";
+
 // SAFETY: BoxConnections passes the workspace only to lookup, which this test's stand-in ignores.
 const workspace = "workspace-1" as WorkspaceId;
+
 // SAFETY: Pi Roam names a CubicleBox machine by its thing ID; this test has no thing, so the Box ID stands in.
 const chatBox = boxId as CubicleBoxId;
+
 const repoFolder = { machine: chatBox, folder: "/home/cubicle/repo" };
+
 /** The target the server hands out; the stand-in daemon never reads it. */
 const chatBoxTarget = { ...unusedTarget, revision: 1 };
 
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
+
 let worker: BoxConnections | undefined;
 
 afterEach(async () => {
@@ -41,10 +48,14 @@ afterEach(async () => {
 
 /** pi-env frames (pi-env's docs/protocol.md): u32 length, u8 type, u32 request ID, u32 JSON length, JSON, payload. */
 const request = 1;
+
 const result = 2;
+
 const headerLength = 13;
+
 /** What a Linux Box's pi-env answers to `hello`. */
 const helloFromLinuxBox = JSON.stringify({ protocol: 1, os: "linux", arch: "x86_64", home: "/home/cubicle" });
+
 const emptyReply = "{}";
 
 /** Each ssh the worker opens to the Box, as a pi-env daemon that answers every request; `drop` ends the latest. */
@@ -74,7 +85,9 @@ function boxDaemon() {
 				const id = unread.readUInt32BE(5);
 				unread = unread.subarray(4 + unread.readUInt32BE(0));
 
-				if (type === request) answer(id, op === "hello" ? helloFromLinuxBox : emptyReply);
+				if (type === request) {
+					answer(id, op === "hello" ? helloFromLinuxBox : emptyReply);
+				}
 			}
 		};
 
@@ -125,7 +138,9 @@ function pause({
 }) {
 	const [box] = fake.boxes;
 
-	if (box) box.state = "paused";
+	if (box) {
+		box.state = "paused";
+	}
 
 	daemon.drop();
 }

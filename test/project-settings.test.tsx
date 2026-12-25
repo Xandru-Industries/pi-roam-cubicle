@@ -17,12 +17,17 @@ import {
 import { PROJECT_READ, ProjectSettingsPart } from "../src/web/project-settings.tsx";
 
 const pi = ids.workspace("pi");
+
 const project = ids.thing("project", CubicleProject);
 
 const helloWorldRepo = "octocat/Hello-World";
+
 const helloWorldBranch = "master";
+
 const perChatSwitch = { name: /Give each chat its own Box/ };
+
 const editorTicks = ["read", "edit"];
+
 const viewerTicks = ["read"];
 
 const newProject: ProjectSettings = {
@@ -42,6 +47,7 @@ const newProject: ProjectSettings = {
 };
 
 let page: PageStandIns | undefined;
+
 afterEach(() => page?.close(context));
 
 type Opened = {
@@ -51,7 +57,9 @@ type Opened = {
 	quota?: SnapshotQuota;
 	boxOptions?: BoxOptions;
 };
+
 const noSnapshotsOfThree: SnapshotQuota = { max: 3, holders: [] };
+
 /** What Cubicle lists: a small size and the Debian server image. */
 const smallAndDebianServer: BoxOptions = {
 	sizes: [{ id: "small", vcpus: 2, memoryMiB: 4096, diskGiB: 40, allowed: true }],
@@ -81,6 +89,7 @@ async function opened({
 					settings: () => value.watch(self),
 					change: async (change: ProjectChange) => {
 						value.set({ ...value.value, ...change });
+
 						return null;
 					},
 					build: async () => null,
@@ -146,6 +155,7 @@ it("given an editor, typing two NAME=value lines and leaving the field saves bot
 		{ name: "NODE_ENV", value: "development" },
 		{ name: "GREETING", value: "hello world" },
 	];
+
 	await waitFor(() => assert.deepEqual(changesSent(on), [{ variables }]));
 });
 
@@ -223,6 +233,7 @@ it("given an editor and a repo, choosing Build asks for one build", async () => 
 
 it("given a build taking the snapshot, the status says so and Build is off", async () => {
 	const snapshotting = { ...newProject.build, phase: "snapshotting" as const };
+
 	const on = await opened({
 		settings: { ...newProject, repo: helloWorldRepo, build: snapshotting },
 		ticks: editorTicks,
@@ -252,6 +263,7 @@ it("given a build whose setup failed after an earlier one was ready, the page sa
 	const setupLog = "npm ERR! missing script: setup\nSetup exited with code 1.";
 	const setupFailed = { ...newProject.build, phase: "setupFailed" as const, log: setupLog };
 	const readySnapshot = "snapshot-before";
+
 	const on = await opened({
 		settings: { ...newProject, repo: helloWorldRepo, snapshot: readySnapshot, build: setupFailed },
 		ticks: editorTicks,
@@ -273,6 +285,7 @@ it("given a branch that hasn't moved, choosing Check branch says so", async () =
 
 it("given all 3 slots held, the quota line says 3 of 3 with no free slot, and names this project's snapshot and the Box of another", async () => {
 	const thisProjects = "snapshot-this";
+
 	const quota: SnapshotQuota = {
 		max: 3,
 		holders: [
@@ -281,6 +294,7 @@ it("given all 3 slots held, the quota line says 3 of 3 with no free slot, and na
 			{ id: "snapshot-mine", name: "before-change", box: "workbench", boxId: "workbench-id", project: false },
 		],
 	};
+
 	const helloWorld: ProjectSettings = { ...newProject, repo: helloWorldRepo, snapshot: thisProjects };
 	const on = await opened({ settings: helloWorld, ticks: viewerTicks, quota });
 
@@ -294,12 +308,14 @@ it("given all 3 slots held, the quota line says 3 of 3 with no free slot, and na
 it("given a ready project snapshot that Cubicle no longer lists, the status reads Missing and Build reads Rebuild", async () => {
 	const deletedAtCubicle = "snapshot-deleted-at-cubicle";
 	const readyBuild = { ...newProject.build, phase: "ready" as const };
+
 	const helloWorld: ProjectSettings = {
 		...newProject,
 		repo: helloWorldRepo,
 		snapshot: deletedAtCubicle,
 		build: readyBuild,
 	};
+
 	const on = await opened({ settings: helloWorld, ticks: editorTicks, quota: noSnapshotsOfThree });
 
 	assert.ok(await on.screen.findByText("Missing"));

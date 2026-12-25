@@ -7,9 +7,13 @@ import { beginApproval, gatewayFor, missingPermissionsProblem } from "../src/ser
 import { type FakeConnection, fakeCubicle, fakeGatewayKey } from "./fake-cubicle.ts";
 
 const org = "acme";
+
 const connectionId = "connection-1";
+
 const grantAt761511e = ["boxes:read", "boxes:write", "boxes:connect", "environments:read", "environments:use"];
+
 const fakeGatewayHost = "ssh.cubicle.sh";
+
 const deletion = ["boxes:delete"] as const;
 
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;

@@ -17,9 +17,11 @@ const webService = { name: "web", command: "npm run dev", cwd: "app", port: unde
 function scriptOnDisk(service: Service) {
 	const folder = mkdtempSync(join(tmpdir(), "service-"));
 	writeFileSync(join(folder, "web.sh"), serviceScript(service).replace("/home/cubicle/repo/", `${folder}/`));
+
 	return () => {
 		const output = execFileSync("bash", [join(folder, "web.sh")], { env: { RUNTIME_DIRECTORY: folder } });
 		const delay = readFileSync(join(folder, "last-start"), "utf8").split(/\s/)[1];
+
 		return { output: output.toString(), delay };
 	};
 }
@@ -39,8 +41,10 @@ test("given a service that keeps exiting at once, each start waits twice as long
 });
 
 test("given a service, its unit runs the script, not the command, again a second after any exit", () => {
-	for (const line of ["ExecStart=/etc/cubicle-pi/svc/web.sh", "Restart=always", "RestartSec=1"])
+	for (const line of ["ExecStart=/etc/cubicle-pi/svc/web.sh", "Restart=always", "RestartSec=1"]) {
 		assert.match(serviceUnit(webService), new RegExp(`^${line}$`, "m"));
+	}
+
 	assert.doesNotMatch(serviceUnit(webService), /npm run dev/);
 });
 
@@ -76,12 +80,15 @@ const invalidFiles = [
 	{ problem: "a cwd outside the repo", file: "services:\n  web:\n    command: run\n    cwd: ../up\n" },
 	{ problem: "env setting PORT", file: "services:\n  web:\n    command: run\n    env:\n      PORT: '1'\n" },
 ];
-for (const { problem, file } of invalidFiles)
+
+for (const { problem, file } of invalidFiles) {
 	test(`given a file with ${problem}, parsing refuses it`, () => {
 		assert.throws(() => parseServices(file), /^Error: \.amp\/services\.yaml: /);
 	});
+}
 
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
+
 afterEach(() => cubicle?.close());
 
 /** The health read from a Box whose restart command prints `printed`, as a Box with web installed would. */
@@ -92,6 +99,7 @@ async function healthOfWeb({ printed }: { printed: string }) {
 	const stdoutOf = (argv: string[]) => (argv.join(" ").includes("NRestarts") ? printed : "");
 	cubicle = await fakeCubicle({ connection, boxes: [box], stdoutOf });
 	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org: connection.org.name });
+
 	return serviceHealth(commandsRunner(client), box.id);
 }
 
@@ -112,7 +120,9 @@ const restartCases = [
 		expected: { name: "web", state: "active", restarts: 1, recentRestarts: 1, healthy: true },
 	},
 ];
-for (const { given, printed, expected } of restartCases)
+
+for (const { given, printed, expected } of restartCases) {
 	test(`given ${given}, it reads as ${expected.healthy ? "healthy" : "unhealthy"}`, async () => {
 		assert.deepEqual(await healthOfWeb({ printed }), [expected]);
 	});
+}

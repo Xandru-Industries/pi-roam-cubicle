@@ -553,6 +553,7 @@ describe("cubicle.boxes integration", () => {
 		const { me, pi, accountId } = await configureAccount();
 		const grantAt761511e = ["boxes:read", "boxes:write", "boxes:connect"];
 		const pollMargin = 50;
+
 		const machine = await server.host.root(
 			async (c) => {
 				const account = await c.get(CubicleAccount.contract, { workspace: pi, thing: accountId });
@@ -571,12 +572,14 @@ describe("cubicle.boxes integration", () => {
 				const ws = await c.get(Workspace, { workspace: pi });
 				const input = { mode: "attach", boxRef: BOX_ID } as const;
 				const made = await ws.makeThing!({ kind: CubicleBox.name, name: "Old grant", input }, c);
+
 				// SAFETY: makeThing made a CubicleBox, so its thing ID is a CubicleBoxId.
 				return made.thing as CubicleBoxId;
 			},
 			ctx,
 			{ principal: me },
 		);
+
 		const target = await server.host.root(
 			async (c) => (await c.get(CubicleAccess, {})).prepareTarget({ machine }, c),
 			ctx,

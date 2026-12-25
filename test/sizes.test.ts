@@ -7,6 +7,7 @@ import { boxOptions } from "../src/server/api.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
 
 const org = "acme";
+
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: org }, permissions: ["boxes:read"] };
 
 test("given a pay-as-you-go org, large reads as not allowed, and a size the contract lacks is left out", async () => {

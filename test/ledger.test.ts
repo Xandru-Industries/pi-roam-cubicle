@@ -11,14 +11,18 @@ import type { StoredMade } from "../src/server/store.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
 
 const org = "acme";
+
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: org }, permissions: ["boxes:write"] };
+
 const session = "session-1";
+
 const madeLabels = { "pi-roam": "true", "pi-roam-made": "install-1" };
 
 // Polls every 10 ms, so waits for a Box don't take the SDK's default second.
 const fastPollMs = 10;
 
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
+
 afterEach(() => cubicle?.close());
 
 /** A fake Cubicle, the records kept in a map, and one ledger making Boxes for `session`'s agent. */
@@ -26,12 +30,15 @@ async function setUp() {
 	cubicle = await fakeCubicle({ connection });
 	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org, pollIntervalMs: fastPollMs });
 	const saved = new Map<string, StoredMade>();
+
 	const records = {
 		get: async (key: string) => saved.get(key),
 		set: async (key: string, made: StoredMade) => void saved.set(key, made),
 		retire: async (key: string) => void saved.delete(key),
 	};
+
 	const makeForAgent = agentLedger();
+
 	const makeFromCall = ({ call, size = "small" }: { call: string; size?: BoxSize }) =>
 		makeForAgent({
 			...{ session, call, thing: `box-thing-of-${call}`, size, image: "debian-cloud", environment: "" },
@@ -63,10 +70,17 @@ test("given a rerun of the same tool call, the same Box comes back and Cubicle h
 
 test("given three Boxes and one deleted from its page, the chat's agent may make one more", async () => {
 	const { fake, saved, makeFromCall } = await setUp();
-	for (const call of ["call-1", "call-2", "call-3"]) await makeFromCall({ call });
+
+	for (const call of ["call-1", "call-2", "call-3"]) {
+		await makeFromCall({ call });
+	}
+
 	const deletedKey = `agent-${session}-call-2`;
 	const deletedRecord = saved.get(deletedKey);
-	if (deletedRecord) saved.set(deletedKey, unmade(deletedRecord));
+
+	if (deletedRecord) {
+		saved.set(deletedKey, unmade(deletedRecord));
+	}
 
 	await makeFromCall({ call: "call-4" });
 

@@ -9,12 +9,17 @@ import { commandsRunner } from "../src/server/runner.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
 
 const org = "acme";
+
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: org }, permissions: [] };
+
 const projectSnapshot = { id: "snapshot-of-hello-world", name: "pi-roam-project", includeMemory: false };
+
 const projectEnvironment = "hello-world";
+
 const chatBox = { id: "7d3e1c2a-5b6f-4c8d-9e0f-1a2b3c4d5e6f", name: "chat-box", size: "small", state: "running" };
 
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
+
 afterEach(() => cubicle?.close());
 
 /** A fake holding a chat Box, the project snapshot and its Environment; a client for it; and the project's forget. */
@@ -29,6 +34,7 @@ async function setUp() {
 	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org });
 	const project = { snapshot: projectSnapshot.id, environment: projectEnvironment };
 	const forget = ({ boxesLeft }: { boxesLeft: number }) => forgetProject({ client, project, boxesLeft });
+
 	return { fake: cubicle, client, forget };
 }
 

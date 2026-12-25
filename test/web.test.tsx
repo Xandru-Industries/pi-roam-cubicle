@@ -41,7 +41,9 @@ const agent: ProxyEnvironment = {
 		},
 	],
 };
+
 const defaultSize = { id: "default", vcpus: 4, memoryMiB: 8192, diskGiB: 40, allowed: true } as const;
+
 /** What Cubicle lists for a pay-as-you-go org: no prices, and large outside its plan. */
 const paygBoxOptions = {
 	sizes: [
@@ -377,6 +379,7 @@ describe("AccountSettings", () => {
 		const reconnectProblem = { message: messages.message("reconnectForPermissions", missing), details: missing };
 		const approvalCode = "WXYZ-9876";
 		const pollLongerThanTheTest = 60_000;
+
 		const manage = {
 			controllerUrl: constant("https://controller.example.com"),
 			configured: constant(true),
@@ -393,6 +396,7 @@ describe("AccountSettings", () => {
 				interval: pollLongerThanTheTest,
 			}),
 		};
+
 		// SAFETY: AccountSettings reads only the members this stand-in gives.
 		const props = { held: { can: { manage } }, readOnly: false } as unknown as Parameters<typeof AccountSettings>[0];
 		page.render(<AccountSettings {...props} />);
@@ -799,6 +803,7 @@ it("navigates preview paths locally and discards forward history after a new vis
 
 it("given a small Box, choosing Medium and Change size resizes it to default and says it reboots", async () => {
 	const resizes: { size: string }[] = [];
+
 	const edit = {
 		boxId: constant("small-box-id"),
 		size: constant("small"),
@@ -807,6 +812,7 @@ it("given a small Box, choosing Medium and Change size resizes it to default and
 		deletion: async () => null,
 		services: async () => null,
 	};
+
 	const props = { held: { can: { edit } }, readOnly: false, workspace: pi, thing: ids.thing("box") };
 	// SAFETY: BoxSettings reads only the edit members given here.
 	page.render(<BoxSettings {...(props as unknown as Parameters<typeof BoxSettings>[0])} />);
@@ -821,6 +827,7 @@ it("given a small Box, choosing Medium and Change size resizes it to default and
 it("given a running Box, Restart, Stop and Try it reach the Box, and Try it shows the exit code and log", async () => {
 	const calls: unknown[] = [];
 	const unameLine = "Linux chat-box 6.1.0 x86_64 GNU/Linux";
+
 	const edit = {
 		boxId: constant("chat-box-id"),
 		boxState: constant("running"),
@@ -851,6 +858,7 @@ it("given a running Box, Restart, Stop and Try it reach the Box, and Try it show
 
 it("given a Box named chat-box, Delete asks for its name and deletes it only once the name is typed in full", async () => {
 	const deletes: unknown[] = [];
+
 	const edit = {
 		boxId: constant("chat-box-id"),
 		boxName: constant("chat-box"),
@@ -858,6 +866,7 @@ it("given a Box named chat-box, Delete asks for its name and deletes it only onc
 		deletion: async () => null,
 		services: async () => null,
 	};
+
 	const deleting = { deleteRemote: async (args: unknown) => deletes.push(args) };
 	const props = { held: { can: { edit, deleting } }, readOnly: false, workspace: pi, thing: ids.thing("box") };
 	// SAFETY: BoxSettings reads only the edit and deleting members given here.
@@ -879,6 +888,7 @@ it("given a Box named chat-box, Delete asks for its name and deletes it only onc
 it("given a Box made from the project snapshot, Reset says the ID and links change and resets only once confirmed", async () => {
 	const resets: unknown[] = [];
 	const unusedUntil27December = { keep: false, deleteAfter: "2026-12-27T10:00:00.000Z" };
+
 	const edit = {
 		boxId: constant("chat-box-id"),
 		boxState: constant("running"),
@@ -904,6 +914,7 @@ it("given a Box unused until 27 December, its page says when it's deleted, and K
 	const keeps: { keep: boolean }[] = [];
 	const unusedUntil27December = { keep: false, deleteAfter: "2026-12-27T10:00:00.000Z" };
 	const kept = { keep: true, deleteAfter: "" };
+
 	const edit = {
 		boxId: constant("chat-box-id"),
 		boxState: constant("paused"),
@@ -911,6 +922,7 @@ it("given a Box unused until 27 December, its page says when it's deleted, and K
 		keep: async (args: { keep: boolean }) => keeps.push(args),
 		services: async () => null,
 	};
+
 	const props = { held: { can: { edit } }, readOnly: false, workspace: pi, thing: ids.thing("box") };
 	// SAFETY: BoxSettings reads only the edit members given here.
 	page.render(<BoxSettings {...(props as unknown as Parameters<typeof BoxSettings>[0])} />);
@@ -927,6 +939,7 @@ it("given a Box unused until 27 December, its page says when it's deleted, and K
 it("given web restarting 6 times in 10 minutes and api running, the Box page lists both, with Logs and Restart for web", async () => {
 	const restarts: { name: string }[] = [];
 	const webLog = "2026-12-25T10:00:00+0000 box web.sh[401]: Error: port 3000 is in use";
+
 	const edit = {
 		services: async () => [
 			{ name: "web", state: "activating", restarts: 7, recentRestarts: 6, healthy: false },
@@ -934,10 +947,12 @@ it("given web restarting 6 times in 10 minutes and api running, the Box page lis
 		],
 		restartService: async (args: { name: string }) => {
 			restarts.push(args);
+
 			return null;
 		},
 		serviceLogs: async () => webLog,
 	};
+
 	page.render(<BoxServices edit={edit} boxState="running" readOnly={false} />);
 
 	const table = await page.screen.findByRole("table", { name: "Services" });
@@ -965,6 +980,7 @@ it("given a snapshot of this Box and one of another Box, the list counts 2 of 3 
 		snapshots: async () => twoOfThree,
 		restore: async (args: { snapshot: string }) => {
 			restores.push(args);
+
 			return null;
 		},
 		newBoxFrom: async () => null,
@@ -989,6 +1005,7 @@ it("given this Box's snapshot before-change, New Box from this asks for a Box fr
 		snapshots: async () => ({ holders: [{ ...beforeChange, project: false }] }),
 		newBoxFrom: async (args: { snapshot: string }) => {
 			copies.push(args);
+
 			return null;
 		},
 		restore: async () => null,
@@ -1010,7 +1027,9 @@ it("given a Box of a chat deleted on 21 December, Global → Cubicle lists it wi
 		chatDeletedAt: "2026-12-21T09:00:00.000Z",
 		deleteAfter: "2026-12-27T10:00:00.000Z",
 	};
+
 	const deletes: { id: string }[] = [];
+
 	const manage = {
 		configured: constant(true),
 		org: constant("studio"),
@@ -1019,6 +1038,7 @@ it("given a Box of a chat deleted on 21 December, Global → Cubicle lists it wi
 		deletedChatBoxes: async () => (deletes.length ? [] : [chatBox]),
 		deleteChatBox: async (args: { id: string }) => deletes.push(args),
 	};
+
 	const props = { held: { can: { manage } }, readOnly: false } as unknown as Parameters<typeof AccountSettings>[0];
 	page.render(<AccountSettings {...props} />);
 
@@ -1038,6 +1058,7 @@ it("given Global → Cubicle open when a chat is deleted, both Box tables list a
 	const chatBox = { id: "chat-box-id", name: "chat-box", org: "studio", size: "small", state: "running" };
 	const deletedChat = { id: chatBox.id, name: chatBox.name, chatDeletedAt: "", deleteAfter: "" };
 	const atCubicle = { boxes: [chatBox], deletedChats: [] as (typeof deletedChat)[] };
+
 	const manage = {
 		configured: constant(true),
 		org: constant("studio"),
@@ -1046,6 +1067,7 @@ it("given Global → Cubicle open when a chat is deleted, both Box tables list a
 		listRemoteBoxes: async () => atCubicle.boxes,
 		deletedChatBoxes: async () => atCubicle.deletedChats,
 	};
+
 	// SAFETY: AccountSettings reads only the manage members given here.
 	const props = { held: { can: { manage } }, readOnly: false } as unknown as Parameters<typeof AccountSettings>[0];
 	let markMadeChanged = () => {};

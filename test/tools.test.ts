@@ -28,9 +28,11 @@ import { CubicleStore } from "../src/server/store.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
+
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: "acme" }, permissions: [] };
 
 type Closable = { close(): Promise<void> };
+
 /** What a test opened, closed after it. */
 const opened: { server?: TestServer; chat?: TestHarness; staged?: string; cubicle?: Closable } = {};
 
@@ -45,12 +47,18 @@ afterEach(async () => {
 /** The plugin as a Pi loads it: its files and the Cubicle SDK, without the test's own Pi Roam. */
 async function stagePlugin() {
 	const dir = await mkdtemp(join(tmpdir(), "cubicle-tools-plugin-"));
+
 	for (const entry of await readdir(ROOT)) {
-		if (entry === "node_modules" || entry === "test" || entry.startsWith(".")) continue;
+		if (entry === "node_modules" || entry === "test" || entry.startsWith(".")) {
+			continue;
+		}
+
 		await cp(join(ROOT, entry), join(dir, entry), { recursive: true });
 	}
+
 	await cp(join(ROOT, "node_modules/@cubicle-hq"), join(dir, "node_modules/@cubicle-hq"), { recursive: true });
 	await cp(join(ROOT, "node_modules/yaml"), join(dir, "node_modules/yaml"), { recursive: true });
+
 	return dir;
 }
 
@@ -72,6 +80,7 @@ async function agentRuns({
 			const pi = await (await c.get(Things, {})).pi({}, c);
 			// The API key goes into Pi's file vault, which seeds after the server starts.
 			await until((await c.get(OneThing, { kind: FileVaultKind.name })).thing, (v) => v !== "", c);
+
 			// SAFETY: the store seeds the active account with the CubicleAccount thing's id.
 			const account = (await (await c.get(CubicleStore, {})).meta.get("default", c))
 				?.activeAccount as CubicleAccountId;
@@ -108,6 +117,7 @@ test("given an agent that made three Boxes, its fourth create is refused with th
 			"await tools.cubicle__boxes__box__create({ name }).catch((error) => refused.push(String(error))); " +
 			"return { refused, attach: 'cubicle__boxes__box__attach' in tools };",
 	});
+
 	const limitRefusal = "Error: cubicle: a chat's agents make at most 3 Boxes; ask the person to delete one";
 
 	assert.deepEqual(
@@ -133,8 +143,11 @@ test("given a Box running web after 2 restarts, the agent lists it, restarts it 
 	const webLog = "2026-12-25T10:00:00+0000 box web.sh[401]: ready on 3000\n";
 	// What the services read prints per service: name, restarts, restarts in the last 10 minutes, systemd's state.
 	const webAfterTwoRestarts = "web 2 2 active\n";
+
 	const stdoutOf = (argv: string[]) => {
-		if (argv.includes("journalctl")) return webLog;
+		if (argv.includes("journalctl")) {
+			return webLog;
+		}
 
 		return argv.join(" ").includes("NRestarts") ? webAfterTwoRestarts : "";
 	};
@@ -176,6 +189,7 @@ test("given an agent's preview of port 3000, the agent gets the bare address and
 			`${makeBox} const { preview } = await tools.cubicle__boxes__preview__open({ box, port: 3000 }); ` +
 			"const { url } = await tools.cubicle__boxes__preview__refresh({ preview }); return { preview, url };",
 	});
+
 	const bareAddress = `https://${fake.made[0]?.id.replaceAll("-", "")}.cubiclebox.sh`;
 	// The open made the first token and the refresh the second.
 	const tokenOfPort3000 = "preview-token-3000-2";
@@ -197,7 +211,9 @@ test("given an agent's preview of port 3000, the agent gets the bare address and
 });
 
 const openPreview = `${makeBox} const { preview } = await tools.cubicle__boxes__preview__open({ box, port: 3000 }); return { preview };`;
+
 const hourMs = 60 * 60_000;
+
 /** The token in a preview's token link. */
 const tokenOf = (link: string) => new URL(link).hash.slice(1);
 
@@ -240,6 +256,7 @@ test("given 1-hour shares, a tick now keeps one, a tick 2 hours on or Stop shari
 		ctx,
 		{ principal: await owner(server, ctx) },
 	);
+
 	const bareAddress = `https://${fake.made[0]?.id.replaceAll("-", "")}.cubiclebox.sh/`;
 
 	// The agent's open made token 1; each end of a share opens the port again for the next one.

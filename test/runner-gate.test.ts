@@ -10,21 +10,27 @@ import { type FakeBox, fakeCubicle } from "./fake-cubicle.ts";
 import { localSh, unusedTarget } from "./runner-cases.ts";
 
 const org = "acme";
+
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: org }, permissions: ["boxes:connect"] };
+
 // A UUID, since the SDK reads any other reference as a Box name in the org.
 const boxId = "55555555-5555-4555-8555-555555555555";
+
 const touch = { argv: ["true"], timeoutSeconds: 30 };
 
 /** An SSH runner on a Box of a fake Cubicle, paused unless given a `state`, and every command it got past the gate. */
 async function pausedBox({ state = "paused", pauseAt }: { state?: string; pauseAt?: string } = {}) {
 	const box: FakeBox = { id: boxId, name: "dev", size: "small", state };
 
-	if (pauseAt) box.pauseAt = pauseAt;
+	if (pauseAt) {
+		box.pauseAt = pauseAt;
+	}
 
 	const fake = await fakeCubicle({ connection, boxes: [box] });
 	const client = new Cubicle({ apiUrl: fake.url, apiKey: fake.apiKey, org });
 	const gate = wakeGate();
 	const connected: string[] = [];
+
 	const launch: SshLaunch = (target, command, stdin, limitMs) => {
 		connected.push(command);
 
@@ -61,6 +67,7 @@ test("given a paused Box a person asked to wake, the job starts it and runs", as
 
 // When Cubicle's own idle pause falls due: before the connect, it may have paused the Box the connect then wakes.
 const idlePauseDueBeforeTheJob = "2026-12-25T10:27:20.000Z";
+
 const idlePauseDueAfterTheJob = "2099-01-01T00:00:00.000Z";
 
 test("given Cubicle's idle pause fell due before a background job connected, the job is refused and the Box paused again", async () => {
