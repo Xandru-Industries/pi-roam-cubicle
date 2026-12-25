@@ -100,3 +100,9 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 1. On a Pi signed in with **Connect Cubicle**, point a project at a repo whose `.agents/setup` is `echo run >> /home/cubicle/setup-runs; sleep 90`, and choose **Build**. The page reads **Cloning and running .agents/setup…**.
 2. Within those 90 seconds, restart the Pi. Once it's back, the page reads **Cloning and running .agents/setup…** again, then **Ready**.
 3. Start a chat in the project and ask the agent to run `cat /home/cubicle/setup-runs`. It prints one `run` line: setup ran once.
+
+## Slice R3.1: a chat worker's connection reconnects only through the gate
+
+1. On a Pi signed in with **Connect Cubicle**, start a chat in the slice 20 project, ask the agent to run `hostname`, and keep the chat open. Open the chat Box's Settings and keep **Services** open too.
+2. Choose **Pause**. For 2 minutes, `GET https://api.cubicle.sh/v1/boxes/{id}` with the org API key reads `pausing`, then `paused`, never `running`. The plugin log may show the gate refusing reconnects ("is paused and nobody asked to wake it"); before this slice, the worker's ssh came back about 1 s after the pause and the Box read `running` about 8 s later.
+3. Send the chat another message asking for `hostname`. The Box wakes, and the agent answers with the Box's name.
