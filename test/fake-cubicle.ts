@@ -229,9 +229,11 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 
 		const [, method, id, action] = /^(GET|POST|PUT|PATCH|DELETE) \/v1\/boxes\/([^/]+)\/?(\w*)$/.exec(route) ?? [];
 		const box = boxes.find((each) => each.id === id);
+		// With no SSH host, as made Boxes have, so no test reaches a gateway.
+		const info = (each: FakeBox) => ({ labels: {}, ssh: { host: null }, ...each, org: { name: org }, failure: null });
 
 		if (box && method === "GET") {
-			json(200, { labels: {}, ...box, org: { name: org }, memorySaved: false, failure: null });
+			json(200, { ...info(box), memorySaved: false });
 
 			// A Box that was starting has booted by the next read.
 			if (box.state === "starting") {
@@ -267,7 +269,8 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		if (box && method === "POST" && action === "start") {
 			starts.push(box.id);
 			box.state = "running";
-			return json(200, { labels: {}, ...box, org: { name: org }, memorySaved: false, failure: null });
+
+			return json(200, { ...info(box), memorySaved: false });
 		}
 
 		if (box && method === "POST" && action === "restart") {
