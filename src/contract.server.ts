@@ -2,8 +2,8 @@
 // use would, waits until the caller's own readiness check passes, and holds a Box awake with a lease; `BoxReadiness` is
 // where a plugin registers that check. `BoxServices` and `BoxSecrets` run a plugin's services on chat Boxes with secrets
 // kept in tmpfs; `BoxSetupSteps`, `BoxCleanupPaths` and `BoxEgressHosts` shape the project snapshot and its allow-list.
-// `BoxEvents` hears of each Box made, restored or reset, and may stop a Box's delete. A plugin may make Boxes no chat
-// owns, and run on or delete only a Box it made; it keeps its own data per Box.
+// `BoxEvents` hears of each Box made, forked, restored or reset, and may stop a Box's delete. A plugin may make Boxes no
+// chat owns, and fork, run on or delete only a Box it made; it keeps its own data per Box.
 // Hook names avoid the five names Pi Roam reserves: then, release, granted, state and retry (R2.11).
 
 import { arr, int, method, nul, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
@@ -79,8 +79,8 @@ export const BoxEgressHosts = boxesPlugin.registry<
 	readonly { plugin: string; hosts: readonly string[] }[]
 >("box-egress-hosts", { version: 1 });
 
-/** What happened to a Box: made, made from one of its snapshots, restored onto one, or swapped for a new one by Reset. */
-export type BoxEventKind = "made" | "fromSnapshot" | "restored" | "reset";
+/** What happened to a Box: made, made from a snapshot, forked from another, restored onto one, or swapped by Reset. */
+export type BoxEventKind = "made" | "fromSnapshot" | "forked" | "restored" | "reset";
 
 /** A plugin's listener for Box events. A throw from `after` is only reported; a throw from `beforeDelete` stops the
  * delete, whoever asked for it (R2.20). */
@@ -122,6 +122,11 @@ export const CubicleBoxHooks = boxesPlugin.local("hooks", {
 		 * Box. It pauses and expires like any other (R2.22).
 		 */
 		makePoolBox: method(obj({ project: CubicleProjectId, key: str({ min: 1, max: 100 }) }), BoxView),
+		/**
+		 * Forks a Box the caller made into a Box in Pi that the caller owns; the same `key` answers the same fork. The
+		 * fork keeps the source's memory, but not its chat, agent or owner labels (R2.21).
+		 */
+		forkBox: method(obj({ box: CubicleBoxId, key: str({ min: 1, max: 100 }) }), BoxView),
 		/** Deletes a Box the caller made, at Cubicle and in Pi Roam, once every `beforeDelete` passes; refuses any other. */
 		deleteBox: method(obj({ box: CubicleBoxId }), nul()),
 		/** The caller's own data for the Box, "" until it sets some; deleted with the Box's thing. */
