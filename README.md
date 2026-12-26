@@ -8,7 +8,7 @@ Give Pi a Linux VM and try the app it builds right beside the chat. Pick a [Cubi
 
 ## Install
 
-Use **Pi Roam 1.10.0 or later** with Git, OpenSSH and `ssh-keygen` on the Pi host. You'll need a Cubicle account to connect.
+Use **Pi Roam 1.11.0 or later** with Git, OpenSSH and `ssh-keygen` on the Pi host. You'll need a Cubicle account to connect.
 
 **From the terminal**, run this on the Pi host.
 
