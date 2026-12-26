@@ -49,6 +49,8 @@ async function stagePlugin() {
 	}
 
 	await cp(join(ROOT, "node_modules/@cubicle-hq"), join(dir, "node_modules/@cubicle-hq"), { recursive: true });
+	await cp(join(ROOT, "node_modules/yaml"), join(dir, "node_modules/yaml"), { recursive: true });
+
 	return dir;
 }
 
