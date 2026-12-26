@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { text } from "node:stream/consumers";
 import { arr, int, num, obj, str } from "@earendil-works/pi-roam/v1";
@@ -56,7 +57,7 @@ type FakeOptions = {
 	stdoutOf?: (argv: string[]) => string;
 	/** What a command exits with; 0 by default. */
 	exitCodeOf?: (argv: string[]) => number;
-	/** Runs each command on this machine, ending it as timed out after its `timeoutSeconds`. */
+	/** Runs each command on this machine, ending it as timed out after its `timeoutSeconds`; writes files here too. */
 	runCommands?: boolean;
 	/** Refuses every snapshot delete, as Cubicle might while it's busy. */
 	refuseSnapshotDeletes?: boolean;
@@ -283,6 +284,18 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			return json(200, { id: randomUUID(), argv, state: "complete", exitCode, stdout, stderr: "" });
 		}
 
+		if (box && method === "PUT" && action === "files") {
+			const path = url.searchParams.get("path") ?? "";
+			const bytes = await text(req);
+			files.set(`${box.id}:${path}`, bytes);
+
+			if (options.runCommands) {
+				await writeFile(path, bytes, { mode: 0o600 });
+			}
+
+			return json(200, { name: path.split("/").at(-1), path, type: "file", mode: "0600" });
+		}
+
 		if (box && method === "POST" && action === "previews") {
 			const { port } = JSON.parse(await text(req));
 			previews.push({ boxId: box.id, port });
@@ -305,13 +318,6 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			boxes.splice(boxes.indexOf(box), 1);
 
 			return res.writeHead(204).end();
-		}
-
-		if (box && method === "PUT" && action === "files") {
-			const path = url.searchParams.get("path") ?? "";
-			files.set(`${box.id}:${path}`, await text(req));
-
-			return json(200, { name: path.split("/").at(-1), path, type: "file", mode: "0600" });
 		}
 
 		json(404, { error: { code: "not_found", message: `Unhandled ${route}` } });

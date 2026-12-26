@@ -65,6 +65,23 @@ export function runnerCases(transport: string, start: () => Promise<RunnerUnderT
 		await assert.rejects(runner.run(boxId, sleepPastItsLimit));
 	});
 
+	runnerTest("given a job that exits 124 itself well inside its limit, run answers 124", async ({ runner, boxId }) => {
+		const exitCodeOfTimeout = 124;
+		const argv = ["sh", "-c", `exit ${exitCodeOfTimeout}`];
+
+		const { exitCode } = await runner.run(boxId, { argv, timeoutSeconds: limitSeconds });
+
+		assert.equal(exitCode, 124);
+	});
+
+	runnerTest("given a variables file on stdin, the job reads it whole", async ({ runner, boxId }) => {
+		const variablesFile = "GREETING='it'\\''s here'\n";
+
+		const { stdout } = await runner.run(boxId, { argv: ["cat"], timeoutSeconds: limitSeconds, stdin: variablesFile });
+
+		assert.equal(stdout, "GREETING='it'\\''s here'\n");
+	});
+
 	runnerTest("given bytes written to a path, they land at that path", async ({ runner, boxId, folder, written }) => {
 		const tokenPath = `${folder}/git-token`;
 		const handedToken = "ghs_handed_token";

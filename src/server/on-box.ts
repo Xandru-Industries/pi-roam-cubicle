@@ -10,6 +10,16 @@ export async function run(runner: BoxRunner, boxId: string, argv: string[], time
 	return { exitCode, log: stdout + stderr };
 }
 
+/** How long Try it lets a person's command run, on the Box. */
+const tryItSeconds = 30;
+
+/** How long the runner waits past Try it's own limit, so `timeout` on the Box ends the command first on either transport. */
+const tryItMarginSeconds = 10;
+
+/** Runs a person's `command` in a login shell on Box `boxId`, stopped after 30 seconds with exit code 124. */
+export const tryIt = (runner: BoxRunner, boxId: string, command: string) =>
+	run(runner, boxId, ["timeout", `${tryItSeconds}s`, "bash", "-lc", command], tryItSeconds + tryItMarginSeconds);
+
 /** Where a Box keeps its git token: `/run` is tmpfs, so the token never reaches the disk or a disk snapshot. */
 export const gitTokenPath = "/run/cubicle-pi/git-token";
 

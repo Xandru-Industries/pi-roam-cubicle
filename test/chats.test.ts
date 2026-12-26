@@ -192,7 +192,7 @@ test("given a project with a GitHub App, the chat's first request leaves a token
 		github.requests.map(({ body }) => body.repositories),
 		[["Hello-World"]],
 	);
-	assert.deepEqual([...fake.files], [[`${fake.made[0]?.id}:/run/cubicle-pi/git-token`, tokenFromGithub]]);
+	assert.equal(fake.files.get(`${fake.made[0]?.id}:/run/cubicle-pi/git-token`), tokenFromGithub);
 });
 
 test("given a Restart, then a Stop and Start, each between two ticks, the tick after each hands the chat's Box a new token", async () => {

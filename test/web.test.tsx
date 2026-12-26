@@ -823,8 +823,9 @@ it("given a small Box, choosing Medium and Change size resizes it to default and
 	await waitFor(() => assert.deepEqual(resizes, [{ size: "default" }]));
 });
 
-it("given a running Box, Restart and Stop reach the Box", async () => {
+it("given a running Box, Restart, Stop and Try it reach the Box, and Try it shows the exit code and log", async () => {
 	const calls: unknown[] = [];
+	const unameLine = "Linux chat-box 6.1.0 x86_64 GNU/Linux";
 
 	const edit = {
 		boxId: constant("chat-box-id"),
@@ -833,6 +834,7 @@ it("given a running Box, Restart and Stop reach the Box", async () => {
 		services: async () => null,
 		restart: async () => calls.push("restart"),
 		pause: async (args: { includeMemory: boolean }) => calls.push(args),
+		tryIt: async (args: { command: string }) => calls.push(args) && { exitCode: 0, log: unameLine },
 	};
 
 	const props = { held: { can: { edit } }, readOnly: false, workspace: pi, thing: ids.thing("box") };
@@ -846,8 +848,11 @@ it("given a running Box, Restart and Stop reach the Box", async () => {
 
 	await click({ button: "Restart", callsAfter: 1 });
 	await click({ button: "Stop", callsAfter: 2 });
+	await page.user.type(page.screen.getByPlaceholderText("uname -a"), "uname -a");
+	await click({ button: "Run", callsAfter: 3 });
 
-	assert.deepEqual(calls, ["restart", { includeMemory: false }]);
+	assert.ok(await page.screen.findByText(`Exited with 0\n${unameLine}`, { normalizer: (text) => text }));
+	assert.deepEqual(calls, ["restart", { includeMemory: false }, { command: "uname -a" }]);
 });
 
 it("given a Box unused until 27 December, its page says when it's deleted, and Keep this Box keeps it", async () => {

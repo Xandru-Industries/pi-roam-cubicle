@@ -54,6 +54,9 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 	const resizing = useAction(edit);
 	const restarting = useAction(edit);
 	const stopping = useAction(edit);
+	const trying = useAction(edit);
+	const [command, setCommand] = useState("");
+	const [tried, setTried] = useState<{ exitCode: number; log: string }>();
 	const [nextSize, setNextSize] = useState<BoxSize>();
 	const keeping = useAction(edit);
 	// Its own action, so reading the date as the page opens disables no other control.
@@ -73,7 +76,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 	const [snapshotName, setSnapshotName] = useState("");
 	const [snapshotNote, setSnapshotNote] = useState("");
 
-	const actions = [changing, refreshing, starting, pausing, snapshotting, resizing, restarting, stopping];
+	const actions = [changing, refreshing, starting, pausing, snapshotting, resizing, restarting, stopping, trying];
 	const busy = actions.some((action) => action.pending);
 	const resolvedState = boxState ?? "unknown";
 
@@ -221,6 +224,32 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 								)}
 							</div>
 							<Text>{t("restartStopHint")}</Text>
+							<Field.Root>
+								<Field.Label>{t("tryItLabel")}</Field.Label>
+								<div className={styles.snapshotRow}>
+									<Input
+										autoComplete="off"
+										className={styles.snapshotInput}
+										disabled={busy}
+										onValueChange={setCommand}
+										placeholder="uname -a"
+										value={command}
+									/>
+									<Button
+										disabled={busy || command.trim() === ""}
+										hierarchy="secondary"
+										onClick={() =>
+											void trying.run(async (ctx) => setTried(await edit.tryIt({ command }, ctx)))
+										}
+										pending={trying.pending}
+									>
+										{t("tryItRun")}
+									</Button>
+								</div>
+							</Field.Root>
+							{tried ? (
+								<pre className={styles.serviceLogs}>{`${t("tryItExit", tried.exitCode)}\n${tried.log}`}</pre>
+							) : null}
 
 							<Field.Root>
 								<Field.Label>{t("snapshotName")}</Field.Label>
@@ -302,6 +331,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 							<ErrorLine text={resizing.error} />
 							<ErrorLine text={restarting.error} />
 							<ErrorLine text={stopping.error} />
+							<ErrorLine text={trying.error} />
 						</Stack>
 					)}
 				</Stack>

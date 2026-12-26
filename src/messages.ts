@@ -228,6 +228,9 @@ export const messages = boxesPlugin.messages({
 		restartBox: "Restart",
 		stopBox: "Stop",
 		restartStopHint: "Restart boots the Box again with its services; Stop shuts it down. Both drop its memory.",
+		tryItLabel: "Try it: a command in a login shell on the Box, for up to 30 seconds",
+		tryItRun: "Run",
+		tryItExit: (code: number) => `Exited with ${code}`,
 		changeSize: "Change size",
 		changeSizeHint: "The Box restarts at the new size and loses what was in memory. Its ID, disk and links stay.",
 		deletesOn: (date: string) =>

@@ -107,3 +107,8 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 ## Slice 24.1: Pause while a Box starts
 
 1. Start a paused chat Box from its Settings with **Start**, and choose **Pause** while it still reads starting. The page says "This Box is still starting. Try Pause again in a few seconds.", not "box … is starting".
+
+## Slice 24.2: Try it on either transport
+
+1. On a Pi signed in with **Connect Cubicle**, open a running chat Box's Settings and run **Try it** with `echo early; sleep 40; echo late`. After about 30 seconds it shows **Exited with 124** and `early`, never `late`.
+2. `GET https://api.cubicle.sh/v1/boxes/{id}/commands` with the org API key lists none of these jobs.

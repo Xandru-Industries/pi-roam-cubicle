@@ -13,6 +13,7 @@ import { CubicleAccess } from "./access.ts";
 import { cubicleApi, resize } from "./api.ts";
 import { listeningPorts } from "./listening-ports.ts";
 import { deleteAfter } from "./loop.ts";
+import { tryIt } from "./on-box.ts";
 import { restartService, serviceHealth, serviceLogs } from "./services.ts";
 import { CubicleStore } from "./store.ts";
 
@@ -122,6 +123,12 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 					await reconnectMachine(thing, ctx);
 
 					return null;
+				},
+				tryIt: async ({ command }, ctx) => {
+					const boxId = await woken(ctx);
+					await access.used({ machine: thing, person: true }, ctx);
+
+					return api.withRunner(ctx, (runner) => tryIt(runner, boxId, command));
 				},
 				deleteRemote: async (_args, ctx) => {
 					await access.deleteRemoteBox({ machine: thing }, ctx);

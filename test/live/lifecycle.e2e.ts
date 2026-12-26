@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { restart } from "../../src/server/api.ts";
-import { installServices, run } from "../../src/server/on-box.ts";
+import { installServices, run, tryIt } from "../../src/server/on-box.ts";
 import { parseServices } from "../../src/server/services.ts";
 import { cubicle, liveKey, liveLabels, runner } from "./live.ts";
 
@@ -17,8 +17,7 @@ const pollMs = 5000;
 test("given a Box running a service, restart has it running within 40 s and the service back", async (t) => {
 	const restartLimitMs = 40_000;
 	const box = await cubicle.boxes.create({ size: "small", baseImage: "debian-cloud", labels: liveLabels });
-	const isActive = async () =>
-		(await run(runner, box.id, ["systemctl", "is-active", "cubicle-svc-web.service"], 30)).log;
+	const isActive = async () => (await tryIt(runner, box.id, "systemctl is-active cubicle-svc-web.service")).log;
 	await run(runner, box.id, ["mkdir", "-p", "/home/cubicle/repo"], 30);
 	await installServices(runner, box.id, parseServices("services:\n  web:\n    command: exec sleep 600\n").services);
 	await run(runner, box.id, ["sudo", "systemctl", "start", "cubicle-pi.target"], 30);
