@@ -69,6 +69,8 @@ it("prefers the chat Box, reopens its existing port and creates only new ports",
 					services: unexpected,
 					restartService: unexpected,
 					serviceLogs: unexpected,
+					restart: unexpected,
+					tryIt: unexpected,
 					deleteRemote: unexpected,
 				})),
 				standIn(CubiclePreview, () => ({
