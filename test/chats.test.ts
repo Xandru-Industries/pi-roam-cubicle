@@ -21,8 +21,9 @@ import {
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import { CubicleAccount, CubicleProject } from "../src/contract.ts";
+import { CubicleAccount, CubicleBox, CubicleProject } from "../src/contract.ts";
 import { type ChatStep, CubicleChatBox, CubicleChats } from "../src/own.ts";
+import { CubicleAccess } from "../src/server/access.ts";
 import { CubicleStore } from "../src/server/store.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
 
@@ -117,7 +118,8 @@ async function chatInProject({ environmentsAtCubicle }: { environmentsAtCubicle:
 
 			return until(chatBox.step, ({ step }) => step !== "making" && step !== "moving", c);
 		});
-	return { fake, chat, project, sendMessage, madeRecord, asOwner, settledStep };
+
+	return { fake, chat, project, root, sendMessage, madeRecord, asOwner, settledStep };
 }
 
 test("given a chat's first two requests, Cubicle holds one Box from the project snapshot under the chat's first key", async () => {
@@ -213,4 +215,25 @@ test("given a make that failed on a missing Environment, the owner's Try again m
 		[`chat-${chat.session}-2`],
 	);
 	assert.deepEqual(await settledStep(), { step: "ready", project, reason: "" });
+});
+
+test("given the chat's Box paused, a connection without a wake intent is refused, and the next message wakes it", async () => {
+	const { fake, chat, root, sendMessage, madeRecord } = await chatInProject({
+		environmentsAtCubicle: [projectEnvironment],
+	});
+
+	await sendMessage();
+	const [chatBox] = fake.made;
+	assert.ok(chatBox);
+	chatBox.state = "paused";
+	const machine = ids.thing((await madeRecord(`chat-${chat.session}-1`))?.thing ?? "", CubicleBox);
+
+	// What the server's keeper and the chat's worker ask before every connection, as on reconnects and the Box page.
+	const connect = root(async (c) => (await c.get(CubicleAccess, {})).prepareTarget({ machine }, c));
+	await assert.rejects(connect, /is paused and nobody asked to wake it/);
+	assert.deepEqual({ starts: fake.starts, state: chatBox.state }, { starts: [], state: "paused" });
+
+	await sendMessage();
+
+	assert.deepEqual({ starts: fake.starts, state: chatBox.state }, { starts: [chatBox.id], state: "running" });
 });
