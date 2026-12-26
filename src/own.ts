@@ -32,6 +32,9 @@ export const CubicleTargets = boxesPlugin.remote("targets", {
 	},
 });
 
+/** Where the project build clones the repo, so where a chat works on its Box. */
+export const chatFolder = "/home/cubicle/repo";
+
 /** For a chat of a Box-per-chat project, in its `workspace` (TDD D1): `ensure` answers where its awake Box works. */
 export const CubicleChats = boxesPlugin.remote("chats", {
 	version: 1,
