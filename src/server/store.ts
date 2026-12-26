@@ -1,4 +1,4 @@
-// Durable Chord document store for Cubicle account settings, registered Cubicle Boxes and Box-per-chat projects.
+// Durable Chord document store for Cubicle accounts, registered and made Boxes, and Box-per-chat projects.
 // Never stores the Cubicle API key itself—only its opaque `pi.secrets` token.
 
 import { randomUUID } from "node:crypto";
@@ -76,6 +76,10 @@ export const StoredPreview = obj({
 	path: str(),
 });
 export type StoredPreview = Static<typeof StoredPreview>;
+
+/** Persisted record of a Box the plugin made, keyed by its make key; `boxId` is "" while the make is reserved. */
+export const StoredMade = obj({ boxId: str(), org: str(), project: str(), thing: str() });
+export type StoredMade = Static<typeof StoredMade>;
 
 /** Default account document before configuration. */
 export function emptyAccount(): StoredAccount {
@@ -178,6 +182,15 @@ const Projects = boxesPlugin.document("projects", {
 	checkpointWhen: () => true,
 });
 
+const Made = boxesPlugin.document("made", {
+	schema: StoredMade,
+	version: 1,
+	keyed: true,
+	persist: true,
+	initial: (): StoredMade => ({ boxId: "", org: "", project: "", thing: "" }),
+	checkpointWhen: () => true,
+});
+
 /** `installId` names this Pi on the Boxes it makes; "" until `CubicleStore.installId` first reads it. */
 const StoredMeta = obj({ activeAccount: str(), installId: str() });
 
@@ -202,7 +215,7 @@ const Meta = boxesPlugin.document("meta", {
 
 /** Local store contract served on the Pi Roam server. */
 export const CubicleStore = boxesPlugin.local("store", {
-	version: 3,
+	version: 4,
 	params: {},
 	members: {
 		meta: keyed(StoredMeta),
@@ -210,6 +223,7 @@ export const CubicleStore = boxesPlugin.local("store", {
 		boxes: keyed(StoredBox),
 		previews: keyed(StoredPreview),
 		projects: keyed(ProjectSettings),
+		made: keyed(StoredMade),
 		installId: method(obj({}), str()),
 		setActiveAccount: method(obj({ account: str() }), nul()),
 		setAccount: method(obj({ thing: CubicleAccountId, account: StoredAccount }), nul()),
@@ -222,6 +236,7 @@ export const CubicleStore = boxesPlugin.local("store", {
 		setProject: method(obj({ thing: CubicleProjectId, change: ProjectChange }), nul()),
 		clearProject: method(obj({ thing: CubicleProjectId }), nul()),
 		setBuild: method(obj({ thing: CubicleProjectId, build: ProjectBuild, snapshot: opt(str()) }), nul()),
+		setMade: method(obj({ key: str(), made: StoredMade }), nul()),
 	},
 });
 
@@ -233,12 +248,14 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const boxes = self.document(Boxes);
 		const previews = self.document(Previews);
 		const projects = self.document(Projects);
+		const made = self.document(Made);
 		return {
 			meta,
 			accounts,
 			boxes,
 			previews,
 			projects,
+			made,
 			installId: (_args, ctx) =>
 				meta.change(
 					"default",
@@ -363,6 +380,10 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					ctx,
 				);
 
+				return null;
+			},
+			setMade: async ({ key, made: record }, ctx) => {
+				await made.change(key, (draft) => Object.assign(draft, record), ctx);
 				return null;
 			},
 		};

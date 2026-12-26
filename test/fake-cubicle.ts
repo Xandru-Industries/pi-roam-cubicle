@@ -25,7 +25,10 @@ const apiKey = "cbk_fake_application_key";
 export const fakeGatewayKey = `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${"A".repeat(43)}`;
 
 /** A Box the fake holds, with the fields the plugin reads. */
-export type FakeBox = { id: string; name: string; size: string; state: string };
+export type FakeBox = { id: string; name: string; size: string; state: string; labels?: Record<string, string> } & {
+	snapshotId?: string;
+	pauseOnIdleSeconds?: number;
+};
 
 /** A snapshot the fake holds, with whether it kept the Box's memory. */
 export type FakeSnapshot = { id: string; name: string; includeMemory: boolean };
@@ -34,6 +37,8 @@ type FakeOptions = {
 	connection: FakeConnection;
 	boxes?: FakeBox[];
 	snapshots?: FakeSnapshot[];
+	/** Environments a Box may be attached to. */
+	environments?: string[];
 	/** How many Box deletes the fake refuses first, as Cubicle does while a new snapshot still uploads. */
 	deletesRefusedWhileUploading?: number;
 	/** Runs each command on this machine, ending it as timed out after its `timeoutSeconds`. */
@@ -45,6 +50,7 @@ type FakeOptions = {
 /** Starts the fake on a free local port, answering for one application key with `connection`. */
 export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...options }: FakeOptions) {
 	const org = connection.org.name;
+	const environments = options.environments ?? [];
 	let deletesToRefuse = options.deletesRefusedWhileUploading ?? 0;
 	const made: FakeBox[] = [];
 	const commands: string[][] = [];
@@ -98,8 +104,9 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		}
 
 		if (route === "POST /v1/boxes") {
-			const { size } = JSON.parse(await text(req));
-			const box = { id: randomUUID(), name: `box-${made.length + 1}`, size, state: "running" };
+			const { size, labels, snapshotId, pauseOnIdleSeconds } = JSON.parse(await text(req));
+			const name = `box-${made.length + 1}`;
+			const box = { id: randomUUID(), name, size, state: "running", labels, snapshotId, pauseOnIdleSeconds };
 			boxes.push(box);
 			made.push(box);
 
@@ -114,11 +121,11 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			return res.writeHead(204).end();
 		}
 
-		const [, method, id, action] = /^(GET|POST|PUT|DELETE) \/v1\/boxes\/([^/]+)\/?(\w*)$/.exec(route) ?? [];
+		const [, method, id, action] = /^(GET|POST|PUT|PATCH|DELETE) \/v1\/boxes\/([^/]+)\/?(\w*)$/.exec(route) ?? [];
 		const box = boxes.find((each) => each.id === id);
 
 		if (box && method === "GET") {
-			json(200, { ...box, org: { name: org }, memorySaved: false, failure: null, labels: {} });
+			json(200, { labels: {}, ...box, org: { name: org }, memorySaved: false, failure: null });
 
 			// A Box that was starting has booted by the next read.
 			if (box.state === "starting") {
@@ -126,6 +133,16 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			}
 
 			return;
+		}
+
+		if (box && method === "PATCH") {
+			const { environment } = JSON.parse(await text(req));
+
+			if (!environments.includes(environment)) {
+				return json(404, { error: { code: "not_found", message: "environment not found" } });
+			}
+
+			return json(200, { ...box, environment, org: { name: org } });
 		}
 
 		if (box && method === "POST" && action === "resize") {
