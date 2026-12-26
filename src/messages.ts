@@ -247,6 +247,7 @@ export const messages = boxesPlugin.messages({
 		chatBox_moving: "Moving to the Box…",
 		chatBox_failed: "The chat's Box failed",
 		tryAgain: "Try again",
+		wakeBox: "Wake",
 
 		// Live preview view
 		previewPath: "Preview path",
@@ -268,7 +269,9 @@ export const messages = boxesPlugin.messages({
 		notConfigured: "Connect your account in Global → Cubicle.",
 		notAgent: "Only a session's agent with Work on this Cubicle Box may connect to it.",
 		noSshGateway: "This Box has no SSH Gateway host configured.",
+		boxAsleep: "This Box is paused. Send a message, or press Wake or Start, to wake it.",
 		noBox: "This Cubicle Box record was not found.",
+		boxGone: "This Box is gone at Cubicle. Press Try again to make the chat a new one.",
 		reopenPreview: "Reopen this port in Pi Roam to get a new browser link before sharing.",
 		noForward: "No port forward exists for that port.",
 		connectFailed: "Could not connect to the Cubicle Box over SSH.",
