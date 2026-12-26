@@ -221,9 +221,13 @@ export const messages = boxesPlugin.messages({
 		refreshBox: "Refresh",
 		startBox: "Start",
 		pauseBox: "Pause",
+		pauseWhileStarting: "This Box is still starting. Try Pause again in a few seconds.",
 		snapshotBox: "Take snapshot",
 		snapshotNamePlaceholder: "before-change",
 		snapshotCreated: "Snapshot created.",
+		restartBox: "Restart",
+		stopBox: "Stop",
+		restartStopHint: "Restart boots the Box again with its services; Stop shuts it down. Both drop its memory.",
 		changeSize: "Change size",
 		changeSizeHint: "The Box restarts at the new size and loses what was in memory. Its ID, disk and links stay.",
 		deletesOn: (date: string) =>

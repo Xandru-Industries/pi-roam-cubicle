@@ -117,6 +117,12 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 
 					return null;
 				},
+				restart: async (_args, ctx) => {
+					await access.restartBox({ machine: thing }, ctx);
+					await reconnectMachine(thing, ctx);
+
+					return null;
+				},
 				deleteRemote: async (_args, ctx) => {
 					await access.deleteRemoteBox({ machine: thing }, ctx);
 					await machineGone(thing, ctx);

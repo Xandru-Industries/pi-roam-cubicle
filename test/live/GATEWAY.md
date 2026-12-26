@@ -103,3 +103,7 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 ## Slice 23.2: a Viewer sees Cubicle's names
 
 1. Open the project's settings as a Viewer. **Size** and **Base image** read as a Member sees them, such as "Small · 2 vCPU, 4 GiB, 40 GiB disk" and "Debian server", not `small` or `debian-cloud`.
+
+## Slice 24.1: Pause while a Box starts
+
+1. Start a paused chat Box from its Settings with **Start**, and choose **Pause** while it still reads starting. The page says "This Box is still starting. Try Pause again in a few seconds.", not "box … is starting".

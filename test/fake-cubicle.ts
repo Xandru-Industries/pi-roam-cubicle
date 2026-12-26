@@ -238,6 +238,13 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			box.state = "running";
 			return json(200, { labels: {}, ...box, org: { name: org }, memorySaved: false, failure: null });
 		}
+
+		if (box && method === "POST" && action === "restart") {
+			box.state = "starting";
+
+			return json(202, { labels: {}, ...box, org: { name: org }, memorySaved: false, failure: null });
+		}
+
 		if (box && method === "POST" && action === "pause" && pausesToRefuse-- > 0) {
 			return json(200, { labels: {}, ...box, state: "starting", org: { name: org }, failure: null });
 		}

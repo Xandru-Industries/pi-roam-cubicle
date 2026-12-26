@@ -823,6 +823,33 @@ it("given a small Box, choosing Medium and Change size resizes it to default and
 	await waitFor(() => assert.deepEqual(resizes, [{ size: "default" }]));
 });
 
+it("given a running Box, Restart and Stop reach the Box", async () => {
+	const calls: unknown[] = [];
+
+	const edit = {
+		boxId: constant("chat-box-id"),
+		boxState: constant("running"),
+		deletion: async () => null,
+		services: async () => null,
+		restart: async () => calls.push("restart"),
+		pause: async (args: { includeMemory: boolean }) => calls.push(args),
+	};
+
+	const props = { held: { can: { edit } }, readOnly: false, workspace: pi, thing: ids.thing("box") };
+	// SAFETY: BoxSettings reads only the edit members given here.
+	page.render(<BoxSettings {...(props as unknown as Parameters<typeof BoxSettings>[0])} />);
+
+	const click = async ({ button, callsAfter }: { button: string; callsAfter: number }) => {
+		await page.user.click(await page.screen.findByRole("button", { name: button }));
+		await waitFor(() => assert.equal(calls.length, callsAfter));
+	};
+
+	await click({ button: "Restart", callsAfter: 1 });
+	await click({ button: "Stop", callsAfter: 2 });
+
+	assert.deepEqual(calls, ["restart", { includeMemory: false }]);
+});
+
 it("given a Box unused until 27 December, its page says when it's deleted, and Keep this Box keeps it", async () => {
 	const keeps: { keep: boolean }[] = [];
 	const unusedUntil27December = { keep: false, deleteAfter: "2026-12-27T10:00:00.000Z" };

@@ -206,6 +206,13 @@ export async function boxOptions(client: CubicleClient, org: string): Promise<Bo
 	};
 }
 
+/** Boots a Box fresh from disk, dropping its memory, and waits until it runs; its disk, previews and Environment stay. */
+export async function restart(client: CubicleClient, key: CubicleKey, boxId: string, signal?: AbortSignal) {
+	await raw(key, "POST", `/v1/boxes/${encodeURIComponent(boxId)}/restart`, obj({}, { open: true }));
+
+	return client.boxes.waitUntilReady(boxId, { signal });
+}
+
 type Resize = { boxId: string; size: BoxSize; signal?: AbortSignal | undefined };
 
 /** Resizes a Box in place, losing its memory; a running Box boots again, a paused one stays paused. */

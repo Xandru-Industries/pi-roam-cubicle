@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { type BoxInfo, CubicleApiError } from "@cubicle-hq/sdk";
+import { type BoxInfo, CubicleApiError, type CubicleBoxError } from "@cubicle-hq/sdk";
 import {
 	arr,
 	bool,
@@ -14,6 +14,7 @@ import {
 	int,
 	invalid,
 	keyed,
+	lit,
 	method,
 	nul,
 	obj,
@@ -61,7 +62,7 @@ import { messages } from "../messages.ts";
 import { CubicleTarget } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
 import { fits } from "../shared/fits.ts";
-import { cubicleApi, routeSsh, type UseCubicle, type UseRunner } from "./api.ts";
+import { cubicleApi, restart, routeSsh, type UseCubicle, type UseRunner } from "./api.ts";
 import { make, storedRecords } from "./boxes.ts";
 import type { CubicleClient, CubicleClientFactory } from "./client.ts";
 import { desktopSocket } from "./desktop.ts";
@@ -164,6 +165,8 @@ export const CubicleAccess = boxesPlugin.local("access", {
 		refreshBox: method(obj({ machine: CubicleBoxId }), nul()),
 		/** Starts a Box and waits until running. */
 		startBox: method(obj({ machine: CubicleBoxId }), nul()),
+		/** Boots a Box fresh from disk, a person's wake, and has the loop's next tick hand its git token again. */
+		restartBox: method(obj({ machine: CubicleBoxId }), nul()),
 		/** The agent, and the person when `person`, just used the Box (TDD D7). */
 		used: method(obj({ machine: CubicleBoxId, person: bool() }), nul()),
 		/** A chat's tool call holds the Box awake under `lease` while `held`, or ends its hold (TDD D7). */
@@ -212,6 +215,17 @@ export function gatewayFingerprintOf(keys: readonly string[]): string {
 	if (blob === "") return "";
 	const hash = createHash("sha256").update(Buffer.from(blob, "base64")).digest("base64").replace(/=+$/, "");
 	return `${keyType} SHA256:${hash}`;
+}
+
+/** The SDK's refusal of a pause because the Box is still starting. */
+const StartingRefusal = obj(
+	{ name: lit("CubicleBoxError"), code: lit("box_superseded"), box: obj({ state: lit("starting") }, { open: true }) },
+	{ open: true },
+);
+
+/** Whether Cubicle refused a pause because the Box is still starting. */
+function stillStarting(error: unknown): error is CubicleBoxError {
+	return fits(StartingRefusal, error);
 }
 
 /** Serves `CubicleAccess` on `host`. */
@@ -1005,6 +1019,24 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				return null;
 			},
 
+			restartBox: async ({ machine }, ctx) => {
+				const { boxId, revision } = await readBox(machine, ctx);
+				gate.intent(boxId);
+
+				const info = await withClient(
+					undefined,
+					(client, _account, apiKey) =>
+						restart(client, { apiUrl: api.controllerUrl, apiKey }, boxId, ctx.abortSignal),
+					ctx,
+				);
+
+				// A boot empties /run, token and all, and a Start may come back before the next tick sees it.
+				tokenHands.delete(boxId);
+				await saveBoxFromInfo(machine, info, revision, ctx);
+
+				return null;
+			},
+
 			used: async ({ machine, person }, ctx) => {
 				const { boxId } = await readBox(machine, ctx);
 				clocks.agentWorked(boxId);
@@ -1085,11 +1117,14 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			pauseBox: async ({ machine, includeMemory }, ctx) => {
 				const box = await readBox(machine, ctx);
 				gate.paused(box.boxId);
-				const options: { includeMemory?: boolean; signal: AbortSignal | undefined } = { signal: ctx.abortSignal };
 
-				if (includeMemory !== undefined) {
-					options.includeMemory = includeMemory;
+				// A Stop drops /run, token and all, as a Restart does.
+				if (includeMemory === false) {
+					tokenHands.delete(box.boxId);
 				}
+
+				const signal = ctx.abortSignal;
+				const options = includeMemory === undefined ? { signal } : { includeMemory, signal };
 
 				// Under the Box's lock, a reconnect waits for the pause, then admit refuses it. The kept connection closes
 				// first: pi-env reconnects by itself once the pause drops it, and the gateway would wake the Box.
@@ -1105,8 +1140,10 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 					const info = await gate.withBox(box.boxId, pause);
 					await saveBoxFromInfo(machine, info, box.revision, ctx);
 				} catch (error) {
-					await setBoxProblem(machine, problemOf(error), ctx);
-					throw error;
+					const message = messages.message("pauseWhileStarting");
+					const refusal = stillStarting(error) ? invalid("args", error.message, { message }) : error;
+					await setBoxProblem(machine, problemOf(refusal), ctx);
+					throw refusal;
 				}
 				return null;
 			},
