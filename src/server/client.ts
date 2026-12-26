@@ -6,7 +6,7 @@ import { Cubicle, type CubicleOptions } from "@cubicle-hq/sdk";
 import { PROD_API_URL } from "../shared/controller.ts";
 
 /** Minimal subset of the Cubicle SDK used by this plugin (makes unit testing straightforward). */
-export type CubicleClient = Pick<Cubicle, "me" | "boxes" | "sshKeys" | "environments">;
+export type CubicleClient = Pick<Cubicle, "me" | "boxes" | "snapshots" | "sshKeys" | "environments">;
 
 /** Factory creating a Cubicle client for a single operation. */
 export type CubicleClientFactory = (options: CubicleOptions) => CubicleClient;

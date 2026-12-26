@@ -350,6 +350,22 @@ export const CubiclePreview = boxesPlugin.thing("preview", {
 export type CubiclePreviewId = IdOf<typeof CubiclePreview>;
 export const CubiclePreviewId = str<CubiclePreviewId>();
 
+/** Where a project build is; a build a restart cut off carries on from its phase (`project.ts`). */
+export const BUILD_PHASES = ["idle", "making", "setup", "snapshotting", "deleting", "ready", "failed"] as const;
+
+/** A project build: its phase, its builder Box, the snapshot it made and its setup's output. */
+export const ProjectBuild = obj({
+	phase: oneOf(...BUILD_PHASES),
+	/** Names the build to Cubicle, so a rerun after a restart makes no second Box or snapshot. */
+	id: str(),
+	builder: str(),
+	/** Until ready, the snapshot the build made; once ready, the snapshot it replaced, until that is deleted. */
+	snapshot: str(),
+	log: str(),
+});
+
+export type ProjectBuild = Static<typeof ProjectBuild>;
+
 /** How a Box-per-chat project makes its chats' Boxes: the repo and branch they check out, and the Box's settings. */
 export const ProjectSettings = obj({
 	repo: str({ max: 256 }),

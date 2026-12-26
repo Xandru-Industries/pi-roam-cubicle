@@ -27,16 +27,25 @@ export const fakeGatewayKey = `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${"A".repeat
 /** A Box the fake holds, with the fields the plugin reads. */
 export type FakeBox = { id: string; name: string; size: string; state: string };
 
+/** A snapshot the fake holds, with whether it kept the Box's memory. */
+export type FakeSnapshot = { id: string; name: string; includeMemory: boolean };
+
 type FakeOptions = {
 	connection: FakeConnection;
 	boxes?: FakeBox[];
+	snapshots?: FakeSnapshot[];
+	/** How many Box deletes the fake refuses first, as Cubicle does while a new snapshot still uploads. */
+	deletesRefusedWhileUploading?: number;
 	/** Runs each command on this machine, ending it as timed out after its `timeoutSeconds`. */
 	runCommands?: boolean;
 };
 
 /** Starts the fake on a free local port, answering for one application key with `connection`. */
-export async function fakeCubicle({ connection, boxes = [], ...options }: FakeOptions) {
+export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...options }: FakeOptions) {
 	const org = connection.org.name;
+	let deletesToRefuse = options.deletesRefusedWhileUploading ?? 0;
+	const made: FakeBox[] = [];
+	const commands: string[][] = [];
 	const deviceScopes: string[][] = []; // the scope of each sign-in the plugin started, in order
 	/** What the plugin wrote through the files API, by `<box id>:<path>`. */
 	const files = new Map<string, string>();
@@ -86,7 +95,24 @@ export async function fakeCubicle({ connection, boxes = [], ...options }: FakeOp
 			});
 		}
 
-		const [, method, id, action] = /^(GET|POST|PUT) \/v1\/boxes\/([^/]+)\/?(\w*)$/.exec(route) ?? [];
+		if (route === "POST /v1/boxes") {
+			const { size } = JSON.parse(await text(req));
+			const box = { id: randomUUID(), name: `box-${made.length + 1}`, size, state: "running" };
+			boxes.push(box);
+			made.push(box);
+
+			return json(201, { ...box, org: { id: "org-1", name: org }, failure: null });
+		}
+
+		const snapshot = snapshots.find((each) => route === `DELETE /v1/snapshots/${each.id}`);
+
+		if (snapshot) {
+			snapshots.splice(snapshots.indexOf(snapshot), 1);
+
+			return res.writeHead(204).end();
+		}
+
+		const [, method, id, action] = /^(GET|POST|PUT|DELETE) \/v1\/boxes\/([^/]+)\/?(\w*)$/.exec(route) ?? [];
 		const box = boxes.find((each) => each.id === id);
 
 		if (box && method === "GET") {
@@ -126,6 +152,31 @@ export async function fakeCubicle({ connection, boxes = [], ...options }: FakeOp
 			return json(200, { id: randomUUID(), argv, ...ended, stdout: ran.stdout, stderr: ran.stderr });
 		}
 
+		if (box && method === "POST" && action === "commands") {
+			const { argv } = JSON.parse(await text(req));
+			commands.push(argv);
+
+			return json(200, { id: randomUUID(), argv, state: "complete", exitCode: 0, stdout: "", stderr: "" });
+		}
+
+		if (box && method === "POST" && action === "snapshots") {
+			const { name, includeMemory } = JSON.parse(await text(req));
+			const snapshot = { id: randomUUID(), name, includeMemory };
+			snapshots.push(snapshot);
+
+			return json(201, { ...snapshot, state: "complete", memorySaved: includeMemory, box });
+		}
+
+		if (box && method === "DELETE" && deletesToRefuse-- > 0) {
+			return json(409, { error: { code: "box_busy", message: "snapshot still uploading to durable storage" } });
+		}
+
+		if (box && method === "DELETE") {
+			boxes.splice(boxes.indexOf(box), 1);
+
+			return res.writeHead(204).end();
+		}
+
 		if (box && method === "PUT" && action === "files") {
 			const path = url.searchParams.get("path") ?? "";
 			files.set(`${box.id}:${path}`, await text(req));
@@ -148,6 +199,10 @@ export async function fakeCubicle({ connection, boxes = [], ...options }: FakeOp
 	return {
 		url: `http://127.0.0.1:${port}`,
 		apiKey,
+		boxes,
+		snapshots,
+		made,
+		commands,
 		files,
 		deviceScopes,
 		close() {
