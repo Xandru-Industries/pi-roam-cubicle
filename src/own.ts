@@ -18,17 +18,22 @@ export const CubicleTarget = obj({
 });
 export type CubicleTarget = Static<typeof CubicleTarget>;
 
+/** Where a worker reaches a Cubicle Box: the server's relay socket and a ticket for it, never a key (TDD D15). */
+export const CubicleRelayTarget = obj({ socket: str({ min: 1 }), ticket: str({ min: 1 }), revision: int({ min: 0 }) });
+
+export type CubicleRelayTarget = Static<typeof CubicleRelayTarget>;
+
 /**
- * Worker-to-server contract: prepares the SSH target for a Cubicle Box that the session's agent
+ * Worker-to-server contract: hands out a relay ticket for a Cubicle Box that the session's agent
  * is authorized to Work on in `workspace`. Never exposes the Cubicle API key.
  */
 export const CubicleTargets = boxesPlugin.remote("targets", {
-	version: 1,
+	version: 2,
 	params: { workspace: WorkspaceId, machine: CubicleBoxId },
 	hostAddress: () => Server(),
 	admission: obj({}),
 	methods: {
-		target: method(undefined, CubicleTarget),
+		target: method(undefined, CubicleRelayTarget),
 	},
 });
 

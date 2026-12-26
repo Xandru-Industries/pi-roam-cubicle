@@ -114,6 +114,12 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 
 1. Start a paused chat Box from its Settings with **Start**, and choose **Pause** while it still reads starting. The page says "This Box is still starting. Try Pause again in a few seconds.", not "box … is starting".
 
+## Slice 40.1: a chat worker's connection reconnects only through the gate
+
+1. On a Pi signed in with **Connect Cubicle**, start a chat in the slice 20 project, ask the agent to run `hostname`, and keep the chat open. Open the chat Box's Settings and keep **Services** open too.
+2. Choose **Pause**. For 2 minutes, `GET https://api.cubicle.sh/v1/boxes/{id}` with the org API key reads `pausing`, then `paused`, never `running`. The plugin log may show the gate refusing reconnects ("is paused and nobody asked to wake it"); before this slice, the worker's ssh came back about 1 s after the pause and the Box read `running` about 8 s later.
+3. Send the chat another message asking for `hostname`. The Box wakes, and the agent answers with the Box's name.
+
 ## Slice 24.2: Try it on either transport
 
 1. On a Pi signed in with **Connect Cubicle**, open a running chat Box's Settings and run **Try it** with `echo early; sleep 40; echo late`. After about 30 seconds it shows **Exited with 124** and `early`, never `late`.
@@ -135,3 +141,9 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 1. On a Pi signed in with **Connect Cubicle**, open a running chat Box's page with no chat open. **Files** lists `/home/cubicle/repo`, and a terminal there prints the Box's name for `hostname`.
 2. On the Pi, `ls -la "${TMPDIR:-/tmp}"/cubicle-relay-*` shows a `drwx------` folder holding `relay.sock`, and `ps -ef | grep -- "serve --token"` shows the server's `ssh` running pi-env.
 3. Still with no chat open, choose **Start**, then **Stop** 4 seconds later; do it three times. Each time `GET https://api.cubicle.sh/v1/boxes/{id}` with the org API key reads `paused` for 2 minutes. Before this slice, one try in three woke the Box again.
+
+## Slice 40: workers reach Boxes only through the relay
+
+1. On a Pi signed in with **Connect Cubicle**, start a chat in the slice 20 project and ask the agent to run `hostname`. It answers with the Box's name.
+2. On the Pi, `ps -eo pid,ppid,args | grep -- "serve --token"` lists one `ssh` per channel, each a child of the Pi Roam server, none of a session worker; no worker's arguments name the gateway key file.
+3. With the chat open, choose **Start** on the chat Box's Settings, then **Stop** 4 seconds later; do it three times. Each time `GET https://api.cubicle.sh/v1/boxes/{id}` with the org API key reads `paused` for 2 minutes. Before this slice, one try in three woke the Box again.
