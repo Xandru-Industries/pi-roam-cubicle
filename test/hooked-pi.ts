@@ -1,7 +1,8 @@
-// The plugin staged as a Pi loads it, and a Pi signed in to Cubicle with one Box attached, for the Box hooks' tests.
+// The plugin staged as a Pi loads it, a stand-in plugin that registers a readiness check through the public
+// `contract.server`, and a Pi signed in to Cubicle with one Box attached, for the Box hooks' tests.
 
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readdir } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,6 +35,56 @@ export async function stagePlugin() {
 	}
 
 	return plugin;
+}
+
+/** Stages, beside `plugin`, a stand-in whose check `readyCheck` passes once `readyCommand` exits 0 on the Box. */
+export async function stageStandIn(
+	plugin: string,
+	{ readyCheck, readyCommand }: { readyCheck: string; readyCommand: string[] },
+) {
+	const standIn = `${plugin}-standin`;
+	const contract = join(standIn, "node_modules/@cubicle-hq/pi-roam-cubicle");
+
+	const manifest = {
+		name: "test.standin",
+		version: "1.0.0",
+		title: "Stand-in",
+		description: "Checks a Box",
+		icon: "cloud",
+	};
+
+	const dependencies = { "@cubicle-hq/pi-roam-cubicle": "1.1.1" };
+
+	await mkdir(join(contract, "src"), { recursive: true });
+	await mkdir(join(standIn, "src"));
+
+	for (const file of ["contract.ts", "contract.server.ts", "plugin.ts", "messages.ts"]) {
+		await cp(join(ROOT, "src", file), join(contract, "src", file));
+	}
+
+	await cp(join(ROOT, "package.json"), join(contract, "package.json"));
+	await writeFile(join(standIn, "plugin.json"), JSON.stringify({ ...manifest, requires: ["cubicle.boxes"] }));
+	await writeFile(
+		join(standIn, "package.json"),
+		JSON.stringify({ name: "test-standin", type: "module", dependencies }),
+	);
+	await writeFile(
+		join(standIn, "src/plugin.ts"),
+		'import { plugin } from "@earendil-works/pi-roam/v1"; plugin("test.standin");',
+	);
+	await writeFile(
+		join(standIn, "src/server.ts"),
+		`import { defineFacet } from "@earendil-works/pi-roam/v1";
+import { BoxReadiness } from "@cubicle-hq/pi-roam-cubicle/contract.server";
+export default defineFacet((_host, self) => {
+	self.contribute(BoxReadiness, [{
+		name: ${JSON.stringify(readyCheck)},
+		check: async (_box, run) => (await run(${JSON.stringify(readyCommand)})).exitCode === 0,
+	}]);
+});`,
+	);
+
+	return standIn;
 }
 
 /** Signs the Pi in with `apiKey` and attaches Cubicle Box `boxRef` at Pi; answers its machine. */
