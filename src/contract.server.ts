@@ -2,12 +2,12 @@
 // use would, waits until the caller's own readiness check passes, and holds a Box awake with a lease; `BoxReadiness` is
 // where a plugin registers that check. `BoxServices` and `BoxSecrets` run a plugin's services on chat Boxes with secrets
 // kept in tmpfs; `BoxSetupSteps`, `BoxCleanupPaths` and `BoxEgressHosts` shape the project snapshot and its allow-list.
-// `BoxEvents` hears of each Box made, restored or reset, and may stop a Box's delete. A plugin may run on or delete only a
-// Box it made, and keeps its own data per Box.
+// `BoxEvents` hears of each Box made, restored or reset, and may stop a Box's delete. A plugin may make Boxes no chat
+// owns, and run on or delete only a Box it made; it keeps its own data per Box.
 // Hook names avoid the five names Pi Roam reserves: then, release, granted, state and retry (R2.11).
 
 import { arr, int, method, nul, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
-import { CubicleBoxId } from "./contract.ts";
+import { CubicleBoxId, CubicleProjectId } from "./contract.ts";
 import { boxesPlugin } from "./plugin.ts";
 
 /** A Box as other plugins see it: its machine, its ID and name at Cubicle, and its state there. */
@@ -117,6 +117,11 @@ export const CubicleBoxHooks = boxesPlugin.local("hooks", {
 			obj({ box: CubicleBoxId, argv: arr(str()), timeoutSeconds: opt(int({ min: 1, max: 1800 })) }),
 			BoxCommandResult,
 		),
+		/**
+		 * Makes a Box in Pi from `project`'s snapshot, owned by the caller and by no chat; the same `key` answers the same
+		 * Box. It pauses and expires like any other (R2.22).
+		 */
+		makePoolBox: method(obj({ project: CubicleProjectId, key: str({ min: 1, max: 100 }) }), BoxView),
 		/** Deletes a Box the caller made, at Cubicle and in Pi Roam, once every `beforeDelete` passes; refuses any other. */
 		deleteBox: method(obj({ box: CubicleBoxId }), nul()),
 		/** The caller's own data for the Box, "" until it sets some; deleted with the Box's thing. */

@@ -2,13 +2,14 @@
 // would, and opens the agent's 5-minute window, so the loop doesn't pause the Box again at its next tick (R2.4). Their
 // readiness check runs through the BoxRunner, so it works on either transport (TDD D4). Their leases sit beside the
 // chats' tool call leases in CubicleAccess's clocks, named by the caller so the Box page shows who holds a Box awake.
-// Only a Box whose made record names the caller as owner may be run on or deleted (R2.23); the caller names itself, so
-// this guards against mistakes, not malice. Each caller's data for a Box goes when the Box's thing does.
+// A caller's pool Boxes live in Pi, and their made records name it as owner. Only a Box whose record does may be run on
+// or deleted (R2.23); the caller names itself, so this guards against mistakes, not malice. Each caller's data for a Box
+// goes when the Box's thing does.
 
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
-import { Things } from "@earendil-works/pi-roam/v1/server";
+import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal, type ThingId } from "@earendil-works/pi-roam/v1";
+import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { machineGone } from "@earendil-works/pi-roam/v1/server/environments";
 import {
 	BoxCleanupPaths,
@@ -22,7 +23,8 @@ import {
 	type BoxView,
 	CubicleBoxHooks,
 } from "../contract.server.ts";
-import type { CubicleBoxId } from "../contract.ts";
+import { CubicleBox, CubicleBoxId, type CubicleBoxInput } from "../contract.ts";
+import { fits } from "../shared/fits.ts";
 import { CubicleAccess } from "./access.ts";
 import { cubicleApi } from "./api.ts";
 import { boxView, unmade } from "./boxes.ts";
@@ -102,6 +104,32 @@ export function serveHooks(host: FacetHost<PiRoamPrincipal>): void {
 			await access.used({ machine: box, person: false }, ctx);
 		};
 
+		/** Makes a Box in Pi from `input`, made by thing `from` and owned by the caller, or answers the one an earlier call
+		 * made under the same key. */
+		const madeForCaller = async (
+			input: Extract<CubicleBoxInput, { key: string }>,
+			made: { name: string; from: ThingId },
+			ctx: Ctx,
+		) => {
+			const earlier = (await store.made.get(input.key, ctx))?.thing ?? "";
+			const { name, from } = made;
+			const by = { kind: "thing", thing: from } as const;
+			const workspace = await things.pi({}, ctx);
+
+			const box =
+				fits(CubicleBoxId, earlier) && earlier !== ""
+					? earlier
+					: (await makeThing(things, CubicleBox, { workspace, name, input, by }, ctx)).thing;
+
+			const record = await store.made.get(input.key, ctx);
+
+			if (record && record.owner !== caller) {
+				await store.setMade({ key: input.key, made: { ...record, owner: caller } }, ctx);
+			}
+
+			return viewOf(box, ctx);
+		};
+
 		return {
 			keepAwake: async ({ box, seconds }, ctx) => {
 				const lease = randomUUID();
@@ -151,6 +179,11 @@ export function serveHooks(host: FacetHost<PiRoamPrincipal>): void {
 				});
 
 				return view;
+			},
+			makePoolBox: async ({ project, key }, ctx) => {
+				const input = { mode: "snapshot", project, key: `pool-${caller}-${key}` } as const;
+
+				return madeForCaller(input, { name: `Pool Box of ${caller}`, from: project }, ctx);
 			},
 			run: async ({ box, argv, timeoutSeconds = commandSeconds }, ctx) => {
 				const { record } = await owned(box, ctx);
