@@ -61,6 +61,11 @@ export const RemoteBoxAction = obj({
 	]),
 });
 export type RemoteBoxAction = Static<typeof RemoteBoxAction>;
+
+/** A Box whose chat was deleted (PRD D7): when, and when the sweep deletes it as unused; "" until the loop sees it. */
+export const DeletedChatBox = obj({ id: str(), name: str(), chatDeletedAt: str(), deleteAfter: str() });
+
+export type DeletedChatBox = Static<typeof DeletedChatBox>;
 export const validBoxName = (name: string) => /^[a-z0-9][a-z0-9-]{0,62}$/.test(name);
 
 export const ProxyRule = obj({
@@ -134,6 +139,8 @@ export const CubicleAccount = boxesPlugin.thing("account", {
 		defaultBaseImage: BaseImage,
 		gatewayFingerprint: str(),
 		problem: union([Problem, nul()]),
+		/** Moves on every change to the Boxes this Pi made, such as a chat's deletion or Delete now. */
+		madeChanges: int(),
 	},
 	methods: {
 		authorizeSecrets: method(obj({}), ApprovalLink),
@@ -152,6 +159,9 @@ export const CubicleAccount = boxesPlugin.thing("account", {
 		listEnvironments: method(obj({}), arr(ProxyEnvironment)),
 		listRemoteBoxes: method(obj({}), arr(ListedRemoteBox)),
 		changeRemoteBox: method(RemoteBoxAction, nul()),
+		deletedChatBoxes: method(obj({}), arr(DeletedChatBox)),
+		/** Deletes the Box of a deleted chat now. */
+		deleteChatBox: method(obj({ id: str() }), nul()),
 		/** Clears the pinned SSH Gateway host keys so the next connection re-scans them. */
 		clearGatewayTrust: method(obj({}), nul()),
 	},
@@ -181,11 +191,14 @@ export const CubicleAccount = boxesPlugin.thing("account", {
 				"defaultBaseImage",
 				"gatewayFingerprint",
 				"problem",
+				"madeChanges",
 				"configure",
 				"disconnect",
 				"listEnvironments",
 				"listRemoteBoxes",
 				"changeRemoteBox",
+				"deletedChatBoxes",
+				"deleteChatBox",
 				"clearGatewayTrust",
 			],
 		},
