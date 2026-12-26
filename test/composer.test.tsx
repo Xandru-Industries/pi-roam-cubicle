@@ -168,6 +168,7 @@ async function composerOffItsBox({
 	const session = ids.session("chat");
 	const chatBox = ids.thing("chat-box", CubicleBox);
 	const onChatBox = { machine: chatBox, folder: ids.folder("/home/cubicle/repo") };
+	const chatsStandIn = { ...chats, toolStarted: unexpected, toolEnded: unexpected };
 	const thisDevice = { machine: ids.thing("this-device", Machine), folder: ids.folder("/home/me/project") };
 
 	const page = await pageStandIns(
@@ -206,7 +207,7 @@ async function composerOffItsBox({
 					archiveAgent: unexpected,
 				})),
 				chatBoxAt({ step: chatStep }),
-				{ serve: (host) => host.serve(CubicleChats, () => chats, { admit: () => constant(allow({})) }) },
+				{ serve: (host) => host.serve(CubicleChats, () => chatsStandIn, { admit: () => constant(allow({})) }) },
 				standIn(CubicleBox, ({ self }) => ({
 					status: constant("ready" as const),
 					boxName: () => constant("chat-box"),

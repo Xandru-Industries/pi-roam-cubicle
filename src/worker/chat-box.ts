@@ -1,7 +1,9 @@
 // The Box-per-chat project's part in each chat below it (TDD D1 to D3, D20). Before every model request it has the
 // server ensure the chat's Box, then moves the conversation there. Until the conversation sits on its Box, every tool
-// call is refused with the reason, and a prompt section tells the agent which Box it works on.
+// call is refused with the reason, and a prompt section tells the agent which Box it works on. A tool call that runs
+// holds the Box awake, renewed every minute until it ends (TDD D7).
 
+import type { Context } from "@earendil-works/pi-roam/v1";
 import { contribute, type FacetHost, type PiRoamPrincipal, reportError, withTicks } from "@earendil-works/pi-roam/v1";
 import { type ConversationKey, conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { chord, GenerationTask, hook, section, ToolTask } from "@earendil-works/pi-roam/v1/worker";
@@ -31,6 +33,9 @@ export function refusal({ at, location }: { at: ChatBoxStep | undefined; locatio
 	return undefined;
 }
 
+/** How often a running tool call renews its hold on the chat's Box; the hold lapses 3 minutes after the last. */
+const renewMs = 60_000;
+
 /** What the agent is told about its Box before each request. */
 export function boxSection(at: ChatBoxStep | undefined): string {
 	if (at?.step !== "ready") {
@@ -51,6 +56,8 @@ export function chatBoxPart(
 	host: FacetHost<PiRoamPrincipal>,
 ): (conversation: ConversationKey) => CubicleBoxId | undefined {
 	const steps = new Map<ConversationKey, ChatBoxStep>();
+	/** Each running tool call's renewal timer, by call ID. */
+	const renewals = new Map<string, ReturnType<typeof setInterval>>();
 
 	contribute(host, boxesPlugin.id("chat-box"), (self) => {
 		const harness = self.registry(SessionHarness);
@@ -70,6 +77,13 @@ export function chatBoxPart(
 			}
 
 			const workspace = objects.here.info.value.workspace;
+
+			const tell = (what: "toolStarted" | "toolEnded", call: string, context: Context) =>
+				chord(async (ctx) => {
+					const chats = await ctx.get(CubicleChats, { workspace, project: nearest.thing });
+					await chats[what]({ call }, ctx);
+				}, context).catch((error) => reportError(`cubicle: ${what} on the chat's Box`, error, context));
+
 			const beforeRequest = hook(GenerationTask, {
 				// Never throws: Pi Roam skips a hook that throws and runs the request where the chat is (R1.8).
 				beforeRequest: async (request, api, context) => {
@@ -112,13 +126,39 @@ export function chatBoxPart(
 			});
 
 			// Every tool, not only machine tools, so no list of tools can go stale (TDD D2).
-			const beforeTool = hook(ToolTask, {
-				beforeTool: async (_call, api, context) => {
+			const toolHooks = hook(ToolTask, {
+				beforeTool: async (call, api, context) => {
 					const conversation = conversationKey(api.conversationId);
 					const location = await harness.value?.location(conversation, context);
 					const block = refusal({ at: steps.get(conversation), location });
 
-					return block === undefined ? undefined : { block };
+					if (block !== undefined) {
+						return { block };
+					}
+
+					// Every wake runs the gate again, so a call already holding the Box keeps its one timer.
+					if (!renewals.has(call.id)) {
+						renewals.set(
+							call.id,
+							setInterval(() => void tell("toolStarted", call.id, context), renewMs),
+						);
+						await tell("toolStarted", call.id, context);
+					}
+
+					return undefined;
+				},
+				afterTool: async (call, _result, _api, context) => {
+					const timer = renewals.get(call.id);
+
+					if (timer === undefined) {
+						return undefined;
+					}
+
+					clearInterval(timer);
+					renewals.delete(call.id);
+					await tell("toolEnded", call.id, context);
+
+					return undefined;
 				},
 			});
 
@@ -126,7 +166,7 @@ export function chatBoxPart(
 				boxSection(steps.get(conversationKey(conversationId))),
 			);
 
-			return { hooks: [beforeRequest, beforeTool], prompt: [prompt], again };
+			return { hooks: [beforeRequest, toolHooks], prompt: [prompt], again };
 		});
 	});
 

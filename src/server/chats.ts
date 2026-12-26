@@ -82,7 +82,8 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 			const setStep = (at: Partial<ChatStep>, ctx: Ctx) =>
 				steps.set({ session, at: { ...noStep(), project, ...at } }, ctx);
 
-			async function ensure(ctx: Ctx<PiRoamPrincipal>) {
+			/** The chat's latest make attempt, its record, and the CubicleBox thing it names, "" before there is one. */
+			async function latest(ctx: Ctx<PiRoamPrincipal>) {
 				// Every attempt keeps its record, a failed one too, so the latest is the last before a gap.
 				const recordOf = (attempt: number) => store.made.get(`chat-${session}-${attempt}`, ctx);
 				let attempt = 0;
@@ -98,6 +99,12 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 				if (!fits(CubicleBoxId, machine)) {
 					throw new Error(`cubicle: chat ${session}'s made record names no CubicleBox thing`);
 				}
+
+				return { attempt, record, machine };
+			}
+
+			async function ensure(ctx: Ctx<PiRoamPrincipal>) {
+				const { attempt, record, machine } = await latest(ctx);
 
 				if (machine !== "" && (await store.boxes.get(machine, ctx))?.boxId) {
 					// The move connects first, so a paused Box wakes before it (R2.6); the chat's request is the wake intent.
@@ -126,6 +133,17 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 				}
 			}
 
+			/** Holds the chat's Box awake for tool call `call` while `held`; the worker renews it every minute. */
+			async function hold({ call, held }: { call: string; held: boolean }, ctx: Ctx<PiRoamPrincipal>) {
+				const { machine } = await latest(ctx);
+
+				if (machine !== "") {
+					await access.hold({ machine, lease: `${session}/${call}`, held }, ctx);
+				}
+
+				return null;
+			}
+
 			return {
 				ensure: ({ by }, ctx) => {
 					const run = async () => {
@@ -152,6 +170,8 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 				},
 				moved: ({ failure }, ctx) =>
 					setStep(failure === undefined ? { step: "ready" } : { step: "failed", reason: failure }, ctx),
+				toolStarted: ({ call }, ctx) => hold({ call, held: true }, ctx),
+				toolEnded: ({ call }, ctx) => hold({ call, held: false }, ctx),
 			};
 		},
 		{ admit: admitChat },
