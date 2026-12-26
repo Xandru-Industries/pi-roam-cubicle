@@ -50,6 +50,10 @@ export const messages = boxesPlugin.messages({
 		tickEdit: "Manage Box",
 		tickPreviewRead: "View live preview",
 		tickPreviewEdit: "Navigate live preview",
+		projectTitle: "Box-per-chat project",
+		tickProjectChat: "Read the project's Box settings",
+		tickProjectRead: "View project settings",
+		tickProjectEdit: "Change project settings",
 
 		// Account settings
 		controllerUrl: "Controller URL",

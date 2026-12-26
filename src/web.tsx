@@ -1,9 +1,9 @@
-// Web facet of `cubicle.boxes`: registers `CubicleAccount` and `CubicleBox` pages and translations.
+// Web facet of `cubicle.boxes`: registers `CubicleAccount`, `CubicleBox` and `CubicleProject` pages and translations.
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { Components, ComputerIcon, componentOf, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { ComposerFooterView, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
-import { CubicleAccount, CubicleBox, CubiclePreview, CubiclePreviewView } from "./contract.ts";
+import { CubicleAccount, CubicleBox, CubiclePreview, CubiclePreviewView, CubicleProject } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { AccountSettings } from "./web/account-settings.tsx";
 import { BoxMake } from "./web/box-make.tsx";
@@ -31,6 +31,12 @@ export default defineFacet((_host, self) => {
 		configuration: true,
 		make: { component: BoxMake },
 		settings: { component: BoxSettings },
+	});
+	thingPage(self, CubicleProject, {
+		title: messages.message("projectTitle"),
+		icon: CubicleLogo,
+		views: [],
+		configuration: true,
 	});
 	thingPage(self, CubiclePreview, {
 		title: messages.message("previewTitle"),

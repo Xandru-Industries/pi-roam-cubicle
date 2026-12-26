@@ -1,5 +1,5 @@
 // Server facet of `cubicle.boxes`:
-// serves the store, coordinator, CubicleAccount & CubicleBox kinds, worker targets,
+// serves the store, coordinator, CubicleAccount, CubicleBox & CubicleProject kinds, worker targets,
 // `MachineHosts` connector (SSH Gateway + pi-env), and `ForwardCarriers` (Cubicle Previews).
 
 import { join } from "node:path";
@@ -15,6 +15,7 @@ import { apiEndpoint } from "./server/client.ts";
 import { cubicleConnector } from "./server/connector.ts";
 import { serveCubicleForwards } from "./server/forwards.ts";
 import { servePreview } from "./server/preview.ts";
+import { serveProject } from "./server/project.ts";
 import { serveStore } from "./server/store.ts";
 import { serveTargets } from "./server/targets.ts";
 
@@ -36,6 +37,7 @@ export function cubicleServer(hooks?: AccessHooks) {
 		serveAccount(host);
 		serveBox(host);
 		servePreview(host);
+		serveProject(host);
 		serveTargets(host);
 		contribute(host, boxesPlugin.id("preview-csp"), (self) => {
 			const endpoint = apiEndpoint(join(self.registry(ServerRuntime).value.dataDir, "cubicle"));
