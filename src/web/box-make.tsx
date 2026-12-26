@@ -16,7 +16,7 @@ import {
 import { useId, useRef, useState } from "react";
 import { type BaseImage, type BoxSize, CubicleBox, type CubicleBoxInput } from "../contract.ts";
 import { messages } from "../messages.ts";
-import { BoxOptionRows, defaultImageId } from "./box-components.tsx";
+import { BoxOptionRows, defaultImageId, useBoxOptions } from "./box-components.tsx";
 import styles from "./cubicle.module.css";
 import { CubicleLogo } from "./cubicle-logo.tsx";
 import { EnvironmentPicker, useAccountManager } from "./environment-picker.tsx";
@@ -30,6 +30,7 @@ export function BoxMake({
 }: MakeProps<CubicleBoxInput> & { initialName?: string }) {
 	const { t } = useMessages(messages);
 	const manage = useAccountManager(workspace);
+	const options = useBoxOptions(manage);
 	const defaultSize = useWatch(manage?.defaultSize);
 	const storedImage = useWatch(manage?.defaultBaseImage);
 	const defaultImage = storedImage === "" ? defaultImageId : storedImage;
@@ -85,6 +86,7 @@ export function BoxMake({
 						</td>
 					</tr>
 					<BoxOptionRows
+						options={options}
 						inherit={defaultSize === undefined || defaultImage === undefined}
 						size={size || defaultSize || ""}
 						image={baseImage || defaultImage || ""}
