@@ -6,7 +6,7 @@ import { Cubicle } from "@cubicle-hq/sdk";
 import type { ProjectBuild } from "../src/contract.ts";
 import { buildProject } from "../src/server/project.ts";
 import { commandsRunner } from "../src/server/runner.ts";
-import { type FakeBox, type FakeSnapshot, fakeCubicle } from "./fake-cubicle.ts";
+import { type FakeBox, type FakeSnapshot, fakeCubicle, setupUnit } from "./fake-cubicle.ts";
 
 const org = "acme";
 
@@ -23,14 +23,27 @@ const notBuilt: ProjectBuild = { phase: "idle", id: "", builder: "", snapshot: "
 // Polls and retries every 10 ms, so a refused delete doesn't wait the build's 4 s.
 const fastMs = 10;
 
+/** A builder the build made before a restart; its ID is a UUID, since the SDK reads any other as a Box name. */
+const runningBuilder = (): FakeBox => ({
+	id: "11111111-1111-4111-8111-111111111111",
+	name: "builder",
+	size: "small",
+	state: "running",
+});
+
+const clonesHelloWorldAtMaster = /set -- 'octocat\/Hello-World' 'master'\n/;
+
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
 afterEach(() => cubicle?.close());
 
-type BuildSetup = { build: ProjectBuild; snapshot?: string } & Omit<Parameters<typeof fakeCubicle>[0], "connection">;
+type BuildSetup = { build: ProjectBuild; snapshot?: string; setup?: ReturnType<typeof setupUnit> } & Omit<
+	Parameters<typeof fakeCubicle>[0],
+	"connection"
+>;
 
 /** Runs Hello World's `build` against a fake holding the rest of the setup; returns the fake and what was saved. */
-async function built({ build, snapshot = "", ...fake }: BuildSetup) {
-	cubicle = await fakeCubicle({ connection, ...fake });
+async function built({ build, snapshot = "", setup = setupUnit(), ...fake }: BuildSetup) {
+	cubicle = await fakeCubicle({ connection, stdoutOf: setup.stdoutOf, ...fake });
 	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org, pollIntervalMs: fastMs });
 	const saved = { build, snapshot };
 
@@ -39,24 +52,15 @@ async function built({ build, snapshot = "", ...fake }: BuildSetup) {
 	};
 
 	const project = helloWorld;
-	const runner = commandsRunner(client);
-	await buildProject({
-		client,
-		runner,
-		project,
-		build,
-		snapshot,
-		save,
-		labels: {},
-		name: snapshotName,
-		retryMs: fastMs,
-	});
-	return { fake: cubicle, saved };
+	const sameForEveryBuild = { labels: {}, name: snapshotName, runner: commandsRunner(client), pollMs: fastMs };
+	await buildProject({ client, project, build, snapshot, save, ...sameForEveryBuild, retryMs: fastMs });
+
+	return { fake: cubicle, saved, setup };
 }
 
 test("given a new build whose builder delete is refused twice while uploading, it ends ready on a new disk-only snapshot with the builder and old snapshot gone", async () => {
 	const previous: FakeSnapshot = { id: "snapshot-before", name: snapshotName, includeMemory: false };
-	const { fake, saved } = await built({
+	const { fake, saved, setup } = await built({
 		build: { ...notBuilt, phase: "making", id: buildId },
 		snapshot: previous.id,
 		snapshots: [previous],
@@ -64,20 +68,14 @@ test("given a new build whose builder delete is refused twice while uploading, i
 	});
 
 	assert.equal(fake.made.length, 1);
-	assert.deepEqual(fake.commands[0]?.slice(-2), [helloWorld.repo, helloWorld.branch]);
+	assert.match(setup.starts[0]?.join(" ") ?? "", clonesHelloWorldAtMaster);
 	assert.deepEqual(fake.boxes, []);
 	assert.deepEqual(fake.snapshots, [{ id: saved.snapshot, name: snapshotName, includeMemory: false }]);
 	assert.equal(saved.build.phase, "ready");
 });
 
 test("given a build cut off after setup, the rerun makes no Box, runs nothing and snapshots the same builder", async () => {
-	// A UUID, since the SDK reads any other reference as a Box name in the org.
-	const builder: FakeBox = {
-		id: "11111111-1111-4111-8111-111111111111",
-		name: "builder",
-		size: "small",
-		state: "running",
-	};
+	const builder = runningBuilder();
 	const cutOffAfterSetup: ProjectBuild = { ...notBuilt, phase: "snapshotting", id: buildId, builder: builder.id };
 	const { fake, saved } = await built({ build: cutOffAfterSetup, boxes: [builder] });
 
@@ -85,4 +83,25 @@ test("given a build cut off after setup, the rerun makes no Box, runs nothing an
 	assert.deepEqual(fake.boxes, []);
 	assert.deepEqual(fake.snapshots, [{ id: saved.snapshot, name: snapshotName, includeMemory: false }]);
 	assert.equal(saved.build.phase, "ready");
+});
+test("given a rerun that finds the setup unit started before a restart, it reads that unit's journal and starts no second setup", async () => {
+	const setupOutput = "installed 12 packages\n";
+	const setup = setupUnit({ startedBefore: true, log: setupOutput });
+	const builder = runningBuilder();
+	const cutOffInSetup: ProjectBuild = { ...notBuilt, phase: "setup", id: buildId, builder: builder.id };
+	const { saved } = await built({ build: cutOffInSetup, boxes: [builder], setup });
+
+	assert.deepEqual(setup.starts, []);
+	assert.equal(saved.build.log, setupOutput);
+	assert.equal(saved.build.phase, "ready");
+});
+
+test("given a setup still running after two reads, the build takes no snapshot until it ends", async () => {
+	const setup = setupUnit({ running: true });
+	const building = built({ build: { ...notBuilt, phase: "making", id: buildId }, setup });
+	await setup.readTwiceRunning;
+
+	assert.deepEqual(cubicle?.snapshots, []);
+	setup.end();
+	assert.equal((await building).saved.build.phase, "ready");
 });

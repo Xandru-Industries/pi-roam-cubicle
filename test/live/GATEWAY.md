@@ -21,3 +21,9 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 1. On the Box-per-chat project's Settings, turn on **Give each chat its own Box**, pick **Small** and **Debian server**, and type a repository and branch, leaving each field. **Project snapshot** says **Not built yet**.
 2. Reload the page, then restart the Pi. Every value, the switch included, is as you left it.
 3. As a person with Viewer in that place, open the same Settings. The values show with no fields, and the switch doesn't turn.
+
+## Slice 6.3: setup runs in its own unit, and a restart re-attaches
+
+1. On a Pi signed in with **Connect Cubicle**, point a project at a repo whose `.agents/setup` is `echo run >> /home/cubicle/setup-runs; sleep 90`, and choose **Build**. The page reads **Cloning and running .agents/setup…**.
+2. Within those 90 seconds, restart the Pi. Once it's back, the page reads **Cloning and running .agents/setup…** again, then **Ready**.
+3. Start a chat in the project and ask the agent to run `cat /home/cubicle/setup-runs`. It prints one `run` line: setup ran once.

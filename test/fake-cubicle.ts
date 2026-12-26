@@ -38,6 +38,8 @@ type FakeOptions = {
 	deletesRefusedWhileUploading?: number;
 	/** Runs each command on this machine, ending it as timed out after its `timeoutSeconds`. */
 	runCommands?: boolean;
+	/** What each command prints, by its argv; "" when it isn't given. */
+	stdoutOf?: (argv: string[]) => string;
 };
 
 /** Starts the fake on a free local port, answering for one application key with `connection`. */
@@ -155,8 +157,9 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		if (box && method === "POST" && action === "commands") {
 			const { argv } = JSON.parse(await text(req));
 			commands.push(argv);
+			const stdout = options.stdoutOf?.(argv) ?? "";
 
-			return json(200, { id: randomUUID(), argv, state: "complete", exitCode: 0, stdout: "", stderr: "" });
+			return json(200, { id: randomUUID(), argv, state: "complete", exitCode: 0, stdout, stderr: "" });
 		}
 
 		if (box && method === "POST" && action === "snapshots") {
@@ -213,4 +216,56 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			});
 		},
 	};
+}
+
+type FakeSetupUnit = { exitStatus?: number; log?: string; head?: string; running?: boolean; startedBefore?: boolean };
+
+/**
+ * A build's setup unit on the fake's builder, as `stdoutOf` answers for it: not there until the build starts it (or
+ * `startedBefore`), then running until `end()` when `running`, then ended with `exitStatus`, journal `log` and `head`.
+ * `readTwiceRunning` settles once the build has read the unit running twice, so it waited between reads.
+ */
+export function setupUnit({
+	exitStatus = 0,
+	log = "",
+	head = "",
+	running = false,
+	startedBefore = false,
+}: FakeSetupUnit = {}) {
+	const starts: string[][] = [];
+	const started = Promise.withResolvers<void>();
+	const readTwiceRunning = Promise.withResolvers<void>();
+	let ended = !running;
+	let runningReads = 0;
+
+	const stdoutOf = (argv: string[]) => {
+		const command = argv.join(" ");
+
+		if (command.includes("systemd-run")) {
+			starts.push(argv);
+			started.resolve();
+		}
+
+		if (!command.includes("systemctl show")) {
+			return "";
+		}
+
+		const loaded = startedBefore || starts.length > 0;
+		const ends = exitStatus === 0 ? ["active", "exited"] : ["failed", "failed"];
+		const [active, sub] = !loaded ? ["inactive", "dead"] : ended ? ends : ["active", "running"];
+
+		if (sub === "running" && ++runningReads === 2) {
+			readTwiceRunning.resolve();
+		}
+
+		const state = `LoadState=${loaded ? "loaded" : "not-found"}\nActiveState=${active}\nSubState=${sub}`;
+
+		return `${state}\nResult=${exitStatus === 0 ? "success" : "exit-code"}\nExecMainStatus=${exitStatus}\nHead=${head}\n${log}`;
+	};
+
+	const end = () => {
+		ended = true;
+	};
+
+	return { stdoutOf, starts, started: started.promise, readTwiceRunning: readTwiceRunning.promise, end };
 }

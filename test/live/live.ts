@@ -1,7 +1,7 @@
-// Shared setup for the live suite: one Cubicle client from an org API key, and cleanup of the Boxes this run made.
+// Shared setup for the live suite: one Cubicle client from an org API key, and cleanup of what this run made.
 
 import { after } from "node:test";
-import { type BoxInfo, Cubicle } from "@cubicle-hq/sdk";
+import { type BoxInfo, Cubicle, type Snapshot } from "@cubicle-hq/sdk";
 import { apiEndpoint } from "../../src/server/client.ts";
 import { commandsRunner } from "../../src/server/runner.ts";
 
@@ -39,8 +39,22 @@ export async function liveBoxes() {
 	return left;
 }
 
+/** Snapshots this run made: snapshots carry no labels, so the suite names each one `liveRun`. */
+export async function liveSnapshots() {
+	const left: Snapshot[] = [];
+
+	for await (const snapshot of cubicle.snapshots.list()) {
+		if (snapshot.name === liveRun) {
+			left.push(snapshot);
+		}
+	}
+
+	return left;
+}
+
 after(async () => {
 	const left = await liveBoxes();
 
 	await Promise.all(left.map((box) => cubicle.boxes.delete(box.id)));
+	await Promise.all((await liveSnapshots()).map((snapshot) => cubicle.snapshots.delete(snapshot.id)));
 });

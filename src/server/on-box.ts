@@ -8,3 +8,55 @@ export async function run(runner: BoxRunner, boxId: string, argv: string[], time
 
 	return { exitCode, log: stdout + stderr };
 }
+
+// Run as root: the setup script goes in /run, which no disk snapshot keeps, and runs as `cubicle` in its own unit. The
+// unit outlives this command and any SSH connection, and stays once it ends, so its result can still be read (TDD D10).
+const startSetupUnit = `printf %s "$2" > "/run/$1.sh"
+systemd-run --quiet --unit "$1" --uid cubicle -p Type=exec -p RemainAfterExit=yes -p RuntimeMaxSec="$3" /bin/sh "/run/$1.sh"`;
+
+/** Starts `script` in unit `unit` on Box `boxId` and returns once it runs; the unit stops it after `limitSeconds`. */
+export async function startSetup(runner: BoxRunner, boxId: string, unit: string, script: string, limitSeconds: number) {
+	const argv = ["sudo", "sh", "-ec", startSetupUnit, "sh", unit, script, String(limitSeconds)];
+	const { exitCode, log } = await run(runner, boxId, argv, 30);
+
+	if (exitCode !== 0) {
+		throw new Error(`Starting the setup failed: ${log}`);
+	}
+}
+
+// Run as root, for the journal: five name=value lines of the unit's state, in systemd's order, then the commit the
+// clone printed as a sixth, then the end of the unit's journal.
+const readSetupUnit = `systemctl show -p LoadState -p ActiveState -p SubState -p Result -p ExecMainStatus "$1"
+echo "Head=$(journalctl -q -u "$1" -o cat --no-pager | sed -n 's/^Head: //p' | head -n 1)"
+journalctl -q -u "$1" -o cat --no-pager -n 200`;
+
+const stateLines = 6;
+
+/** Whether the setup in unit `unit` on Box `boxId` started, runs or passed, and what it printed. */
+export async function setupState(runner: BoxRunner, boxId: string, unit: string) {
+	const { exitCode, log } = await run(runner, boxId, ["sudo", "sh", "-ec", readSetupUnit, "sh", unit], 30);
+
+	if (exitCode !== 0) {
+		throw new Error(`Reading the setup's state failed: ${log}`);
+	}
+
+	const lines = log.split("\n");
+
+	const nameAndValue = (line: string): [string, string] => [
+		line.slice(0, line.indexOf("=")),
+		line.slice(line.indexOf("=") + 1),
+	];
+
+	const state = new Map(lines.slice(0, stateLines).map(nameAndValue));
+
+	return {
+		started: state.get("LoadState") === "loaded",
+		running: state.get("ActiveState") === "activating" || state.get("SubState") === "running",
+		/** With RemainAfterExit, a setup that exited 0 stays active; any other end leaves it failed. */
+		passed: state.get("ActiveState") === "active",
+		exitCode: Number(state.get("ExecMainStatus")),
+		timedOut: state.get("Result") === "timeout",
+		head: state.get("Head") ?? "",
+		log: lines.slice(stateLines).join("\n"),
+	};
+}

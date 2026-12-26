@@ -1,12 +1,13 @@
 // `CubicleProject` kind on the server: a Box-per-chat project's settings, kept in the store so they survive a restart,
 // and the build of its project snapshot (TDD D10). Not the Environments that `projects.ts` publishes.
 
+import { setTimeout as sleep } from "node:timers/promises";
 import { type FacetHost, lit, obj, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { CubicleProject, type ProjectBuild, type ProjectSettings } from "../contract.ts";
 import { fits } from "../shared/fits.ts";
 import type { CubicleClient } from "./client.ts";
-import { run } from "./on-box.ts";
+import { setupState, startSetup } from "./on-box.ts";
 import type { BoxRunner } from "./runner.ts";
 import { CubicleStore } from "./store.ts";
 
@@ -42,6 +43,9 @@ git clone --depth 1 \${2:+--branch "$2"} "https://github.com/$1.git" ${repoFolde
 cd ${repoFolder}
 if [ -e .agents/setup ]; then chmod +x .agents/setup; ./.agents/setup; fi`;
 
+/** `word` as one shell word, in single quotes. */
+const shellWord = (word: string) => `'${word.replaceAll("'", "'\\''")}'`;
+
 /** What a build needs: what to build, the build so far, where to save each phase, and how to label and name. */
 export type BuildJob = {
 	client: CubicleClient;
@@ -57,11 +61,14 @@ export type BuildJob = {
 	name: string;
 	/** How long to wait between tries to delete the builder while Cubicle still uploads its snapshot (R1.18). */
 	retryMs?: number;
+	/** How long to wait between reads of the running setup. */
+	pollMs?: number;
 };
 
 /** Runs `build` from its saved phase until it is ready or failed, so a build a restart cut off carries on. */
 export async function buildProject(job: BuildJob) {
 	const { client, runner, project, snapshot, save, labels, name, retryMs = 4000 } = job;
+	const { pollMs = 5000 } = job;
 	let { build } = job;
 	const step = (change: Partial<ProjectBuild>, newSnapshot?: string) => {
 		build = { ...build, ...change };
@@ -76,10 +83,40 @@ export async function buildProject(job: BuildJob) {
 				const builder = await client.boxes.create(params, { idempotencyKey: `pi-roam-build-${build.id}` });
 				await step({ phase: "setup", builder: builder.id });
 			} else if (build.phase === "setup") {
-				const setup = ["sh", "-c", cloneAndSetup, "sh", project.repo, project.branch];
-				const { exitCode, log } = await run(runner, build.builder, setup, setupLimitSeconds);
-				await step({ log: log.slice(-logLimit) });
-				if (exitCode !== 0) throw new Error(`Setup exited with code ${exitCode}.`);
+				const unit = `cubicle-pi-setup-${build.id}.service`;
+				const read = () => setupState(runner, build.builder, unit);
+				let setup = await read();
+
+				// A rerun after a Pi restart finds the unit it started, and reads it instead of running setup twice.
+				if (!setup.started) {
+					const script = [`set -- ${shellWord(project.repo)} ${shellWord(project.branch)}`, cloneAndSetup].join(
+						"\n",
+					);
+					await startSetup(runner, build.builder, unit, script, setupLimitSeconds);
+					setup = await read();
+				}
+
+				// While setup runs, the build log follows the unit's journal.
+				for (;;) {
+					const log = setup.log.slice(-logLimit);
+
+					if (log !== build.log) {
+						await step({ log });
+					}
+
+					if (!setup.running) {
+						break;
+					}
+
+					await sleep(pollMs);
+					setup = await read();
+				}
+
+				if (!setup.passed) {
+					const limit = `Setup ran past ${setupLimitSeconds / 60} minutes.`;
+					throw new Error(setup.timedOut ? limit : `Setup exited with code ${setup.exitCode}.`);
+				}
+
 				await step({ phase: "snapshotting" });
 			} else if (build.phase === "snapshotting") {
 				const options = { includeMemory: false, idempotencyKey: `pi-roam-snapshot-${build.id}` };
