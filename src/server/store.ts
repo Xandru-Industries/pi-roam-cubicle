@@ -1,6 +1,7 @@
 // Durable Chord document store for Cubicle account settings, registered Cubicle Boxes and Box-per-chat projects.
 // Never stores the Cubicle API key itself—only its opaque `pi.secrets` token.
 
+import { randomUUID } from "node:crypto";
 import {
 	arr,
 	type FacetHost,
@@ -25,6 +26,7 @@ import {
 	ProjectSettings,
 } from "../contract.ts";
 import { boxesPlugin } from "../plugin.ts";
+import { fits } from "../shared/fits.ts";
 
 export const ManagedIdentity = obj({
 	writer: opt(obj({ token: str(), expiresAt: str() })),
@@ -163,12 +165,25 @@ const Projects = boxesPlugin.document("projects", {
 	checkpointWhen: () => true,
 });
 
+/** `installId` names this Pi on the Boxes it makes; "" until `CubicleStore.installId` first reads it. */
+const StoredMeta = obj({ activeAccount: str(), installId: str() });
+
+/** What meta v1 held: only the active account. */
+const MetaV1 = obj({ activeAccount: str() });
+
 const Meta = boxesPlugin.document("meta", {
-	schema: obj({ activeAccount: str() }),
-	version: 1,
+	schema: StoredMeta,
+	version: 2,
+	migrate(old, from) {
+		if (from !== 1 || !fits(MetaV1, old)) {
+			throw new Error("Unsupported Cubicle meta version");
+		}
+
+		return { ...old, installId: "" };
+	},
 	keyed: true,
 	persist: true,
-	initial: () => ({ activeAccount: "" }),
+	initial: () => ({ activeAccount: "", installId: "" }),
 	checkpointWhen: () => true,
 });
 
@@ -177,11 +192,12 @@ export const CubicleStore = boxesPlugin.local("store", {
 	version: 2,
 	params: {},
 	members: {
-		meta: keyed(obj({ activeAccount: str() })),
+		meta: keyed(StoredMeta),
 		accounts: keyed(StoredAccount),
 		boxes: keyed(StoredBox),
 		previews: keyed(StoredPreview),
 		projects: keyed(ProjectSettings),
+		installId: method(obj({}), str()),
 		setActiveAccount: method(obj({ account: str() }), nul()),
 		setAccount: method(obj({ thing: CubicleAccountId, account: StoredAccount }), nul()),
 		clearAccount: method(obj({ thing: CubicleAccountId }), nul()),
@@ -209,6 +225,18 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			boxes,
 			previews,
 			projects,
+			installId: (_args, ctx) =>
+				meta.change(
+					"default",
+					(draft) => {
+						if (draft.installId === "") {
+							draft.installId = randomUUID();
+						}
+
+						return draft.installId;
+					},
+					ctx,
+				),
 			setActiveAccount: async ({ account }, ctx) => {
 				await meta.change(
 					"default",
