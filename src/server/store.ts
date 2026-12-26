@@ -22,6 +22,7 @@ import {
 	CubicleBoxId,
 	CubiclePreviewId,
 	CubicleProjectId,
+	ProjectBuild,
 	ProjectChange,
 	ProjectSettings,
 } from "../contract.ts";
@@ -149,9 +150,20 @@ const Previews = boxesPlugin.document("previews", {
 	checkpointWhen: () => true,
 });
 
+const notBuilt = (): Pick<ProjectSettings, "snapshot" | "build"> => ({
+	snapshot: "",
+	build: { phase: "idle", id: "", builder: "", snapshot: "", log: "" },
+});
+
 const Projects = boxesPlugin.document("projects", {
 	schema: ProjectSettings,
-	version: 1,
+	version: 2,
+	migrate(old, from) {
+		if (from !== 1) throw new Error("Unsupported Cubicle project version");
+
+		// SAFETY: v1 held the settings without a snapshot or build; Chord checks the result against v2.
+		return { ...(old as Omit<ProjectSettings, "snapshot" | "build">), ...notBuilt() };
+	},
 	keyed: true,
 	persist: true,
 	initial: (): ProjectSettings => ({
@@ -161,6 +173,7 @@ const Projects = boxesPlugin.document("projects", {
 		image: "debian-cloud",
 		perChat: false,
 		environment: "",
+		...notBuilt(),
 	}),
 	checkpointWhen: () => true,
 });
@@ -189,7 +202,7 @@ const Meta = boxesPlugin.document("meta", {
 
 /** Local store contract served on the Pi Roam server. */
 export const CubicleStore = boxesPlugin.local("store", {
-	version: 2,
+	version: 3,
 	params: {},
 	members: {
 		meta: keyed(StoredMeta),
@@ -208,6 +221,7 @@ export const CubicleStore = boxesPlugin.local("store", {
 		clearPreview: method(obj({ thing: CubiclePreviewId }), nul()),
 		setProject: method(obj({ thing: CubicleProjectId, change: ProjectChange }), nul()),
 		clearProject: method(obj({ thing: CubicleProjectId }), nul()),
+		setBuild: method(obj({ thing: CubicleProjectId, build: ProjectBuild, snapshot: opt(str()) }), nul()),
 	},
 });
 
@@ -333,6 +347,21 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			},
 			clearProject: async ({ thing }, ctx) => {
 				await projects.retire(thing, ctx);
+
+				return null;
+			},
+			setBuild: async ({ thing, build, snapshot }, ctx) => {
+				await projects.change(
+					thing,
+					(draft) => {
+						draft.build = build;
+
+						if (snapshot !== undefined) {
+							draft.snapshot = snapshot;
+						}
+					},
+					ctx,
+				);
 
 				return null;
 			},

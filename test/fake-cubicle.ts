@@ -208,6 +208,9 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		commands,
 		files,
 		deviceScopes,
+		refuseDeletes(count: number) {
+			deletesToRefuse = count;
+		},
 		close() {
 			server.closeAllConnections();
 

@@ -3,6 +3,7 @@
 
 import { Input } from "@earendil-works/elanor-react";
 import {
+	ActionRow,
 	ErrorLine,
 	PickRow,
 	RowHeading,
@@ -32,6 +33,8 @@ export function ProjectSettingsPart({
 }: ThingSettingsProps<typeof CubicleProject, typeof PROJECT_READ>) {
 	const { t } = useMessages(messages);
 	const { settings } = held.data;
+	const { phase, log } = settings.build;
+	const building = !["idle", "ready", "failed"].includes(phase);
 	const edit = readOnly ? undefined : held.can.edit;
 	const action = useAction(held);
 	const save = edit && ((change: ProjectChange) => void action.overlap((ctx) => edit.change(change, ctx)));
@@ -72,9 +75,20 @@ export function ProjectSettingsPart({
 			</RowList>
 			<RowHeading>{t("projectSnapshotHeading")}</RowHeading>
 			<RowList>
-				<ValueRow label={t("projectSnapshotStatus")} description={t("projectSnapshotHint")} value={t("notBuilt")} />
+				<ValueRow
+					label={t("projectSnapshotStatus")}
+					description={t("projectSnapshotHint")}
+					value={building || !settings.snapshot ? t(`build_${phase}`) : t("build_ready")}
+				/>
+				{edit && (
+					<ActionRow
+						label={t("buildSnapshot")}
+						disabled={building || !settings.repo}
+						onChoose={() => void action.overlap((ctx) => edit.build({}, ctx))}
+					/>
+				)}
 			</RowList>
-			<ErrorLine text={action.error} />
+			<ErrorLine text={action.error ?? (phase === "failed" ? log : undefined)} />
 		</div>
 	);
 }

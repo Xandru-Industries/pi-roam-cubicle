@@ -32,6 +32,8 @@ const newProject: ProjectSettings = {
 	image: "debian-cloud",
 	perChat: false,
 	environment: "",
+	snapshot: "",
+	build: { phase: "idle", id: "", builder: "", snapshot: "", log: "" },
 };
 
 let page: PageStandIns | undefined;
@@ -58,6 +60,7 @@ async function opened({ settings, ticks }: { settings: ProjectSettings; ticks: s
 
 						return null;
 					},
+					build: async () => null,
 				})),
 			],
 		},
@@ -86,6 +89,9 @@ function Settings() {
 
 /** A part's route: none. */
 const noRoute = { value: undefined, inner: [], go: () => {}, replace: () => {} };
+
+/** The builds the page asked for. */
+const buildsAsked = (on: PageStandIns) => on.log.calls.filter(({ method }) => method === "build").length;
 
 /** The changes the page sent, in order. */
 const changesSent = (on: PageStandIns) =>
@@ -117,4 +123,24 @@ it("given a viewer, the page shows the repo and snapshot status with no field or
 	assert.equal(on.screen.queryByRole("textbox"), null);
 	await on.user.click(on.screen.getByRole("switch", perChatSwitch));
 	assert.deepEqual(changesSent(on), []);
+});
+
+it("given an editor and a repo, choosing Build asks for one build", async () => {
+	const helloWorld: ProjectSettings = { ...newProject, repo: helloWorldRepo };
+	const on = await opened({ settings: helloWorld, ticks: editorTicks });
+	await on.user.click(await on.screen.findByRole("button", { name: "Build" }));
+
+	await waitFor(() => assert.equal(buildsAsked(on), 1));
+});
+
+it("given a build taking the snapshot, the status says so and Build is off", async () => {
+	const snapshotting = { ...newProject.build, phase: "snapshotting" as const };
+
+	const on = await opened({
+		settings: { ...newProject, repo: helloWorldRepo, build: snapshotting },
+		ticks: editorTicks,
+	});
+
+	assert.ok(await on.screen.findByText("Taking the snapshot…"));
+	assert.ok(on.screen.getByRole("button", { name: "Build" }).hasAttribute("disabled"));
 });
