@@ -201,6 +201,13 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 
 					return null;
 				},
+				reset: async (_args, ctx) => {
+					// resetBox refuses a Box with no made record, as it finds none under "".
+					await access.resetBox({ machine: thing, key: (await made(ctx))?.key ?? "" }, ctx);
+					await reconnectMachine(thing, ctx);
+
+					return null;
+				},
 				deleteSnapshot: async ({ snapshot }, ctx) => {
 					const boxId = await boxIdOf(ctx);
 					await api.withCubicle(ctx, async (client) => {

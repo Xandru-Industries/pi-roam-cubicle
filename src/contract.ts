@@ -327,13 +327,15 @@ export const CubicleBox = boxesPlugin.thing("box", {
 		/** Makes a new Box beside this one from one of its snapshots, at the snapshot's size (R2.19). */
 		newBoxFrom: method(SnapshotRef, nul()),
 		deleteSnapshot: method(SnapshotRef, nul()),
+		/** Swaps a fresh Box from the project snapshot in under this machine and deletes the old one; ID and links change. */
+		reset: method(obj({}), nul()),
 	},
 	ticks: {
 		restoring: {
 			label: messages.message("tickSnapshots"),
 			for: "people",
 			atLeast: editor,
-			gives: ["snapshots", "restore", "newBoxFrom", "deleteSnapshot"],
+			gives: ["snapshots", "restore", "newBoxFrom", "deleteSnapshot", "reset"],
 		},
 		desktop: {
 			label: messages.message("tickDesktop"),

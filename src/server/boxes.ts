@@ -1,9 +1,10 @@
-// The one way the plugin makes a Box (TDD D5): safe to repeat under one make key, and a failed make leaves no Box. The
-// sweep deletes a made Box only once its label and the plugin's record agree (TDD D6), and a Box deleted from its page
-// leaves its record emptied the same way.
+// The one way the plugin makes a Box (TDD D5): safe to repeat under one make key, and a failed make leaves no Box. Reset
+// makes a fresh Box under the same thing. The sweep deletes a made Box only once its label and the plugin's record agree
+// (TDD D6), and a Box deleted from its page or replaced by Reset leaves its record emptied the same way.
 
+import { randomUUID } from "node:crypto";
 import type { BoxInfo } from "@cubicle-hq/sdk";
-import type { Ctx, Reference } from "@earendil-works/pi-roam/v1";
+import { type Ctx, type Reference, reportError } from "@earendil-works/pi-roam/v1";
 import type { ProjectSettings } from "../contract.ts";
 import type { CubicleClient } from "./client.ts";
 import { type CubicleStore, madeRecord, type StoredMade } from "./store.ts";
@@ -97,6 +98,46 @@ export async function copy({ snapshot, key, labels, thing, client, records, sign
 	const spec = { key, snapshot, size: from.size, environment: source.environment ?? "", labels: copyLabels };
 
 	return make({ client, records, record: { project, thing }, spec, signal });
+}
+
+type Reset = Make & {
+	/** The make key and record of the Box Reset replaces. */
+	old: { key: string; record: StoredMade };
+	/** Puts the new Box under the thing, before the old one goes. */
+	swap: (box: BoxInfo) => Promise<void>;
+};
+
+/**
+ * Swaps a fresh Box in for `old`'s under the same thing, since Cubicle restores a snapshot only onto its own Box (R1.25):
+ * makes it under `spec.key`, swaps it in, then deletes the old Box and empties its record. A failed make keeps the old
+ * Box, and the new key's record stays reserved for the thing, so a chat stays on its Box and the next Reset takes
+ * another key. A failed delete keeps the old record, so the sweep deletes that Box once it's unused.
+ */
+export async function reset({ old, swap, ...next }: Reset): Promise<BoxInfo> {
+	const { client, records, record, spec, signal } = next;
+	let box: BoxInfo;
+
+	try {
+		box = await make(next);
+	} catch (error) {
+		await records.set(spec.key, madeRecord({ ...record, boxId: "", org: "" }));
+		throw error;
+	}
+
+	await swap(box);
+	await client.boxes.delete(old.record.boxId, { signal }).then(
+		() => records.set(old.key, unmade(old.record)),
+		(error) => reportError(`cubicle: deleting box ${old.record.boxId} after a reset`, error),
+	);
+
+	return box;
+}
+
+/** The make key after `key`: a chat's next attempt, so its keys stay gapless (chats.ts counts them), else a new key. */
+export function nextKey(key: string) {
+	const chat = /^(chat-.+)-(\d+)$/.exec(key);
+
+	return chat ? `${chat[1]}-${Number(chat[2]) + 1}` : `reset-${randomUUID()}`;
 }
 
 /**
