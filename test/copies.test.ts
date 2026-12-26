@@ -1,19 +1,27 @@
 // Boxes other plugins make for themselves against a fake Cubicle, with the stand-in plugin: a pool Box from the project
-// snapshot that no chat owns, and a fork of a Box the stand-in made, which loses the labels tying it to a chat. And kept
-// terminals listed per Box, so a copy of a Box lists none of its source's.
+// snapshot that no chat owns, and a fork of a Box the stand-in made, which loses the labels tying it to a chat. Copies,
+// forks and New Box from this alike, lose the stand-in's cleanup path before its service restarts. And kept terminals
+// are listed per Box, so a copy of a Box lists none of its source's.
 
 import assert from "node:assert/strict";
 import { rm } from "node:fs/promises";
 import { afterEach, test } from "node:test";
-import { BACKGROUND_CONTEXT as ctx, type Reference, Workspace } from "@earendil-works/pi-roam/v1";
+import { type Ctx, BACKGROUND_CONTEXT as ctx, type Reference, Workspace } from "@earendil-works/pi-roam/v1";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import { ids, owner, type TestServer, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { CubicleBoxHooks } from "../src/contract.server.ts";
-import { CubicleProject } from "../src/contract.ts";
+import { CubicleBox, CubicleProject } from "../src/contract.ts";
 import { boxTerminals } from "../src/server/connector.ts";
 import { CubicleStore, madeRecord } from "../src/server/store.ts";
-import { fakeCubicle } from "./fake-cubicle.ts";
-import { attachAtPi, stagePlugin, stageStandIn, standInHeard } from "./hooked-pi.ts";
+import { type FakeSnapshot, fakeCubicle } from "./fake-cubicle.ts";
+import {
+	attachAtPi,
+	stagePlugin,
+	stageStandIn,
+	standInCleanupPath,
+	standInHeard,
+	standInService,
+} from "./hooked-pi.ts";
 
 const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: "acme" }, permissions: [] };
 
@@ -42,6 +50,15 @@ const chatBoxLabels = {
 	"pi-roam-project": "project-1",
 };
 
+/** What a command a copy ran did, by what it names: the stand-in's cleanup path, or its service. */
+const whatRan = (argv: string[]) => {
+	if (argv.includes(standInCleanupPath)) {
+		return "removed the cleanup path";
+	}
+
+	return argv.includes(standInService.name) ? "restarted the service with its secret" : argv.join(" ");
+};
+
 /** What a test opened, closed after it. */
 type Opened = { server?: TestServer; cubicle?: { close(): Promise<void> }; staged?: string[] };
 
@@ -58,10 +75,11 @@ afterEach(async () => {
 	delete process.env.CUBICLE_API_URL;
 });
 
-/** A Pi with the stand-in, a running Box carrying a chat's labels attached, and a project whose snapshot is built. */
-async function standInAtPi() {
+/** A Pi with the stand-in, a running Box carrying a chat's labels and holding `snapshots` attached, and a project whose
+ * snapshot is built. */
+async function standInAtPi({ snapshots = [] }: { snapshots?: FakeSnapshot[] } = {}) {
 	const running = { id: boxId, name: "dev", size: "small", state: "running", labels: chatBoxLabels };
-	const fake = await fakeCubicle({ connection, boxes: [running] });
+	const fake = await fakeCubicle({ connection, boxes: [running], snapshots });
 	opened.cubicle = fake;
 	process.env.CUBICLE_API_URL = fake.url;
 	const plugin = await stagePlugin();
@@ -88,6 +106,8 @@ async function standInAtPi() {
 			return store.setMade({ key: chatBoxLabels["pi-roam-key"], made }, ctx);
 		});
 
+	const principal = await owner(server, ctx);
+
 	const project = await server.host.root(
 		async (c) => {
 			const pi = await (await c.get(Things, {})).pi({}, c);
@@ -100,10 +120,16 @@ async function standInAtPi() {
 			return thing;
 		},
 		ctx,
-		{ principal: await owner(server, ctx) },
+		{ principal },
 	);
 
-	return { fake, machine, project, standIn, asStandIn, asStore, madeFor };
+	const boxPage = async (c: Ctx) =>
+		c.get(CubicleBox.contract, { workspace: await (await c.get(Things, {})).pi({}, c), thing: machine });
+
+	const onBoxPage = <T>(use: (page: Awaited<ReturnType<typeof boxPage>>, c: Ctx) => Promise<T>) =>
+		server.host.root(async (c) => use(await boxPage(c), c), ctx, { principal });
+
+	return { fake, machine, project, standIn, asStandIn, asStore, madeFor, onBoxPage };
 }
 
 test("given a built project, two pool makes under one key give one Box from its snapshot, which the stand-in may run on", async () => {
@@ -155,6 +181,25 @@ test("given a Box another plugin made, the stand-in's fork refuses and Cubicle m
 		/test.standin didn't make box/,
 	);
 	assert.deepEqual(fake.made, []);
+});
+
+test("given a Box the stand-in made, its fork loses the stand-in's cleanup path before its service restarts with its secret", async () => {
+	const { fake, machine, asStandIn, madeFor } = await standInAtPi();
+	await madeFor({ owner: standInPlugin });
+
+	await asStandIn((hooks) => hooks.forkBox({ box: machine, key: forkKey }, ctx));
+
+	assert.deepEqual(fake.commands.map(whatRan), ["removed the cleanup path", "restarted the service with its secret"]);
+});
+
+test("given a memory snapshot of a Box, New Box from this loses the stand-in's cleanup path before its service restarts", async () => {
+	const box = { id: boxId, name: "dev" };
+	const memorySnapshot = { id: "snapshot-1", name: "before-change", includeMemory: true, box, size: "small" };
+	const { fake, onBoxPage } = await standInAtPi({ snapshots: [memorySnapshot] });
+
+	await onBoxPage(async (page, c) => page.newBoxFrom?.({ snapshot: memorySnapshot.id }, c));
+
+	assert.deepEqual(fake.commands.map(whatRan), ["removed the cleanup path", "restarted the service with its secret"]);
 });
 
 test("given a kept terminal on a source Box, the source lists it and a copy of it, which keeps the holder, lists none", async () => {

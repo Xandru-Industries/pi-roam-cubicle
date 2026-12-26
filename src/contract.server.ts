@@ -124,7 +124,8 @@ export const CubicleBoxHooks = boxesPlugin.local("hooks", {
 		makePoolBox: method(obj({ project: CubicleProjectId, key: str({ min: 1, max: 100 }) }), BoxView),
 		/**
 		 * Forks a Box the caller made into a Box in Pi that the caller owns; the same `key` answers the same fork. The
-		 * fork keeps the source's memory, but not its chat, agent or owner labels (R2.21).
+		 * fork keeps the source's memory, but not its chat, agent or owner labels (R2.21). Each plugin's cleanup paths
+		 * go, then that plugin's services restart (R2.18).
 		 */
 		forkBox: method(obj({ box: CubicleBoxId, key: str({ min: 1, max: 100 }) }), BoxView),
 		/** Deletes a Box the caller made, at Cubicle and in Pi Roam, once every `beforeDelete` passes; refuses any other. */

@@ -36,7 +36,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { reconnectMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
-import { type BoxEventKind, BoxEvents, BoxSecrets } from "../contract.server.ts";
+import { BoxCleanupPaths, type BoxEventKind, BoxEvents, BoxSecrets, BoxServices } from "../contract.server.ts";
 import {
 	ApprovalLink,
 	AwakeHolder,
@@ -87,11 +87,11 @@ import {
 	unregister,
 	verifyIdentity,
 } from "./managed.ts";
-import { clearSecrets, writeSecrets, writeVariables } from "./on-box.ts";
+import { clearSecrets, removePaths, writeSecrets, writeVariables } from "./on-box.ts";
 import { problemOf } from "./problems.ts";
 import { projectError, publishProject } from "./projects.ts";
 import { type BoxRunner, sshRunner } from "./runner.ts";
-import { openServicePreviews } from "./services.ts";
+import { openServicePreviews, restartIfInstalled } from "./services.ts";
 import { type SshLaunch, sshLaunch } from "./ssh.ts";
 import { CubicleStore, emptyAccount, type StoredAccount, type StoredBox, type StoredMade } from "./store.ts";
 
@@ -269,6 +269,8 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 		const sources = self.registry(ProxySources);
 		const boxSecrets = self.registry(BoxSecrets);
 		const boxEvents = self.registry(BoxEvents);
+		const cleanupPaths = self.registry(BoxCleanupPaths);
+		const pluginServices = self.registry(BoxServices);
 		const runtime = self.registry(ServerRuntime);
 		const store = self.get(CubicleStore, {});
 		const secrets = self.get(Secrets, {});
@@ -371,6 +373,27 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			for (const secret of boxSecrets.value.values()) {
 				const values = await secret.values({ box: machine, boxId });
 				await writeSecrets(runner, boxId, { service: secret.service, values, onlyIfMissing });
+			}
+		}
+
+		/** Readies copy `boxId` of `machine`, which may resume its source's processes (R2.18): cleanup paths go, secrets
+		 * come back and restart their services, then the other services of each plugin that named paths restart. */
+		async function afterCopy(runner: BoxRunner, machine: CubicleBoxId, boxId: string) {
+			const named = cleanupPaths.value.filter((each) => each.paths.length > 0);
+			const paths = named.flatMap((each) => each.paths);
+
+			if (paths.length > 0) {
+				await removePaths(runner, boxId, paths);
+			}
+
+			await handSecrets(runner, machine, boxId);
+
+			for (const { plugin, services } of pluginServices.value) {
+				const restarts = named.some((each) => each.plugin === plugin) ? services : [];
+
+				for (const { name } of restarts.filter((each) => !boxSecrets.value.has(each.name))) {
+					await restartIfInstalled(runner, boxId, name);
+				}
 			}
 		}
 
@@ -1033,7 +1056,9 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 						} else if (input.mode === "copy" || input.mode === "fork") {
 							const labels = { ...ROAM_LABEL, "pi-roam-made": await store.installId({}, ctx) };
 							const records = madeRecords(ctx);
-							const from = { key: input.key, labels, thing: machine, client, records, signal: ctx.abortSignal };
+							const prepare = (boxId: string) => afterCopy(runner, machine, boxId);
+							const signal = ctx.abortSignal;
+							const from = { key: input.key, labels, thing: machine, client, records, prepare, signal };
 							info = await (input.mode === "copy"
 								? copy({ ...from, snapshot: input.snapshot })
 								: fork({ ...from, source: input.box }));
