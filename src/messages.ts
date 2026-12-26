@@ -268,6 +268,7 @@ export const messages = boxesPlugin.messages({
 		notConfigured: "Connect your account in Global → Cubicle.",
 		notAgent: "Only a session's agent with Work on this Cubicle Box may connect to it.",
 		noSshGateway: "This Box has no SSH Gateway host configured.",
+		boxAsleep: "This Box is paused. Send a message, or press Wake or Start, to wake it.",
 		noBox: "This Cubicle Box record was not found.",
 		reopenPreview: "Reopen this port in Pi Roam to get a new browser link before sharing.",
 		noForward: "No port forward exists for that port.",

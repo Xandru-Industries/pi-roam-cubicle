@@ -54,6 +54,8 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 	let deletesToRefuse = options.deletesRefusedWhileUploading ?? 0;
 	const made: FakeBox[] = [];
 	const commands: string[][] = [];
+	/** The ID of each Box the plugin started, in order. */
+	const starts: string[] = [];
 	const createsByIdempotencyKey = new Map<string, FakeBox>();
 	const deviceScopes: string[][] = []; // the scope of each sign-in the plugin started, in order
 	/** What the plugin wrote through the files API, by `<box id>:<path>`. */
@@ -173,6 +175,11 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			return json(202, { size, state: box.state, memorySaved: false });
 		}
 
+		if (box && method === "POST" && action === "start") {
+			starts.push(box.id);
+			box.state = "running";
+			return json(200, { labels: {}, ...box, org: { name: org }, memorySaved: false, failure: null });
+		}
 		if (box && method === "POST" && action === "commands" && options.runCommands) {
 			const body: unknown = JSON.parse(await text(req));
 			assert.ok(fits(CommandRequest, body));
@@ -241,6 +248,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		made,
 		commands,
 		files,
+		starts,
 		deviceScopes,
 		refuseDeletes(count: number) {
 			deletesToRefuse = count;
