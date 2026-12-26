@@ -13,7 +13,7 @@ export const specs = {
 	xlarge: { name: "XLarge", cpu: 16, memory: 32, hourly: 0.096 },
 } satisfies Record<BoxSize, unknown>;
 
-const imageNames = {
+export const imageNames = {
 	"debian-desktop": "Debian desktop",
 	"debian-cloud": "Debian server",
 	"omarchy-desktop": "Omarchy desktop",

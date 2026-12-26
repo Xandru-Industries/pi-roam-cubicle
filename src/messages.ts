@@ -222,6 +222,19 @@ export const messages = boxesPlugin.messages({
 		changeSizeHint: "The Box restarts at the new size and loses what was in memory. Its ID, disk and links stay.",
 		cancel: "Cancel",
 
+		// Project settings
+		perChat: "Give each chat its own Box",
+		perChatHint: "New chats move to a Box made from the project snapshot.",
+		repoLabel: "Repository",
+		repoPlaceholder: "owner/repo",
+		branchLabel: "Branch",
+		branchPlaceholder: "main",
+		notSet: "Not set",
+		projectSnapshotHeading: "Project snapshot",
+		projectSnapshotStatus: "Status",
+		projectSnapshotHint: "The repo after .agents/setup ran; every chat Box starts from it.",
+		notBuilt: "Not built yet",
+
 		// Live preview view
 		previewPath: "Preview path",
 		previewPathPlaceholder: "/",
