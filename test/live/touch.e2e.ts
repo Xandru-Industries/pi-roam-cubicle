@@ -8,6 +8,8 @@ import { CubicleBox } from "../../src/contract.ts";
 import { wakeGate } from "../../src/server/gate.ts";
 import { idleClocks } from "../../src/server/leases.ts";
 import { pauseIdle } from "../../src/server/loop.ts";
+import { madeRecord } from "../../src/server/store.ts";
+import { memoryRecords } from "../fake-cubicle.ts";
 import { cubicle, liveLabels, liveRun, runner } from "./live.ts";
 
 const minute = 60_000;
@@ -30,7 +32,8 @@ test("given a made Box kept awake whose last activity is 11 minutes old to the l
 		installId: liveRun,
 		clocks: idleClocks({ agentMs: 5 * minute, personMs: 20 * minute }, now),
 		gate: wakeGate(now),
-		machineOf: async (key) => (key === madeKey ? chatMachine : undefined),
+		records: memoryRecords({ [madeKey]: madeRecord({ boxId: box.id, org: "", project: "", thing: chatMachine }) })
+			.records,
 		saw: async () => {},
 		refusals: new Map(),
 		now,

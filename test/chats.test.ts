@@ -24,7 +24,7 @@ import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi
 import { CubicleAccount, CubicleBox, CubicleProject } from "../src/contract.ts";
 import { type ChatStep, CubicleChatBox, CubicleChats } from "../src/own.ts";
 import { CubicleAccess } from "../src/server/access.ts";
-import { CubicleStore } from "../src/server/store.ts";
+import { CubicleStore, type StoredMade } from "../src/server/store.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -155,7 +155,8 @@ test("given a make that failed on a missing Environment, the next request makes 
 		fake.boxes.map((box) => box.labels?.["pi-roam-key"]),
 		[`chat-${chat.session}-2`],
 	);
-	assert.deepEqual(await madeRecord(`chat-${chat.session}-1`), { boxId: "", org: "", project, thing: "" });
+	const failedAttempt = { boxId: "", org: "", project, thing: "", lastUsedAt: "", chatDeletedAt: "", keep: false };
+	assert.deepEqual(await madeRecord(`chat-${chat.session}-1`), failedAttempt);
 });
 
 test("given a chat whose move onto its Box failed, both tool calls are refused, nothing runs, and the composer says why", async () => {
@@ -317,5 +318,58 @@ test("given windows of no time, a running tool call keeps the chat's Box running
 	assert.deepEqual(
 		{ stateWhileRunning, stateAfterItEnded: fake.made[0]?.state },
 		{ stateWhileRunning: "running", stateAfterItEnded: "paused" },
+	);
+});
+
+test("given the chat's Box thing deleted with the chat, its Box is paused, and its record keeps the Box and one deletion time", async () => {
+	const { fake, chat, root, sendMessage, madeRecord, asOwner } = await chatInProject({
+		environmentsAtCubicle: [projectEnvironment],
+	});
+
+	await sendMessage();
+	const firstKey = `chat-${chat.session}-1`;
+	const machine = ids.thing((await madeRecord(firstKey))?.thing ?? "", CubicleBox);
+
+	// What deleting the chat does to each thing living in it; the things layer runs the deleted hook in the background.
+	await asOwner(async (c) => {
+		const { removeThing } = await c.get(Workspace, { workspace: chat.session });
+		assert.ok(removeThing);
+		await removeThing({ thing: machine }, c);
+	});
+
+	const recordAfterHook = await root(async (c) => {
+		const watch = await (await c.get(CubicleStore, {})).made.watch(firstKey, c);
+		assert.ok(watch);
+
+		const stamped = await new Promise<StoredMade>((resolve, reject) => {
+			if (watch.value.chatDeletedAt !== "") {
+				resolve(watch.value);
+			}
+
+			watch.start(async (call) => {
+				if (call.kind === "failed") {
+					reject(call.error);
+				} else if (call.value.chatDeletedAt !== "") {
+					resolve(call.value);
+				}
+			});
+		});
+
+		await watch.stop();
+
+		return stamped;
+	});
+
+	// Pi Roam runs a failed hook again from the start.
+	await root(async (c) => (await c.get(CubicleAccess, {})).forgetBox({ machine }, c));
+	const recordAfterRepeat = await madeRecord(firstKey);
+
+	assert.deepEqual(
+		{
+			state: fake.made[0]?.state,
+			boxId: recordAfterHook.boxId,
+			sameDeletionTime: recordAfterRepeat?.chatDeletedAt === recordAfterHook.chatDeletedAt,
+		},
+		{ state: "paused", boxId: fake.made[0]?.id, sameDeletionTime: true },
 	);
 });

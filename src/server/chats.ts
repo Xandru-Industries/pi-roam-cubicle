@@ -33,7 +33,7 @@ import { ChatStep, CubicleChatBox, CubicleChats, chatFolder } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
 import { fits, messageOf } from "../shared/fits.ts";
 import { CubicleAccess } from "./access.ts";
-import { CubicleStore } from "./store.ts";
+import { CubicleStore, madeRecord } from "./store.ts";
 
 const noStep = (): ChatStep => ({ step: "none", project: "", reason: "" });
 
@@ -128,7 +128,7 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 
 					return { machine: made.thing, folder: chatFolder };
 				} catch (error) {
-					await store.setMade({ key, made: { boxId: "", org: "", project, thing: "" } }, ctx);
+					await store.setMade({ key, made: madeRecord({ boxId: "", org: "", project, thing: "" }) }, ctx);
 					throw error;
 				}
 			}

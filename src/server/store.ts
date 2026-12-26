@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import {
 	arr,
+	bool,
 	type FacetHost,
 	int,
 	keyed,
@@ -77,8 +78,20 @@ export const StoredPreview = obj({
 });
 export type StoredPreview = Static<typeof StoredPreview>;
 
-/** Persisted record of a Box the plugin made, keyed by its make key; `boxId` is "" while the make is reserved. */
-export const StoredMade = obj({ boxId: str(), org: str(), project: str(), thing: str() });
+/**
+ * Persisted record of a Box the plugin made, keyed by its make key; `boxId` is "" while the make is reserved, and after
+ * it failed. `lastUsedAt` and `chatDeletedAt` are ISO times, "" before the first; `keep` spares the Box from the sweep.
+ */
+export const StoredMade = obj({
+	boxId: str(),
+	org: str(),
+	project: str(),
+	thing: str(),
+	lastUsedAt: str(),
+	chatDeletedAt: str(),
+	keep: bool(),
+});
+
 export type StoredMade = Static<typeof StoredMade>;
 
 /** Default account document before configuration. */
@@ -182,12 +195,30 @@ const Projects = boxesPlugin.document("projects", {
 	checkpointWhen: () => true,
 });
 
+/** A made record with `fields`, not yet used, its chat not deleted, and not kept. */
+export const madeRecord = (fields: Pick<StoredMade, "boxId" | "org" | "project" | "thing">): StoredMade => ({
+	...fields,
+	lastUsedAt: "",
+	chatDeletedAt: "",
+	keep: false,
+});
+
+/** What made v1 held: only the Box, org, project and thing. */
+const MadeV1 = obj({ boxId: str(), org: str(), project: str(), thing: str() });
+
 const Made = boxesPlugin.document("made", {
 	schema: StoredMade,
-	version: 1,
+	version: 2,
+	migrate(old, from) {
+		if (from !== 1 || !fits(MadeV1, old)) {
+			throw new Error("Unsupported Cubicle made version");
+		}
+
+		return madeRecord(old);
+	},
 	keyed: true,
 	persist: true,
-	initial: (): StoredMade => ({ boxId: "", org: "", project: "", thing: "" }),
+	initial: () => madeRecord({ boxId: "", org: "", project: "", thing: "" }),
 	checkpointWhen: () => true,
 });
 
@@ -215,7 +246,7 @@ const Meta = boxesPlugin.document("meta", {
 
 /** Local store contract served on the Pi Roam server. */
 export const CubicleStore = boxesPlugin.local("store", {
-	version: 4,
+	version: 5,
 	params: {},
 	members: {
 		meta: keyed(StoredMeta),
@@ -238,6 +269,8 @@ export const CubicleStore = boxesPlugin.local("store", {
 		setBuild: method(obj({ thing: CubicleProjectId, build: ProjectBuild, snapshot: opt(str()) }), nul()),
 		setMade: method(obj({ key: str(), made: StoredMade }), nul()),
 		clearMade: method(obj({ key: str() }), nul()),
+		/** The make keys of the records naming CubicleBox thing `thing`. */
+		madeOf: method(obj({ thing: str() }), arr(str())),
 	},
 });
 
@@ -390,6 +423,11 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			clearMade: async ({ key }, ctx) => {
 				await made.retire(key, ctx);
 				return null;
+			},
+			madeOf: async ({ thing }, ctx) => {
+				const keys: string[] = [];
+				for await (const key of made.keys(ctx)) if ((await made.get(key, ctx))?.thing === thing) keys.push(key);
+				return keys;
 			},
 		};
 	});

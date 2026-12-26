@@ -47,6 +47,10 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 2. Open the chat and its Box page, and wait 2 minutes without sending anything. Cubicle still lists the Box as paused (`GET https://api.cubicle.sh/v1/boxes/{id}`), and the composer shows **Wake**.
 3. Send a message. The Box runs, and the answer comes from it. It is still running 19 minutes later, and paused within a minute after 20.
 
+## Slice 14.1: deleting a chat pauses its Box
+
+1. In the slice 8 project, start a chat and send a message, then delete the chat. Within 5 seconds `GET https://api.cubicle.sh/v1/boxes/{id}` reads `paused`, and **Global → Cubicle** still lists the Box.
+
 ## Slice R2: a sign-in runs the plugin's jobs over SSH through the wake gate
 
 1. On a Pi signed in with **Connect Cubicle** (slice 2.1), build the slice 20 project to **Ready**. The build log shows `Head: <sha>` and the services install, though the sign-in lacks `boxes:exec`.

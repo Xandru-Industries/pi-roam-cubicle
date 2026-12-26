@@ -6,6 +6,8 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { text } from "node:stream/consumers";
 import { arr, int, num, obj, str } from "@earendil-works/pi-roam/v1";
+import type { MadeRecords } from "../src/server/boxes.ts";
+import type { StoredMade } from "../src/server/store.ts";
 import { fits } from "../src/shared/fits.ts";
 
 /** A server's address once it listens on a TCP port. */
@@ -55,6 +57,19 @@ type FakeOptions = {
 	/** What each command prints, by its argv; "" when it isn't given. */
 	stdoutOf?: (argv: string[]) => string;
 };
+
+/** The plugin's made records in a map, by make key, as the store keeps them. */
+export function memoryRecords(entries: Record<string, StoredMade> = {}) {
+	const saved = new Map(Object.entries(entries));
+
+	const records: MadeRecords = {
+		get: async (key) => saved.get(key),
+		set: async (key, made) => void saved.set(key, made),
+		retire: async (key) => void saved.delete(key),
+	};
+
+	return { saved, records };
+}
 
 /** Starts the fake on a free local port, answering for one application key with `connection`. */
 export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...options }: FakeOptions) {
