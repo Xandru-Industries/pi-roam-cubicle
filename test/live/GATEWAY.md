@@ -123,3 +123,9 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 
 1. On a Pi signed in with **Connect Cubicle**, in the slice 20 project's settings, add the variable `GREETING=hello from 28.2`, then start a new chat and ask the agent to run `echo $GREETING` and `cat /etc/cubicle-pi/env`. Both show `hello from 28.2`.
 2. `GET https://api.cubicle.sh/v1/boxes/{id}/commands` with the org API key lists no command holding `hello from 28.2`.
+
+## Slice 31: the allow-list is shown and editable
+
+1. Open a project's settings as an Editor. Under **Network allow-list**, a warning says the list isn't enforced yet, and **Allowed by default** lists 24 hosts, from `registry.npmjs.org` to `gitlab.com`.
+2. Under **Added for this project**, type `api.example.com` and leave the field. Restart the Pi; the host is still there. Typing `https://example.com` instead names that line and saves nothing.
+3. Open the same settings as a Viewer: the warning, the 24 hosts and `api.example.com` show, with no field to change them.

@@ -1,7 +1,7 @@
 // Settings part for `CubicleProject`: how a Box-per-chat project makes its chats' Boxes, and its snapshot's status.
 // Not the Environments page in `projects.tsx`. Each row saves on its own; a text field saves when left or on Enter.
 
-import { Input, TextArea } from "@earendil-works/elanor-react";
+import { Input, Notice, TextArea } from "@earendil-works/elanor-react";
 import {
 	ActionRow,
 	ErrorLine,
@@ -16,8 +16,17 @@ import {
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useState } from "react";
-import type { BaseImage, BoxSize, CubicleProject, ProjectChange, ProjectVariable, SnapshotQuota } from "../contract.ts";
+import {
+	type BaseImage,
+	type BoxSize,
+	type CubicleProject,
+	EGRESS_HOST_PATTERN,
+	type ProjectChange,
+	type ProjectVariable,
+	type SnapshotQuota,
+} from "../contract.ts";
 import { messages } from "../messages.ts";
+import { DEFAULT_EGRESS_HOSTS } from "../shared/egress.ts";
 import { useBoxOptions } from "./box-components.tsx";
 import styles from "./cubicle.module.css";
 import { SlotsLine } from "./snapshots.tsx";
@@ -119,6 +128,8 @@ export function ProjectSettingsPart({
 			</RowList>
 			<RowHeading>{t("variablesHeading")}</RowHeading>
 			<VariablesSetting variables={settings.variables} onSave={save && ((variables) => save({ variables }))} />
+			<RowHeading>{t("allowListHeading")}</RowHeading>
+			<AllowListSetting egress={settings.egress} onSave={save && ((egress) => save({ egress }))} />
 			<RowHeading>{t("projectSnapshotHeading")}</RowHeading>
 			<RowList>
 				<ValueRow
@@ -230,6 +241,81 @@ function VariablesSetting({
 				onBlur={commit}
 			/>
 			<ErrorLine text={badLine === undefined ? undefined : t("variablesInvalid", badLine)} />
+		</>
+	);
+}
+
+const egressHost = new RegExp(EGRESS_HOST_PATTERN);
+
+/** The allow-list under a banner saying nothing enforces it: the defaults, then the person's hosts, one per line, saved
+ * when left once every line is a host name. Without `onSave`, the person's hosts as a list. */
+function AllowListSetting({
+	egress,
+	onSave,
+}: {
+	egress: readonly string[];
+	onSave: ((egress: string[]) => void) | undefined;
+}) {
+	const { t } = useMessages(messages);
+	const saved = egress.join("\n");
+	// What the person typed and hasn't saved yet, and its first line that isn't a host name.
+	const [draft, setDraft] = useState<string>();
+	const [badLine, setBadLine] = useState<string>();
+
+	const commit = () => {
+		if (draft === undefined || onSave === undefined) {
+			return;
+		}
+
+		const lines = draft.split("\n").flatMap((line) => (line.trim() === "" ? [] : [line.trim()]));
+		const bad = lines.find((line) => !egressHost.test(line));
+		setBadLine(bad);
+
+		if (bad !== undefined) {
+			return;
+		}
+
+		setDraft(undefined);
+
+		if (draft !== saved) {
+			onSave([...new Set(lines)]);
+		}
+	};
+
+	return (
+		<>
+			<Notice.Root semantic="warning" live={false}>
+				<Notice.Icon />
+				<Notice.Title>{t("allowListNotEnforced")}</Notice.Title>
+			</Notice.Root>
+			<h4>{t("allowListDefaults")}</h4>
+			<ul className={styles.hostList} aria-label={t("allowListDefaults")}>
+				{DEFAULT_EGRESS_HOSTS.map((host) => (
+					<li key={host}>{host}</li>
+				))}
+			</ul>
+			<h4>{t("allowListAdded")}</h4>
+			{onSave === undefined ? (
+				<ul className={styles.hostList} aria-label={t("allowListAdded")}>
+					{egress.map((host) => (
+						<li key={host}>{host}</li>
+					))}
+				</ul>
+			) : (
+				<>
+					<RowNote>{t("allowListAddedHint")}</RowNote>
+					<TextArea
+						aria-label={t("allowListAdded")}
+						monospace
+						rows={3}
+						placeholder="api.example.com"
+						value={draft ?? saved}
+						onValueChange={setDraft}
+						onBlur={commit}
+					/>
+					<ErrorLine text={badLine === undefined ? undefined : t("allowListInvalid", badLine)} />
+				</>
+			)}
 		</>
 	);
 }

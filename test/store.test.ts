@@ -108,9 +108,10 @@ test("given meta from 761511e, the first read makes an install ID and a restart 
 	assert.deepEqual(meta, { activeAccount: accountSeededAt761511e, installId });
 });
 
-test("given a project's repo and branch saved, a restart keeps them and the other settings' defaults", async () => {
+test("given a project's repo, branch and an allow-list host saved, a restart keeps them and the other settings' defaults", async () => {
 	const savedRepo = "acme/checkout";
 	const savedBranch = "release";
+	const savedEgressHost = "api.example.com";
 	const me = await owner(server, ctx);
 	const pi = await server.host.root(async (c) => (await c.get(Things, {})).pi({}, c), ctx);
 
@@ -120,8 +121,9 @@ test("given a project's repo and branch saved, a restart keeps them and the othe
 			assert.ok(makeThing);
 			const made = await makeThing({ kind: CubicleProject.name, name: "Checkout", input: {} }, c);
 			const project = ids.thing(made.thing, CubicleProject);
-			const ref = await c.get(CubicleProject.contract, { workspace: pi, thing: project });
-			await ref.change!({ repo: savedRepo, branch: savedBranch }, c);
+			const { change } = await c.get(CubicleProject.contract, { workspace: pi, thing: project });
+			assert.ok(change);
+			await change({ repo: savedRepo, branch: savedBranch, egress: [savedEgressHost] }, c);
 
 			return project;
 		},
@@ -151,6 +153,7 @@ test("given a project's repo and branch saved, a restart keeps them and the othe
 		perChat: false,
 		environment: "",
 		variables: [],
+		egress: [savedEgressHost],
 		githubAppId: "",
 		githubInstallation: "",
 		githubKey: "",
