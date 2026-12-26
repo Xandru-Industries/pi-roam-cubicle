@@ -17,7 +17,7 @@ import { BoxMake } from "../src/web/box-make.tsx";
 import { BoxSettings } from "../src/web/box-settings.tsx";
 import { PreviewIcon } from "../src/web/preview-icon.tsx";
 import { PreviewTab } from "../src/web/preview-tab.tsx";
-import { PreviewHistory, PreviewZoom } from "../src/web/preview-view.tsx";
+import { PreviewHistory, PreviewScreen, PreviewZoom } from "../src/web/preview-view.tsx";
 import { Projects } from "../src/web/projects.tsx";
 import { BoxServices } from "../src/web/services.tsx";
 import { BoxSnapshots } from "../src/web/snapshots.tsx";
@@ -1053,6 +1053,7 @@ it("given a Box of a chat deleted on 21 December, Global → Cubicle lists it wi
 	await waitFor(() => assert.equal(page.screen.queryByRole("table", { name: "Boxes of deleted chats" }), null));
 	assert.deepEqual(deletes, [{ id: chatBox.id }]);
 });
+
 it("given Global → Cubicle open when a chat is deleted, both Box tables list again without a reload", async () => {
 	const chatBox = { id: "chat-box-id", name: "chat-box", org: "studio", size: "small", state: "running" };
 	const deletedChat = { id: chatBox.id, name: chatBox.name, chatDeletedAt: "", deleteAfter: "" };
@@ -1092,4 +1093,20 @@ it("given Global → Cubicle open when a chat is deleted, both Box tables list a
 
 	assert.ok(await page.screen.findByRole("table", { name: "Boxes of deleted chats" }));
 	assert.ok(await (await piRoamBoxes()).findByText("Paused"));
+});
+
+it("given a person's token link for port 3000, the preview pane loads it and opens it in a new tab", async () => {
+	const tokenLink = "https://p3000.preview.cubicle.sh/_cubicle/auth#tok-3000";
+	const data = { box: ids.thing("box"), port: 3000, path: "/", problem: null };
+	const can = { read: { refresh: unexpected, pageTitle: async () => "" }, look: { browserLink: constant(tokenLink) } };
+	const props = { workspace: pi, thing: ids.thing("preview", CubiclePreview), held: { data, can } };
+	// SAFETY: PreviewScreen reads only the data, read and look members given here.
+	page.render(<PreviewScreen {...(props as unknown as Parameters<typeof PreviewScreen>[0])} />);
+
+	const newTab = await page.screen.findByRole("link", { name: "Open in new tab" });
+	const frame = page.screen.getByTitle("Cubicle Preview :3000");
+	assert.deepEqual(
+		{ newTab: newTab.getAttribute("href"), frameToken: new URL(frame.getAttribute("src") ?? "").hash },
+		{ newTab: tokenLink, frameToken: "#tok-3000" },
+	);
 });

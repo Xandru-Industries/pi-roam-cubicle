@@ -401,7 +401,9 @@ function navigatePreviewTool() {
 function refreshPreviewTool() {
 	return defineTool({
 		name: "refresh",
-		description: `Refreshes the live preview link for a Cubicle preview (${PREVIEW_FROM}). Answers \`{ url }\`.`,
+		description:
+			`Refreshes the live preview link for a Cubicle preview (${PREVIEW_FROM}). Answers \`{ url }\`, the bare ` +
+			"address: it opens for org members who sign in, and the person's preview pane opens the app itself.",
 		parameters: obj({ preview: CubiclePreviewId }),
 		structuredOutputSchema: obj({ url: str() }),
 		execute: async ({ preview }, _api, context) => {

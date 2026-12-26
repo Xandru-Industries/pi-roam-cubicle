@@ -14,6 +14,7 @@ import {
 	useAction,
 	useMessages,
 	useMessageText,
+	useWatch,
 } from "@earendil-works/pi-roam/v1/web";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { CubiclePreview } from "../contract.ts";
@@ -24,7 +25,7 @@ import { previewLink, previewLocation } from "./preview-navigation.ts";
 import { PreviewTab } from "./preview-tab.tsx";
 
 /** Members read on first answer for `CubiclePreviewView`. */
-export const PREVIEW_READ = ["box", "port", "path", "url", "problem"] as const;
+export const PREVIEW_READ = ["box", "port", "path", "problem"] as const;
 
 // Browser history belongs to the entire Roam window. Only replay paths known to this preview.
 export function PreviewHistory({
@@ -146,7 +147,10 @@ export function PreviewScreen({ workspace, thing, held }: ThingViewProps<typeof 
 	const view = useRef<HTMLDivElement>(null);
 	const { t } = useMessages(messages);
 	const messageText = useMessageText();
-	const { port, path, url, problem } = held.data;
+	const { port, path, problem } = held.data;
+	// The token link is people-only (`look`), so it stays out of PREVIEW_READ; undefined until it arrives.
+	const link = useWatch(held.can.look?.browserLink);
+	const url = link ?? "";
 	const name = useBoxName(workspace, held.data.box);
 	const read = held.can.read;
 	const edit = held.can.edit;
@@ -197,10 +201,13 @@ export function PreviewScreen({ workspace, thing, held }: ThingViewProps<typeof 
 
 	// After a Pi restart, in-memory `browserUrl` is empty: automatically mint a fresh link once.
 	useEffect(() => {
-		if (url !== "" || read === undefined || autoRefreshed.current) return;
+		if (link !== "" || read === undefined || autoRefreshed.current) {
+			return;
+		}
+
 		autoRefreshed.current = true;
 		refreshing.run((ctx) => read.refresh({}, ctx));
-	}, [url, read, refreshing]);
+	}, [link, read, refreshing]);
 
 	const effectivePath = pathDraft ?? currentPath;
 	const problemText = problem ? messageText(problem.message) : undefined;

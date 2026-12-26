@@ -803,14 +803,17 @@ describe("cubicle.boxes integration", () => {
 					workspace: pi,
 					thing: previewId as CubiclePreviewId,
 				});
+
+				assert.ok(preview.browserLink && preview.url);
 				await until(
-					preview.url!,
+					preview.browserLink,
 					(v) => v.includes("/_cubicle/auth?next=%2Fdashboard#tok-3000"),
 					within("preview url", c),
 				);
+				assert.equal(await until(preview.url, (v) => v !== "", c), "https://p3000.preview.cubicle.sh/dashboard");
 				await preview.navigate!({ path: "/settings" }, c);
 				await until(
-					preview.url!,
+					preview.browserLink,
 					(v) => v.includes("/_cubicle/auth?next=%2Fsettings#tok-3000"),
 					within("navigated preview url", c),
 				);

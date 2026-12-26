@@ -21,7 +21,7 @@ import {
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import { CubicleAccount } from "../src/contract.ts";
+import { CubicleAccount, CubiclePreview } from "../src/contract.ts";
 import { CubicleStore } from "../src/server/store.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
 
@@ -103,7 +103,9 @@ async function agentRuns({
 	await chat.ask("Check the web service.", ctx);
 	const answer = chat.results()[0]?.text ?? "";
 
-	return { fake, returned: JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1)) };
+	const returned = JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1));
+
+	return { fake, server, session: chat.session, returned };
 }
 
 const makeBox = 'const { box } = await tools.cubicle__boxes__box__create({ name: "Web box" });';
@@ -150,4 +152,31 @@ test("given the agent's Box paused, its services answer null and Cubicle sees no
 	});
 
 	assert.deepEqual({ returned, starts: fake.starts }, { returned: { services: null }, starts: [] });
+});
+
+test("given an agent's preview of port 3000, the agent gets the bare address and only the person the token link", async () => {
+	const { fake, server, session, returned } = await agentRuns({
+		script:
+			`${makeBox} const { preview } = await tools.cubicle__boxes__preview__open({ box, port: 3000 }); ` +
+			"const { url } = await tools.cubicle__boxes__preview__refresh({ preview }); return { preview, url };",
+	});
+
+	const bareAddress = `https://${fake.made[0]?.id.replaceAll("-", "")}.cubiclebox.sh`;
+	const tokenOfPort3000 = "preview-token-3000";
+
+	const browserLink = await server.host.root(
+		async (c) => {
+			const { browserLink } = await c.get(CubiclePreview.contract, { workspace: session, thing: returned.preview });
+			assert.ok(browserLink);
+
+			return await until(browserLink, (link) => link !== "", c);
+		},
+		ctx,
+		{ principal: await owner(server, ctx) },
+	);
+
+	assert.deepEqual(
+		{ agentGot: returned.url, personGot: browserLink },
+		{ agentGot: `${bareAddress}/`, personGot: `${bareAddress}/_cubicle/auth#${tokenOfPort3000}` },
+	);
 });
