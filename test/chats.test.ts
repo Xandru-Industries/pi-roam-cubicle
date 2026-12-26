@@ -1,5 +1,6 @@
 // A chat's first request in a Box-per-chat project makes its Box from the project snapshot, through the project's part
-// in the chat's worker, CubicleChats and the Box thing's making hook, against a fake Cubicle.
+// in the chat's worker, CubicleChats and the Box thing's making hook, against a fake Cubicle. The fake has no SSH
+// gateway, so the move onto the Box fails, as it does for a Pi signed in with an org API key.
 
 import assert from "node:assert/strict";
 import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
@@ -19,7 +20,7 @@ import {
 	testHarness,
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
-import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-roam/v1/worker";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { CubicleAccount, CubicleProject } from "../src/contract.ts";
 import { CubicleStore } from "../src/server/store.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
@@ -137,4 +138,32 @@ test("given a make that failed on a missing Environment, the next request makes 
 		[`chat-${chat.session}-2`],
 	);
 	assert.deepEqual(await madeRecord(`chat-${chat.session}-1`), { boxId: "", org: "", project, thing: "" });
+});
+
+test("given a chat whose move onto its Box failed, both tool calls of its answer are refused and neither script runs", async () => {
+	const { fake, chat } = await chatInProject({ environmentsAtCubicle: [projectEnvironment] });
+	const scriptThatWouldRun = { code: 'return "the script ran";' };
+	const twoScripts = [fauxToolCall("codemode", scriptThatWouldRun), fauxToolCall("codemode", scriptThatWouldRun)];
+
+	chat.respond([
+		fauxAssistantMessage(twoScripts, { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxText("Done.")]),
+	]);
+	await chat.ask("What runs here?", ctx);
+
+	const refusalOfFailedMove = {
+		tool: "codemode",
+		isError: true,
+		text:
+			"<harness>\n[error] Tool call blocked: This chat's Box isn't ready: moving failed (environments: the folder " +
+			`/home/cubicle/repo can't be placed: the machine can't be reached: cubicle: box ${fake.made[0]?.id} has no SSH ` +
+			"Gateway host). Nothing ran. Sending another message tries again.\n</harness>",
+	};
+
+	assert.deepEqual(chat.results(), [refusalOfFailedMove, refusalOfFailedMove]);
+	assert.equal(
+		chat.sections().get("cubicle_box"),
+		"<cubicle_box>\nThis chat runs on its own Cubicle Box, which is made before your first tool call. Your tools run " +
+			"there, in /home/cubicle/repo, whatever the machine line says for this request.\n</cubicle_box>",
+	);
 });

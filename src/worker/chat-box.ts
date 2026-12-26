@@ -1,18 +1,59 @@
-// The Box-per-chat project's part in each chat below it (TDD D1, D20): before every model request it has the server
-// ensure the chat's Box, then moves the conversation there, so the request's tool calls run on the Box.
+// The Box-per-chat project's part in each chat below it (TDD D1 to D3, D20). Before every model request it has the
+// server ensure the chat's Box, then moves the conversation there. Until the conversation sits on its Box, every tool
+// call is refused with the reason, and a prompt section tells the agent which Box it works on.
 
 import { contribute, type FacetHost, type PiRoamPrincipal, reportError, withTicks } from "@earendil-works/pi-roam/v1";
-import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { chord, GenerationTask, hook } from "@earendil-works/pi-roam/v1/worker";
+import { type ConversationKey, conversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { chord, GenerationTask, hook, section, ToolTask } from "@earendil-works/pi-roam/v1/worker";
 import { againWhen, SessionHarness, thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
-import { CubicleProject } from "../contract.ts";
-import { CubicleChats } from "../own.ts";
+import { type CubicleBoxId, CubicleProject } from "../contract.ts";
+import { CubicleChats, chatFolder } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
 
-/** Gives `CubicleProject`'s part on `host`'s worker: only while the nearest project gives each chat its own Box. */
-export function chatBoxPart(host: FacetHost<PiRoamPrincipal>): void {
+/** Where a conversation stands with its chat's Box: moved there, or the step that failed and why. */
+export type ChatBoxStep = { step: "ready"; machine: CubicleBoxId } | { step: "making" | "moving"; reason: string };
+
+/** Why a tool call must not run, given the conversation's step and where it works now; `undefined` lets it run. */
+export function refusal({ at, location }: { at: ChatBoxStep | undefined; location: { machine: string } | undefined }) {
+	if (at === undefined) {
+		return "This chat's Box isn't ready yet. Nothing ran.";
+	}
+
+	if (at.step !== "ready") {
+		return `This chat's Box isn't ready: ${at.step} failed (${at.reason}). Nothing ran. Sending another message tries again.`;
+	}
+
+	if (location?.machine !== at.machine) {
+		return "This chat was moved off its Box, so nothing ran. Its next request moves it back.";
+	}
+
+	return undefined;
+}
+
+/** What the agent is told about its Box before each request. */
+export function boxSection(at: ChatBoxStep | undefined): string {
+	if (at?.step !== "ready") {
+		return (
+			"This chat runs on its own Cubicle Box, which is made before your first tool call. " +
+			`Your tools run there, in ${chatFolder}, whatever the machine line says for this request.`
+		);
+	}
+
+	return `This chat runs on its own Cubicle Box ${at.machine}, in ${chatFolder}. Cubicle tools act on it when you name no Box.`;
+}
+
+/**
+ * Gives `CubicleProject`'s part on `host`'s worker, only while the nearest project gives each chat its own Box.
+ * Answers a conversation's Box once it sits there, for the Box tools' default.
+ */
+export function chatBoxPart(
+	host: FacetHost<PiRoamPrincipal>,
+): (conversation: ConversationKey) => CubicleBoxId | undefined {
+	const steps = new Map<ConversationKey, ChatBoxStep>();
+
 	contribute(host, boxesPlugin.id("chat-box"), (self) => {
 		const harness = self.registry(SessionHarness);
+
 		thingHarness(self, CubicleProject, (held, objects) => {
 			const nearest = held.at(-1);
 			const chat = nearest?.granted.has("chat") === true ? withTicks(nearest.ref, "chat") : undefined;
@@ -32,18 +73,52 @@ export function chatBoxPart(host: FacetHost<PiRoamPrincipal>): void {
 				// Never throws: Pi Roam skips a hook that throws and runs the request where the chat is (R1.8).
 				beforeRequest: async (_request, api, context) => {
 					const conversation = conversationKey(api.conversationId);
-					await chord(async (ctx) => {
+					let failing: "making" | "moving" = "making";
+
+					const at = await chord(async (ctx): Promise<ChatBoxStep> => {
 						const chats = await ctx.get(CubicleChats, { workspace, project: nearest.thing });
 						const { machine, folder } = await chats.ensure({}, ctx);
+						failing = "moving";
+
 						const now = await harness.value?.location(conversation, context);
 						if (now?.machine !== machine || now.folder !== folder) {
 							await objects.agent.moveLocation?.({ conversation, location: { machine, folder } }, ctx);
 						}
-					}, context).catch((error) => reportError("cubicle: the chat's Box", error, context));
+
+						return { step: "ready", machine };
+					}, context).catch((error): ChatBoxStep => {
+						reportError("cubicle: the chat's Box", error, context);
+						return { step: failing, reason: error instanceof Error ? error.message : String(error) };
+					});
+
+					steps.set(conversation, at);
+
 					return undefined;
 				},
 			});
-			return { hooks: [beforeRequest], again };
+
+			// Every tool, not only machine tools, so no list of tools can go stale (TDD D2).
+			const beforeTool = hook(ToolTask, {
+				beforeTool: async (_call, api, context) => {
+					const conversation = conversationKey(api.conversationId);
+					const location = await harness.value?.location(conversation, context);
+					const block = refusal({ at: steps.get(conversation), location });
+
+					return block === undefined ? undefined : { block };
+				},
+			});
+
+			const prompt = section("cubicle_box", ({ conversationId }) =>
+				boxSection(steps.get(conversationKey(conversationId))),
+			);
+
+			return { hooks: [beforeRequest, beforeTool], prompt: [prompt], again };
 		});
 	});
+
+	return (conversation) => {
+		const at = steps.get(conversation);
+
+		return at?.step === "ready" ? at.machine : undefined;
+	};
 }

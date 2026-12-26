@@ -26,6 +26,11 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 
 1. In a place whose Box-per-chat project has **Give each chat its own Box** on and a ready snapshot of `octocat/Hello-World` (slice 6), start a new chat and ask it to run `hostname && pwd`. The answer is the new Box's name and `/home/cubicle/repo`, **Global → Cubicle** lists that Box, and the Pi has no new folder. After a second message, Cubicle still lists one Box for the chat.
 
+## Slice 9: tools refuse until the chat sits on its Box
+
+1. In the slice 8 project, delete the project snapshot at Cubicle (`DELETE https://api.cubicle.sh/v1/snapshots/{id}`), start a new chat and ask it to run `touch ~/slice-9-ran-here`. The agent says its tool call was refused because making its Box failed, and names the reason. No `~/slice-9-ran-here` exists on the Pi.
+2. Build the snapshot again, start a new chat and ask it to run `hostname`. Then ask which Box it works on, and to refresh that Box. The answer names the chat's Box, and the refresh runs without being given a Box.
+
 ## Slice 6.3: setup runs in its own unit, and a restart re-attaches
 
 1. On a Pi signed in with **Connect Cubicle**, point a project at a repo whose `.agents/setup` is `echo run >> /home/cubicle/setup-runs; sleep 90`, and choose **Build**. The page reads **Cloning and running .agents/setup…**.
