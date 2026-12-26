@@ -56,15 +56,15 @@ import { boxesPlugin } from "./plugin.ts";
 import { chatBoxPart } from "./worker/chat-box.ts";
 import { BoxConnections } from "./worker/host-connections.ts";
 
-const BOX_FROM = `\`box\` from ${agentTool(Workspace.name, "things")} or a create/attach answer; this chat's own Box when left out`;
+const BOX_FROM = `\`box\` from ${agentTool(Workspace.name, "things")} or a create answer; this chat's own Box when left out`;
 const PREVIEW_FROM = `\`preview\` from ${agentTool(Workspace.name, "things")} or an open answer`;
 
 /** The Box a tool acts on: the one it names, else the chat's own (TDD D3). */
 type BoxFor = (box: CubicleBoxId | undefined, api: { conversationId: ConversationId }) => CubicleBoxId;
 
 const INSTRUCTIONS =
-	"Cubicle Boxes are cloud Linux VMs that act as Pi Roam machines. Create (at most 3 per chat, up to the default " +
-	"size) or attach a Box, then move your session " +
+	"Cubicle Boxes are cloud Linux VMs that act as Pi Roam machines. Create a Box (at most 3 per chat, up to the " +
+	"default size; only people attach or delete Boxes), then move your session " +
 	'to it with `pi__sessions__session__configure({ location: { machine: box, folder: "/home/cubicle" } })` to run ' +
 	"coding tools and terminals inside it. To show a live web app running in the Box right beside the chat, bind the " +
 	"server to `0.0.0.0`, call `cubicle__boxes__preview__open({ box, port, name?, path? })`, and open it with " +
@@ -91,12 +91,11 @@ export default defineFacet((host, self) => {
 
 	thingTools(self, CubicleBox, {
 		description:
-			"Cubicle Boxes: create, attach, start, pause, refresh, and snapshot cloud Linux VMs, and list, restart and read " +
+			"Cubicle Boxes: create, start, pause, refresh, and snapshot cloud Linux VMs, and list, restart and read " +
 			"the logs of the services they run.",
 		instructions: INSTRUCTIONS,
 		tools: ({ here }) => [
 			createBoxTool(here),
-			attachBoxTool(here),
 			refreshBoxTool(boxFor),
 			startBoxTool(boxFor),
 			pauseBoxTool(boxFor),
@@ -166,26 +165,6 @@ function createBoxTool(here: Parameters<NonNullable<Parameters<typeof thingTools
 			const input = { ...asked, mode: "create", call: api.callId } as const;
 			const box = await chord((ctx) => makeAsAgents(here, undefined, CubicleBox, { name, input }, ctx), context);
 
-			return answered({ box });
-		},
-	});
-}
-
-function attachBoxTool(here: Parameters<NonNullable<Parameters<typeof thingTools>[2]["tools"]>>[0]["here"]) {
-	return defineTool({
-		name: "attach",
-		description:
-			"Attaches an existing Cubicle Box (by UUID, ORG/NAME, or NAME) as a machine and sets its pi-roam=true label. Answers `{ box }`.",
-		parameters: obj({
-			name: str({ min: 1, max: 128 }),
-			boxRef: str({ min: 1, max: 256 }),
-		}),
-		structuredOutputSchema: obj({ box: CubicleBoxId }),
-		execute: async ({ name, boxRef }, _api, context) => {
-			const box = await chord(
-				(ctx) => makeAsAgents(here, undefined, CubicleBox, { name, input: { mode: "attach", boxRef } }, ctx),
-				context,
-			);
 			return answered({ box });
 		},
 	});

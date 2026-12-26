@@ -21,7 +21,8 @@ import {
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import { CubicleAccount, CubiclePreview } from "../src/contract.ts";
+import { CubicleAccount, CubicleBox, CubiclePreview } from "../src/contract.ts";
+import { CubicleAccess } from "../src/server/access.ts";
 import { PreviewRegistry } from "../src/server/preview.ts";
 import { CubicleStore } from "../src/server/store.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
@@ -111,17 +112,32 @@ async function agentRuns({
 
 const makeBox = 'const { box } = await tools.cubicle__boxes__box__create({ name: "Web box" });';
 
-test("given an agent that made three Boxes, its fourth create is refused with the limit", async () => {
+test("given an agent that made three Boxes, its fourth create is refused with the limit, and it has no attach tool", async () => {
 	const { fake, returned } = await agentRuns({
 		script:
 			"const refused = []; for (const name of ['Box 1', 'Box 2', 'Box 3', 'Box 4']) " +
 			"await tools.cubicle__boxes__box__create({ name }).catch((error) => refused.push(String(error))); " +
-			"return { refused };",
+			"return { refused, attach: 'cubicle__boxes__box__attach' in tools };",
 	});
 
 	const limitRefusal = "Error: cubicle: a chat's agents make at most 3 Boxes; ask the person to delete one";
 
-	assert.deepEqual({ returned, boxes: fake.boxes.length }, { returned: { refused: [limitRefusal] }, boxes: 3 });
+	assert.deepEqual(
+		{ returned, boxes: fake.boxes.length },
+		{ returned: { refused: [limitRefusal], attach: false }, boxes: 3 },
+	);
+});
+
+test("given an agent's make that attaches an existing Box, the server refuses it", async () => {
+	const { server, fake } = await agentRuns({ script: "return { ready: true };" });
+	const attachAsAgent = { input: { mode: "attach", boxRef: "existing-box" }, agent: "session-1" } as const;
+	const machine = ids.thing("box-thing-1", CubicleBox);
+
+	await assert.rejects(
+		server.host.root(async (c) => (await c.get(CubicleAccess, {})).makeBox({ ...attachAsAgent, machine }, c), ctx),
+		/agents can't attach Boxes/,
+	);
+	assert.deepEqual(fake.boxes, []);
 });
 
 test("given a Box running web after 2 restarts, the agent lists it, restarts it and reads its logs", async () => {
