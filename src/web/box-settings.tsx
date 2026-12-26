@@ -1,5 +1,5 @@
 // Settings UI for `CubicleBox`: shows Box metadata, SSH Gateway target, lifecycle controls
-// (Refresh, Start, Pause, Restart, Stop, Try it, Snapshot), and `<MachineSettingsExtras>` (terminals).
+// (Refresh, Start, Pause, Restart, Stop, Try it, Snapshot, Change size, Delete), and `<MachineSettingsExtras>` (terminals).
 
 import { Button, Field, Input, Stack, Text } from "@earendil-works/elanor-react";
 import {
@@ -33,6 +33,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 	const messageText = useMessageText();
 	const edit = held.can.edit;
 	const boxId = useWatch(edit?.boxId);
+	const boxName = useWatch(edit?.boxName);
 
 	const org = useWatch(edit?.org);
 	const boxState = useWatch(edit?.boxState);
@@ -58,6 +59,9 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 	const [command, setCommand] = useState("");
 	const [tried, setTried] = useState<{ exitCode: number; log: string }>();
 	const [nextSize, setNextSize] = useState<BoxSize>();
+	const deleting = useAction(edit);
+	// The name typed to confirm Delete; undefined until Delete is pressed.
+	const [typedName, setTypedName] = useState<string>();
 	const keeping = useAction(edit);
 	// Its own action, so reading the date as the page opens disables no other control.
 	const readDeletion = useAction(edit).overlap;
@@ -77,10 +81,11 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 	const [snapshotNote, setSnapshotNote] = useState("");
 
 	const actions = [changing, refreshing, starting, pausing, snapshotting, resizing, restarting, stopping, trying];
-	const busy = actions.some((action) => action.pending);
+	const busy = deleting.pending || actions.some((action) => action.pending);
 	const resolvedState = boxState ?? "unknown";
 
 	const sshCommand = sshHost && boxId ? `ssh ${boxId}@${sshHost}` : undefined;
+	const deleteName = boxName || boxId;
 
 	return (
 		<>
@@ -317,6 +322,43 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 								</div>
 								<Text>{t("changeSizeHint")}</Text>
 							</Field.Root>
+							{typedName === undefined ? (
+								<div className={styles.actionsRow}>
+									<Button
+										disabled={busy}
+										hierarchy="secondary"
+										onClick={() => setTypedName("")}
+										semantic="negative"
+									>
+										{t("deleteBox")}
+									</Button>
+								</div>
+							) : (
+								<Field.Root>
+									<Field.Label>{t("deleteBoxConfirm", deleteName ?? "")}</Field.Label>
+									<div className={styles.snapshotRow}>
+										<Input
+											autoComplete="off"
+											className={styles.snapshotInput}
+											disabled={busy}
+											onValueChange={setTypedName}
+											value={typedName}
+										/>
+										<Button
+											disabled={busy || typedName !== deleteName}
+											hierarchy="primary"
+											onClick={() => deleting.run((ctx) => edit.deleteRemote({}, ctx))}
+											pending={deleting.pending}
+											semantic="negative"
+										>
+											{t("deleteBoxForGood")}
+										</Button>
+										<Button disabled={busy} hierarchy="secondary" onClick={() => setTypedName(undefined)}>
+											{t("cancel")}
+										</Button>
+									</div>
+								</Field.Root>
+							)}
 							{snapshotNote ? (
 								<div className={styles.statusNotice}>
 									<CheckIcon />
@@ -332,6 +374,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 							<ErrorLine text={restarting.error} />
 							<ErrorLine text={stopping.error} />
 							<ErrorLine text={trying.error} />
+							<ErrorLine text={deleting.error} />
 						</Stack>
 					)}
 				</Stack>

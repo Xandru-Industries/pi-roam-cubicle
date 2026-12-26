@@ -855,6 +855,34 @@ it("given a running Box, Restart, Stop and Try it reach the Box, and Try it show
 	assert.deepEqual(calls, ["restart", { includeMemory: false }, { command: "uname -a" }]);
 });
 
+it("given a Box named chat-box, Delete asks for its name and deletes it only once the name is typed in full", async () => {
+	const deletes: unknown[] = [];
+
+	const edit = {
+		boxId: constant("chat-box-id"),
+		boxName: constant("chat-box"),
+		boxState: constant("running"),
+		deletion: async () => null,
+		services: async () => null,
+		deleteRemote: async (args: unknown) => deletes.push(args),
+	};
+	const props = { held: { can: { edit } }, readOnly: false, workspace: pi, thing: ids.thing("box") };
+	// SAFETY: BoxSettings reads only the edit members given here.
+	page.render(<BoxSettings {...(props as unknown as Parameters<typeof BoxSettings>[0])} />);
+
+	await page.user.click(await page.screen.findByRole("button", { name: "Delete…" }));
+	const nameField = page.screen.getByLabelText(/^Type chat-box to delete this Box at Cubicle/);
+	const deleteBox = page.screen.getByRole<HTMLButtonElement>("button", { name: "Delete Box" });
+	const [nameWithoutItsLastLetter, lastLetter] = ["chat-bo", "x"];
+	await page.user.type(nameField, nameWithoutItsLastLetter);
+	const disabledWithPartOfTheName = deleteBox.disabled;
+	await page.user.type(nameField, lastLetter);
+	await page.user.click(deleteBox);
+
+	await waitFor(() => assert.deepEqual(deletes, [{}]));
+	assert.equal(disabledWithPartOfTheName, true);
+});
+
 it("given a Box unused until 27 December, its page says when it's deleted, and Keep this Box keeps it", async () => {
 	const keeps: { keep: boolean }[] = [];
 	const unusedUntil27December = { keep: false, deleteAfter: "2026-12-27T10:00:00.000Z" };

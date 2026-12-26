@@ -1,7 +1,7 @@
 // `CubicleBox` kind on the server (`thingServer`): implements `pi.environments.machine`.
 
 import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
-import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import { Things, thingServer } from "@earendil-works/pi-roam/v1/server";
 import {
 	MachineConnections,
 	machineGone,
@@ -11,6 +11,7 @@ import {
 import { CubicleBox } from "../contract.ts";
 import { CubicleAccess } from "./access.ts";
 import { cubicleApi, resize } from "./api.ts";
+import { unmade } from "./boxes.ts";
 import { listeningPorts } from "./listening-ports.ts";
 import { deleteAfter } from "./loop.ts";
 import { tryIt } from "./on-box.ts";
@@ -25,6 +26,7 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 			const store = self.get(CubicleStore, {});
 			const access = self.get(CubicleAccess, {});
 			const connections = self.registry(MachineConnections);
+			const things = self.get(Things, {});
 			const api = cubicleApi(self);
 			const value = store.boxes.at(thing);
 			const problem = access.boxProblems.at(thing);
@@ -131,8 +133,18 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 					return api.withRunner(ctx, (runner) => tryIt(runner, boxId, command));
 				},
 				deleteRemote: async (_args, ctx) => {
+					const found = await made(ctx);
 					await access.deleteRemoteBox({ machine: thing }, ctx);
+
+					if (found) {
+						await store.setMade({ key: found.key, made: unmade(found.record) }, ctx);
+					}
+
+					// The machine goes with the Box, so none stays marked "Deleted" (R1.24). With the record emptied, the
+					// thing's deleted hook finds no Box to pause.
 					await machineGone(thing, ctx);
+					await things.remove({ thing }, ctx);
+
 					return null;
 				},
 				deletion: async (_args, ctx) => {

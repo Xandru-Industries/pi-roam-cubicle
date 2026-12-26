@@ -816,7 +816,7 @@ describe("cubicle.boxes integration", () => {
 				);
 
 				await box.deleteRemote!({}, c);
-				await until(box.boxState!, (v) => v === "deleted", within("deleted", c));
+				assert.equal(await (await c.get(Things, {})).nameOf({ thing: boxThingId }, c), null);
 			},
 			ctx,
 			{ principal: me },

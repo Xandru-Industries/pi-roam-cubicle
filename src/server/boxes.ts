@@ -1,5 +1,6 @@
 // The one way the plugin makes a Box (TDD D5): safe to repeat under one make key, and a failed make leaves no Box. The
-// sweep deletes a made Box only once its label and the plugin's record agree (TDD D6).
+// sweep deletes a made Box only once its label and the plugin's record agree (TDD D6), and a Box deleted from its page
+// leaves its record emptied the same way.
 
 import type { BoxInfo } from "@cubicle-hq/sdk";
 import type { Ctx, Reference } from "@earendil-works/pi-roam/v1";
@@ -92,9 +93,13 @@ export async function deleteMade(
 	}
 
 	await client.boxes.delete(box.id, { signal });
-	await records.set(key, { ...record, boxId: "", org: "", thing: "" });
+	await records.set(key, unmade(record));
+
 	return true;
 }
+
+/** `record` once its Box is gone: kept, so the chat's next make takes its next key, as Cubicle keeps a used key 7 days. */
+export const unmade = (record: StoredMade): StoredMade => ({ ...record, boxId: "", org: "", thing: "" });
 
 /** The Box carrying all of `labels`, unless Cubicle is deleting it. */
 async function found(client: CubicleClient, labels: Labels, signal?: AbortSignal) {
