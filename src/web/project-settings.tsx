@@ -1,7 +1,7 @@
 // Settings part for `CubicleProject`: how a Box-per-chat project makes its chats' Boxes, and its snapshot's status.
 // Not the Environments page in `projects.tsx`. Each row saves on its own; a text field saves when left or on Enter.
 
-import { Input } from "@earendil-works/elanor-react";
+import { Input, TextArea } from "@earendil-works/elanor-react";
 import {
 	ActionRow,
 	ErrorLine,
@@ -16,7 +16,7 @@ import {
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useState } from "react";
-import type { BaseImage, BoxSize, CubicleProject, ProjectChange, SnapshotQuota } from "../contract.ts";
+import type { BaseImage, BoxSize, CubicleProject, ProjectChange, ProjectVariable, SnapshotQuota } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { useBoxOptions } from "./box-components.tsx";
 import styles from "./cubicle.module.css";
@@ -117,6 +117,8 @@ export function ProjectSettingsPart({
 					/>
 				)}
 			</RowList>
+			<RowHeading>{t("variablesHeading")}</RowHeading>
+			<VariablesSetting variables={settings.variables} onSave={save && ((variables) => save({ variables }))} />
 			<RowHeading>{t("projectSnapshotHeading")}</RowHeading>
 			<RowList>
 				<ValueRow
@@ -166,6 +168,69 @@ export function ProjectSettingsPart({
 			)}
 			<ErrorLine text={action.error ?? quota.error ?? (phase === "failed" ? log : undefined)} />
 		</div>
+	);
+}
+
+/** The variables as NAME=value lines, saved when left once every line is one. Without `onSave`, a row each. */
+function VariablesSetting({
+	variables,
+	onSave,
+}: {
+	variables: readonly ProjectVariable[];
+	onSave: ((variables: ProjectVariable[]) => void) | undefined;
+}) {
+	const { t } = useMessages(messages);
+	const saved = variables.map(({ name, value }) => `${name}=${value}`).join("\n");
+	// What the person typed and hasn't saved yet, and its first line that isn't NAME=value.
+	const [draft, setDraft] = useState<string>();
+	const [badLine, setBadLine] = useState<string>();
+
+	if (onSave === undefined) {
+		return (
+			<RowList>
+				{variables.map(({ name, value }) => (
+					<ValueRow key={name} label={name} value={value} />
+				))}
+			</RowList>
+		);
+	}
+
+	const commit = () => {
+		if (draft === undefined) {
+			return;
+		}
+
+		const lines = draft.split("\n").flatMap((line) => (line.trim() === "" ? [] : [line.trim()]));
+		const bad = lines.find((line) => !/^[A-Za-z_]\w*=/.test(line));
+		setBadLine(bad);
+
+		if (bad !== undefined) {
+			return;
+		}
+
+		setDraft(undefined);
+
+		if (draft !== saved) {
+			onSave(
+				lines.map((line) => ({ name: line.slice(0, line.indexOf("=")), value: line.slice(line.indexOf("=") + 1) })),
+			);
+		}
+	};
+
+	return (
+		<>
+			<RowNote>{t("variablesHint")}</RowNote>
+			<TextArea
+				aria-label={t("variablesHeading")}
+				monospace
+				rows={4}
+				placeholder="NODE_ENV=development"
+				value={draft ?? saved}
+				onValueChange={setDraft}
+				onBlur={commit}
+			/>
+			<ErrorLine text={badLine === undefined ? undefined : t("variablesInvalid", badLine)} />
+		</>
 	);
 }
 

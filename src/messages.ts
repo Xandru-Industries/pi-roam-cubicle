@@ -273,6 +273,10 @@ export const messages = boxesPlugin.messages({
 		githubKey: "Private key",
 		githubKeyPlaceholder: "Paste the App's .pem key",
 		githubKeySaved: "Saved · paste a new key to replace it",
+		variablesHeading: "Variables",
+		variablesHint:
+			"One NAME=value per line. Every shell and service on Boxes made from now on gets them; they're not secret.",
+		variablesInvalid: (line: string) => `"${line}" isn't NAME=value with a name of letters, digits and underscores.`,
 		projectSnapshotHeading: "Project snapshot",
 		projectSnapshotStatus: "Status",
 		projectSnapshotHint: "The repo after .agents/setup ran; every chat Box starts from it.",
