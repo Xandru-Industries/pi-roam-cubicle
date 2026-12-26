@@ -22,6 +22,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { CubicleAccount, CubicleProject } from "../src/contract.ts";
+import { type ChatStep, CubicleChatBox } from "../src/own.ts";
 import { CubicleStore } from "../src/server/store.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
 
@@ -106,7 +107,18 @@ async function chatInProject({ environmentsAtCubicle }: { environmentsAtCubicle:
 	};
 
 	const madeRecord = (key: string) => root(async (c) => (await c.get(CubicleStore, {})).made.get(key, c));
-	return { fake, chat, project, sendMessage, madeRecord };
+	const principal = await owner(server, ctx);
+	/** The chat's Box step, as its owner's composer shows it, once it stops making or moving. */
+	const settledStep = () =>
+		server.host.root(
+			async (c) => {
+				const chatBox = await c.get(CubicleChatBox, { workspace: chat.session });
+				return until(chatBox.step, ({ step }) => step !== "making" && step !== "moving", c);
+			},
+			ctx,
+			{ principal },
+		);
+	return { fake, chat, project, sendMessage, madeRecord, settledStep };
 }
 
 test("given a chat's first two requests, Cubicle holds one Box from the project snapshot under the chat's first key", async () => {
@@ -140,8 +152,11 @@ test("given a make that failed on a missing Environment, the next request makes 
 	assert.deepEqual(await madeRecord(`chat-${chat.session}-1`), { boxId: "", org: "", project, thing: "" });
 });
 
-test("given a chat whose move onto its Box failed, both tool calls of its answer are refused and neither script runs", async () => {
-	const { fake, chat } = await chatInProject({ environmentsAtCubicle: [projectEnvironment] });
+test("given a chat whose move onto its Box failed, both tool calls are refused, nothing runs, and the composer says why", async () => {
+	const { fake, chat, project, settledStep } = await chatInProject({
+		environmentsAtCubicle: [projectEnvironment],
+	});
+
 	const scriptThatWouldRun = { code: 'return "the script ran";' };
 	const twoScripts = [fauxToolCall("codemode", scriptThatWouldRun), fauxToolCall("codemode", scriptThatWouldRun)];
 
@@ -151,19 +166,32 @@ test("given a chat whose move onto its Box failed, both tool calls of its answer
 	]);
 	await chat.ask("What runs here?", ctx);
 
+	const moveFailure =
+		"environments: the folder /home/cubicle/repo can't be placed: the machine can't be reached: cubicle: box " +
+		`${fake.made[0]?.id} has no SSH Gateway host`;
+
 	const refusalOfFailedMove = {
 		tool: "codemode",
 		isError: true,
 		text:
-			"<harness>\n[error] Tool call blocked: This chat's Box isn't ready: moving failed (environments: the folder " +
-			`/home/cubicle/repo can't be placed: the machine can't be reached: cubicle: box ${fake.made[0]?.id} has no SSH ` +
-			"Gateway host). Nothing ran. Sending another message tries again.\n</harness>",
+			`<harness>\n[error] Tool call blocked: This chat's Box isn't ready: moving failed (${moveFailure}). ` +
+			"Nothing ran. Sending another message tries again.\n</harness>",
 	};
 
 	assert.deepEqual(chat.results(), [refusalOfFailedMove, refusalOfFailedMove]);
+	assert.deepEqual(await settledStep(), { step: "failed", project, reason: moveFailure });
 	assert.equal(
 		chat.sections().get("cubicle_box"),
 		"<cubicle_box>\nThis chat runs on its own Cubicle Box, which is made before your first tool call. Your tools run " +
 			"there, in /home/cubicle/repo, whatever the machine line says for this request.\n</cubicle_box>",
 	);
+});
+
+test("given a make that failed on a missing Environment, the composer's step says why", async () => {
+	const { project, sendMessage, settledStep } = await chatInProject({ environmentsAtCubicle: [] });
+
+	await sendMessage();
+
+	const makeFailedOnEnvironment: ChatStep = { step: "failed", project, reason: "environment not found" };
+	assert.deepEqual(await settledStep(), makeFailedOnEnvironment);
 });

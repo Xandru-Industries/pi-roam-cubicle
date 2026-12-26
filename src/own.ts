@@ -1,6 +1,6 @@
-// Internal contracts shared only between this plugin's server and worker facets (never exported).
+// Internal contracts shared only between this plugin's own facets (never exported).
 
-import { int, method, obj, opt, Server, type Static, str, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { int, method, nul, obj, oneOf, opt, Server, type Static, str, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { CubicleBoxId, CubicleProjectId } from "./contract.ts";
 import { boxesPlugin } from "./plugin.ts";
 
@@ -41,5 +41,27 @@ export const CubicleChats = boxesPlugin.remote("chats", {
 	params: { workspace: WorkspaceId, project: CubicleProjectId },
 	hostAddress: () => Server(),
 	admission: obj({}),
-	methods: { ensure: method(obj({}), obj({ machine: CubicleBoxId, folder: str() })) },
+	methods: {
+		ensure: method(obj({}), obj({ machine: CubicleBoxId, folder: str() })),
+		/** After the move onto the Box `ensure` answered: `failure` says why it failed. */
+		moved: method(obj({ failure: opt(str()) }), nul()),
+	},
+});
+
+/** Where ensuring a chat's Box stands (TDD D3); `none` until a chat of a Box-per-chat project first ensures it. */
+export const ChatStep = obj({
+	step: oneOf("none", "making", "moving", "ready", "failed"),
+	project: str(),
+	reason: str(),
+});
+
+export type ChatStep = Static<typeof ChatStep>;
+
+/** For people on a chat's page (TDD D3): its Box's step. */
+export const CubicleChatBox = boxesPlugin.remote("chat-box", {
+	version: 1,
+	params: { workspace: WorkspaceId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { step: ChatStep },
 });

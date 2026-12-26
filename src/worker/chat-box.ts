@@ -9,6 +9,7 @@ import { againWhen, SessionHarness, thingHarness } from "@earendil-works/pi-roam
 import { type CubicleBoxId, CubicleProject } from "../contract.ts";
 import { CubicleChats, chatFolder } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
+import { messageOf } from "../shared/fits.ts";
 
 /** Where a conversation stands with its chat's Box: moved there, or the step that failed and why. */
 export type ChatBoxStep = { step: "ready"; machine: CubicleBoxId } | { step: "making" | "moving"; reason: string };
@@ -80,15 +81,27 @@ export function chatBoxPart(
 						const { machine, folder } = await chats.ensure({}, ctx);
 						failing = "moving";
 
-						const now = await harness.value?.location(conversation, context);
-						if (now?.machine !== machine || now.folder !== folder) {
-							await objects.agent.moveLocation?.({ conversation, location: { machine, folder } }, ctx);
+						try {
+							const now = await harness.value?.location(conversation, context);
+
+							if (now?.machine !== machine || now.folder !== folder) {
+								await objects.agent.moveLocation?.({ conversation, location: { machine, folder } }, ctx);
+							}
+						} catch (error) {
+							// Tell the composer why the move failed; the tool gate tells the agent.
+							await chats.moved({ failure: messageOf(error) }, ctx).catch((cause) => {
+								reportError("cubicle: telling the composer the move failed", cause, context);
+							});
+							throw error;
 						}
+
+						await chats.moved({}, ctx);
 
 						return { step: "ready", machine };
 					}, context).catch((error): ChatBoxStep => {
 						reportError("cubicle: the chat's Box", error, context);
-						return { step: failing, reason: error instanceof Error ? error.message : String(error) };
+
+						return { step: failing, reason: messageOf(error) };
 					});
 
 					steps.set(conversation, at);

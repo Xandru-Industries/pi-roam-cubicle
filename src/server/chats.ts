@@ -1,5 +1,6 @@
 // `CubicleChats` on the server (TDD D1): finds or makes the Box of a chat in a Box-per-chat project, from the project
-// snapshot, and wakes it, so the chat can move there before its agent acts.
+// snapshot, and wakes it, so the chat can move there before its agent acts. Each step goes to the in-memory `chat-steps`
+// document, which people's `CubicleChatBox` shows in the composer (TDD D3).
 
 import {
 	type AdmitSelf,
@@ -8,21 +9,65 @@ import {
 	constant,
 	deny,
 	type FacetHost,
+	keyed,
+	method,
+	nul,
+	obj,
 	type PiRoamPrincipal,
 	sessionOf,
+	str,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { callerOfPrincipal, givesTo, makeThing, Things } from "@earendil-works/pi-roam/v1/server";
+import {
+	callerKey,
+	callerOfPrincipal,
+	givesTo,
+	makeThing,
+	SessionAccess,
+	Things,
+} from "@earendil-works/pi-roam/v1/server";
 import { reconnectMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { CubicleBox, CubicleBoxId, CubicleProject, type CubicleProjectId } from "../contract.ts";
 import { messages } from "../messages.ts";
-import { CubicleChats, chatFolder } from "../own.ts";
-import { fits } from "../shared/fits.ts";
+import { ChatStep, CubicleChatBox, CubicleChats, chatFolder } from "../own.ts";
+import { boxesPlugin } from "../plugin.ts";
+import { fits, messageOf } from "../shared/fits.ts";
 import { CubicleAccess } from "./access.ts";
 import { CubicleStore } from "./store.ts";
 
-/** Serves `CubicleChats` on `host`. */
+const noStep = (): ChatStep => ({ step: "none", project: "", reason: "" });
+
+const Steps = boxesPlugin.document("chat-steps", { schema: ChatStep, version: 1, keyed: true, initial: noStep });
+
+/** Each chat's step, keyed by its session, in memory. */
+const ChatSteps = boxesPlugin.local("chat-step-memory", {
+	version: 1,
+	params: {},
+	members: { steps: keyed(ChatStep), set: method(obj({ session: str(), at: ChatStep }), nul()) },
+});
+
+/** Serves `CubicleChats` and `CubicleChatBox` on `host`. */
 export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(ChatSteps, (_params, self) => {
+		const steps = self.document(Steps);
+
+		return {
+			steps,
+			set: async ({ session, at }, ctx) => {
+				await steps.change(session, (draft) => Object.assign(draft, at), ctx);
+
+				return null;
+			},
+		};
+	});
+	host.serve(
+		CubicleChatBox,
+		({ workspace }, _principal, _admitted, self) => ({
+			step: self.get(ChatSteps, {}).steps.at(sessionOf(workspace)),
+		}),
+		{ admit: admitPerson },
+	);
+
 	// One ensure at a time per chat, so requests of two conversations at once make one Box.
 	const last = new Map<string, Promise<unknown>>();
 	host.serve(
@@ -32,6 +77,10 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 			const access = self.get(CubicleAccess, {});
 			const things = self.get(Things, {});
 			const session = sessionOf(workspace);
+			const steps = self.get(ChatSteps, {});
+
+			const setStep = (at: Partial<ChatStep>, ctx: Ctx) =>
+				steps.set({ session, at: { ...noStep(), project, ...at } }, ctx);
 
 			async function ensure(ctx: Ctx<PiRoamPrincipal>) {
 				// Every attempt keeps its record, a failed one too, so the latest is the last before a gap.
@@ -65,6 +114,8 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 				const key = `chat-${session}-${record?.boxId === "" && machine !== "" ? attempt : attempt + 1}`;
 				const input = { mode: "snapshot", project, key } as const;
 				const by = { kind: "agent", session } as const;
+				await setStep({ step: "making" }, ctx);
+
 				try {
 					const made = await makeThing(things, CubicleBox, { workspace, name: "Chat Box", input, by }, ctx);
 
@@ -77,7 +128,18 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 
 			return {
 				ensure: (_args, ctx) => {
-					const run = () => ensure(ctx);
+					const run = async () => {
+						try {
+							const at = await ensure(ctx);
+							await setStep({ step: "moving" }, ctx);
+
+							return at;
+						} catch (error) {
+							await setStep({ step: "failed", reason: messageOf(error) }, ctx);
+							throw error;
+						}
+					};
+
 					const next = (last.get(session) ?? Promise.resolve()).then(run, run);
 					const forget = () => last.get(session) === next && last.delete(session);
 					last.set(session, next);
@@ -85,6 +147,8 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 
 					return next;
 				},
+				moved: ({ failure }, ctx) =>
+					setStep(failure === undefined ? { step: "ready" } : { step: "failed", reason: failure }, ctx),
 			};
 		},
 		{ admit: admitChat },
@@ -112,4 +176,13 @@ function admitChat(
 
 		return answer?.kind === CubicleProject.name && answer.ticks.includes("chat") ? IN_CHAT : NOT_IN_CHAT;
 	});
+}
+
+const NOT_IN_SESSION = deny("cubicle: no access to this chat");
+
+/** Lets in people let in on the chat's agent. */
+function admitPerson({ workspace }: { workspace: WorkspaceId }, principal: PiRoamPrincipal, self: AdmitSelf) {
+	if (principal.kind !== "person") return constant(NOT_IN_SESSION);
+	const access = self.get(SessionAccess, { session: sessionOf(workspace), callerKey: callerKey(principal) });
+	return self.derive([access.answer], ([answer]) => (answer === null ? NOT_IN_SESSION : IN_CHAT));
 }
