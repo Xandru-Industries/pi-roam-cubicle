@@ -52,6 +52,7 @@ export const messages = boxesPlugin.messages({
 		tickPreviewRead: "View live preview",
 		tickPreviewEdit: "Navigate live preview",
 		tickPreviewLook: "Open live preview",
+		tickPreviewShare: "Share live preview publicly",
 		projectTitle: "Box-per-chat project",
 		tickProjectChat: "Read the project's Box settings",
 		tickProjectRead: "View project settings",
@@ -341,6 +342,7 @@ export const messages = boxesPlugin.messages({
 		noBox: "This Cubicle Box record was not found.",
 		reopenPreview: "Reopen this port in Pi Roam to get a new browser link before sharing.",
 		noForward: "No port forward exists for that port.",
+		agentsNoPublic: "Only a person can make a forward public.",
 		connectFailed: "Could not connect to the Cubicle Box over SSH.",
 		apiFailed: "The Cubicle API request failed.",
 		remoteCleanup:

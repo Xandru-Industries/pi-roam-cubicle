@@ -410,6 +410,8 @@ export const CubiclePreview = boxesPlugin.thing("preview", {
 		url: str(),
 		/** The address with its token, which opens the app for anyone holding it: people only (`look`). */
 		browserLink: str(),
+		/** When the public share of `browserLink` ends, an ISO time; "" while not shared. */
+		sharedUntil: str(),
 		problem: union([Problem, nul()]),
 	},
 	methods: {
@@ -418,6 +420,10 @@ export const CubiclePreview = boxesPlugin.thing("preview", {
 		navigate: method(obj({ path: str({ max: 1024 }) }), nul()),
 		/** Mints a new token for the people's link (after a restart) and answers the bare address. */
 		refresh: method(obj({}), obj({ url: str() })),
+		/** Shares `browserLink` publicly for `hours`; when they end, or at `stopSharing`, the token rotates. */
+		share: method(obj({ hours: int({ min: 1, max: 168 }) }), nul()),
+		/** Ends the public share now: a new token stops the shared link and its sessions, and the URL stays. */
+		stopSharing: method(obj({}), nul()),
 	},
 	ticks: {
 		read: {
@@ -430,7 +436,18 @@ export const CubiclePreview = boxesPlugin.thing("preview", {
 			atLeast: participant,
 			gives: ["box", "port", "path", "url", "problem", "pageTitle", "refresh", "navigate"],
 		},
-		look: { label: messages.message("tickPreviewLook"), for: "people", atLeast: viewer, gives: ["browserLink"] },
+		look: {
+			label: messages.message("tickPreviewLook"),
+			for: "people",
+			atLeast: viewer,
+			gives: ["browserLink", "sharedUntil"],
+		},
+		sharing: {
+			label: messages.message("tickPreviewShare"),
+			for: "people",
+			atLeast: editor,
+			gives: ["share", "stopSharing"],
+		},
 	},
 });
 

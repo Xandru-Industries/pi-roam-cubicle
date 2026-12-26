@@ -104,6 +104,9 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 	const deviceScopes: string[][] = []; // the scope of each sign-in the plugin started, in order
 	const pauseAsked = Promise.withResolvers<void>(); // settles at the first pause request, before the pause takes effect
 
+	/** Resolves each wait once the plugin opened its count of previews. */
+	const previewWaits: { count: number; resolve: () => void }[] = [];
+
 	const answer = async (req: IncomingMessage, res: ServerResponse) => {
 		const url = new URL(req.url ?? "/", "http://127.0.0.1");
 		const route = `${req.method} ${url.pathname}`;
@@ -327,8 +330,17 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			const { port } = JSON.parse(await text(req));
 			previews.push({ boxId: box.id, port });
 
+			for (const wait of previewWaits) {
+				if (previews.length >= wait.count) {
+					wait.resolve();
+				}
+			}
+
 			const url = `https://${box.id.replaceAll("-", "")}.cubiclebox.sh`;
-			const token = `preview-token-${port}`;
+			// Opening a port again rotates its token, as Cubicle does: the nth open of a port gives token n.
+			const opens = previews.filter((open) => open.boxId === box.id && open.port === port).length;
+			const token = `preview-token-${port}-${opens}`;
+
 			return json(201, { port, url, token, browserUrl: `${url}/_cubicle/auth#${token}`, expiresAt: null });
 		}
 
@@ -376,6 +388,18 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		restores,
 		deviceScopes,
 		firstPauseAsked: pauseAsked.promise,
+		/** Settles once the plugin opened `count` previews. */
+		previewsOpened(count: number) {
+			const opened = Promise.withResolvers<void>();
+
+			if (previews.length >= count) {
+				opened.resolve();
+			}
+
+			previewWaits.push({ count, resolve: opened.resolve });
+
+			return opened.promise;
+		},
 		refuseDeletes(count: number) {
 			deletesToRefuse = count;
 		},
