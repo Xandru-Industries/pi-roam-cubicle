@@ -2,7 +2,7 @@
 
 import type { ProjectVariable } from "../contract.ts";
 import type { BoxRunner } from "./runner.ts";
-import { quoted, type Service, serviceScript, servicesTarget, serviceUnit } from "./services.ts";
+import { quoted, type Service, secretsFolder, serviceScript, servicesTarget, serviceUnit } from "./services.ts";
 
 /** Runs `argv` on Box `boxId` as `cubicle` and waits for it to end; the log holds stdout, then stderr. */
 export async function run(runner: BoxRunner, boxId: string, argv: string[], timeoutSeconds: number) {
@@ -42,6 +42,57 @@ export async function writeVariables(runner: BoxRunner, boxId: string, variables
 
 	if (exitCode !== 0) {
 		throw new Error(`Writing the project's variables failed: ${stdout}${stderr}`);
+	}
+}
+
+// Run as root, with service $1's secrets in shell syntax on stdin: into tmpfs, readable by `cubicle` alone, then a
+// restart, so the service reads them. Skipped on a Box without the service, and with $2 = missing, on one that has them.
+// A service name with a slash names no unit there, so it can't reach another folder.
+const installSecrets = `file=${secretsFolder}/$1.env
+[ -e "/etc/systemd/system/cubicle-svc-$1.service" ] || exit 0
+[ "$2" != missing ] || [ ! -e "$file" ] || exit 0
+install -d -o cubicle -g cubicle -m 0700 ${secretsFolder}
+(umask 077 && cat > "$file.new") && chown cubicle: "$file.new" && mv -f "$file.new" "$file"
+systemctl restart "cubicle-svc-$1.service"`;
+
+type Secrets = { service: string; values: Record<string, string>; onlyIfMissing?: boolean };
+
+/**
+ * Writes `values` as service `service`'s secrets on Box `boxId` and restarts it, unless `onlyIfMissing` and it has them.
+ * They go on stdin, since Cubicle lists a command's argv to every org member (TDD D4).
+ */
+export async function writeSecrets(runner: BoxRunner, boxId: string, { service, values, onlyIfMissing }: Secrets) {
+	const entries = Object.entries(values);
+
+	// The service's script runs the file in a shell, so a name must be no more than a name.
+	if (entries.some(([name]) => !/^[A-Za-z_]\w*$/.test(name))) {
+		throw new Error(`${service}'s secrets need variable names, not ${Object.keys(values).join(", ")}`);
+	}
+
+	const file = entries.map(([name, value]) => `${name}=${quoted(value)}\n`).join("");
+	const argv = ["sh", "-ec", installSecrets, "sh", service, onlyIfMissing ? "missing" : "replace"];
+	const { exitCode, stdout, stderr } = await runner.run(boxId, { argv, timeoutSeconds: 60, root: true, stdin: file });
+
+	if (exitCode !== 0) {
+		throw new Error(`Writing ${service}'s secrets failed: ${stdout}${stderr}`);
+	}
+}
+
+// Run as root: stops each service that has secrets, so its memory drops them, then overwrites and removes its file.
+// Whether tmpfs's freed pages still hold them inside a memory snapshot is untested (R2.15).
+const removeSecrets = `for file in ${secretsFolder}/*.env; do
+	[ -e "$file" ] || continue
+	systemctl stop "cubicle-svc-$(basename "$file" .env).service"
+	shred -u "$file"
+done`;
+
+/** Stops the services on Box `boxId` that have secrets and removes those, as a memory snapshot must not keep them. */
+export async function clearSecrets(runner: BoxRunner, boxId: string) {
+	const job = { argv: ["sh", "-ec", removeSecrets], timeoutSeconds: 60, root: true };
+	const { exitCode, stdout, stderr } = await runner.run(boxId, job);
+
+	if (exitCode !== 0) {
+		throw new Error(`Removing the services' secrets failed: ${stdout}${stderr}`);
 	}
 }
 
