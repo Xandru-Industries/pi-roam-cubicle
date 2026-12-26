@@ -46,6 +46,7 @@ import {
 	type BaseImage,
 	type BoxSize,
 	type CubicleAccount,
+	type DeletedChatBox,
 	type ListedRemoteBox,
 	type RemoteBoxAction,
 	validBoxName,
@@ -110,6 +111,13 @@ export function AccountSettings({ held, readOnly }: ThingSettingsProps<typeof Cu
 	const [editing, setEditing] = useState<ListedRemoteBox>();
 	const health = useAction(manage);
 	const [revision, refresh] = useState(0);
+	// Both Box tables list again when this Pi's made Boxes change, such as after Delete now or a chat's deletion.
+	const madeChanges = useWatch(manage?.madeChanges);
+	useEffect(() => {
+		if (madeChanges) {
+			refresh((n) => n + 1);
+		}
+	}, [madeChanges]);
 	const connectionKey = JSON.stringify([controllerUrl, org, fingerprint, revision]);
 	const [snapshot, setSnapshot] = useState<{ connectionKey: string; boxes: readonly ListedRemoteBox[] }>();
 	const remoteBoxes = snapshot?.connectionKey === connectionKey ? snapshot.boxes : undefined;
@@ -427,6 +435,7 @@ export function AccountSettings({ held, readOnly }: ThingSettingsProps<typeof Cu
 							)}
 						</section>
 					)}
+					{configured && <DeletedChatBoxes key={connectionKey} manage={manage} readOnly={readOnly} />}
 					{configured && !readOnly ? (
 						<section className={styles.settingsSection}>
 							<h3>
@@ -628,6 +637,74 @@ function Fingerprint({ label, value }: { label: string; value: string }) {
 }
 
 type Manage = NonNullable<ThingSettingsProps<typeof CubicleAccount>["held"]["can"]["manage"]>;
+
+/** Boxes of deleted chats, each with the date the sweep deletes it and Delete now (PRD D7); nothing while there are none. */
+function DeletedChatBoxes({ manage, readOnly }: { manage: Manage; readOnly: boolean | undefined }) {
+	const { t } = useMessages(messages);
+	const listing = useAction(manage);
+	const deleting = useAction(manage);
+	const [boxes, setBoxes] = useState<readonly DeletedChatBox[]>([]);
+	const list = listing.overlap;
+
+	const load = useCallback(
+		() =>
+			list((ctx) => manage.deletedChatBoxes({}, ctx)).then((read) => read.kind === "done" && setBoxes(read.value)),
+		[list, manage],
+	);
+
+	const dayOf = (iso: string) => (iso ? new Date(iso).toLocaleDateString() : "—");
+
+	useEffect(() => void load(), [load]);
+
+	if (boxes.length === 0) {
+		return <ErrorLine text={listing.error} />;
+	}
+
+	return (
+		<section className={styles.settingsSection}>
+			<h3>{t("deletedChatsHeading")}</h3>
+			<table className={styles.boxTable} aria-label={t("deletedChatsHeading")}>
+				<thead>
+					<tr>
+						<th scope="col">{t("boxColumn")}</th>
+						<th scope="col">{t("chatDeletedColumn")}</th>
+						<th scope="col">{t("deleteAfterColumn")}</th>
+						{!readOnly && <th scope="col">{t("keyActions")}</th>}
+					</tr>
+				</thead>
+				<tbody>
+					{boxes.map((box) => (
+						<tr key={box.id}>
+							<th scope="row">{box.name}</th>
+							<td>{dayOf(box.chatDeletedAt)}</td>
+							<td>{dayOf(box.deleteAfter)}</td>
+							{!readOnly && (
+								<td>
+									<Button
+										density="compact"
+										disabled={deleting.pending}
+										hierarchy="tertiary"
+										onClick={() =>
+											void deleting.run(async (ctx) => {
+												await manage.deleteChatBox({ id: box.id }, ctx);
+												await load();
+											})
+										}
+										semantic="negative"
+									>
+										{t("deleteNow")}
+									</Button>
+								</td>
+							)}
+						</tr>
+					))}
+				</tbody>
+			</table>
+			<ErrorLine text={listing.error ?? deleting.error} />
+		</section>
+	);
+}
+
 function BoxActionsDialog({
 	dashboardUrl,
 	box,

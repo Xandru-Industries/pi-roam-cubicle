@@ -210,6 +210,7 @@ describe("AccountSettings", () => {
 				if (args.change.kind === "pause") boxState = "paused";
 				if (args.change.kind === "start") boxState = "running";
 			},
+			deletedChatBoxes: async () => [],
 			listRemoteBoxes: async () => {
 				listed++;
 				return [
@@ -381,6 +382,7 @@ describe("AccountSettings", () => {
 			problem: constant(reconnectProblem),
 			checkConnection: async () => null,
 			listRemoteBoxes: async () => [],
+			deletedChatBoxes: async () => [],
 			listEnvironments: async () => [],
 			sources: async () => [],
 			beginConnect: async () => ({
@@ -412,6 +414,7 @@ it("previews dotenv locally, sends only selected keys and keeps manually edited 
 		gatewayFingerprint: constant("SHA256:example"),
 		checkConnection: async () => null,
 		listRemoteBoxes: async () => [],
+		deletedChatBoxes: async () => [],
 		secretOwner: constant(true),
 		secretExpiry: constant("2099-01-01T00:00:00Z"),
 		listEnvironments: async () => [],
@@ -501,6 +504,7 @@ it("groups hosts by key and stages removal only for the chosen row", async () =>
 		managedFingerprint: constant("verified"),
 		checkConnection: async () => null,
 		listRemoteBoxes: async () => [],
+		deletedChatBoxes: async () => [],
 		secretOwner: constant(true),
 		secretExpiry: constant("2099-01-01T00:00:00Z"),
 		listEnvironments: async () => [{ ...agent, name: "pi-demo", plainVariables: 0, boxCount: 0 }],
@@ -538,6 +542,7 @@ it("starts a separate approval when Manage keys is switched on", async () => {
 		secretExpiry: constant(""),
 		checkConnection: async () => null,
 		listRemoteBoxes: async () => [],
+		deletedChatBoxes: async () => [],
 		authorizeSecrets: async () => ({ userCode: "KEYS-1234", url: "https://example.test/approve", interval: 60000 }),
 	};
 	const props = { held: { can: { manage } }, readOnly: false } as unknown as Parameters<typeof AccountSettings>[0];
@@ -563,6 +568,7 @@ it("turns off key editing without disconnecting the Cubicle account", async () =
 		secretExpiry: constant("2099-01-01T00:00:00Z"),
 		checkConnection: async () => null,
 		listRemoteBoxes: async () => [],
+		deletedChatBoxes: async () => [],
 		revokeSecrets: async () => {
 			revoked++;
 		},
@@ -586,6 +592,7 @@ it("explains gateway trust before clearing a manually saved key", async () => {
 		managedFingerprint: constant(""),
 		gatewayFingerprint: constant("SHA256:example"),
 		listRemoteBoxes: async () => [],
+		deletedChatBoxes: async () => [],
 		checkConnection: async () => null,
 		clearGatewayTrust: async () => {
 			cleared = true;
@@ -834,4 +841,79 @@ it("given a Box unused until 27 December, its page says when it's deleted, and K
 	assert.ok(await page.screen.findByText("Kept: this Box isn't deleted for being unused."));
 	assert.deepEqual(keeps, [{ keep: true }]);
 	assert.ok(page.screen.getByRole("button", { name: "Stop keeping" }));
+});
+
+it("given a Box of a chat deleted on 21 December, Global → Cubicle lists it with its dates, and Delete now deletes it", async () => {
+	const chatBox = {
+		id: "chat-box-id",
+		name: "chat-box",
+		chatDeletedAt: "2026-12-21T09:00:00.000Z",
+		deleteAfter: "2026-12-27T10:00:00.000Z",
+	};
+
+	const deletes: { id: string }[] = [];
+
+	const manage = {
+		configured: constant(true),
+		org: constant("studio"),
+		checkConnection: async () => null,
+		listRemoteBoxes: async () => [],
+		deletedChatBoxes: async () => (deletes.length ? [] : [chatBox]),
+		deleteChatBox: async (args: { id: string }) => deletes.push(args),
+	};
+
+	// SAFETY: AccountSettings reads only the manage members given here.
+	const props = { held: { can: { manage } }, readOnly: false } as unknown as Parameters<typeof AccountSettings>[0];
+	page.render(<AccountSettings {...props} />);
+
+	const list = await page.screen.findByRole("table", { name: "Boxes of deleted chats" });
+	const day = (iso: string) => new Date(iso).toLocaleDateString();
+	assert.deepEqual(
+		[...list.querySelectorAll("tbody th, tbody td")].map((cell) => cell.textContent),
+		["chat-box", day(chatBox.chatDeletedAt), day(chatBox.deleteAfter), "Delete now"],
+	);
+	await page.user.click(within(list).getByRole("button", { name: "Delete now" }));
+
+	await waitFor(() => assert.equal(page.screen.queryByRole("table", { name: "Boxes of deleted chats" }), null));
+	assert.deepEqual(deletes, [{ id: chatBox.id }]);
+});
+it("given Global → Cubicle open when a chat is deleted, both Box tables list again without a reload", async () => {
+	const chatBox = { id: "chat-box-id", name: "chat-box", org: "studio", size: "small", state: "running" };
+	const deletedChat = { id: chatBox.id, name: chatBox.name, chatDeletedAt: "", deleteAfter: "" };
+	const deletedChats: (typeof deletedChat)[] = [];
+	const atCubicle = { boxes: [chatBox], deletedChats };
+
+	const manage = {
+		configured: constant(true),
+		org: constant("studio"),
+		madeChanges: constant<number>(0),
+		checkConnection: async () => null,
+		listRemoteBoxes: async () => atCubicle.boxes,
+		deletedChatBoxes: async () => atCubicle.deletedChats,
+	};
+
+	// SAFETY: AccountSettings reads only the manage members given here.
+	const props = { held: { can: { manage } }, readOnly: false } as unknown as Parameters<typeof AccountSettings>[0];
+	let markMadeChanged = () => {};
+
+	/** The page, whose account's madeChanges moves when the test marks the made Boxes changed; `manage` stays the same object. */
+	function GlobalCubicle() {
+		const [madeChanges, setMadeChanges] = useState(0);
+		markMadeChanged = () => setMadeChanges((count) => count + 1);
+		manage.madeChanges = constant(madeChanges);
+
+		return <AccountSettings {...props} />;
+	}
+
+	page.render(<GlobalCubicle />);
+	const piRoamBoxes = async () => within(await page.screen.findByRole("table", { name: "Pi Roam Boxes" }));
+	assert.ok(await (await piRoamBoxes()).findByText("Running"));
+
+	// The chat's deletion pauses its Box and lists it among the Boxes of deleted chats.
+	atCubicle.boxes = [{ ...chatBox, state: "paused" }];
+	atCubicle.deletedChats = [deletedChat];
+	markMadeChanged();
+
+	assert.ok(await page.screen.findByRole("table", { name: "Boxes of deleted chats" }));
+	assert.ok(await (await piRoamBoxes()).findByText("Paused"));
 });
