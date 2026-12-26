@@ -957,6 +957,7 @@ it("given a snapshot of this Box and one of another Box, the list counts 2 of 3 
 
 			return null;
 		},
+		newBoxFrom: async () => null,
 		deleteSnapshot: async () => null,
 	};
 
@@ -968,6 +969,29 @@ it("given a snapshot of this Box and one of another Box, the list counts 2 of 3 
 	await page.user.click(page.screen.getByRole("button", { name: "Restore" }));
 
 	await waitFor(() => assert.deepEqual(restores, [{ snapshot: beforeChange.id }]));
+});
+
+it("given this Box's snapshot before-change, New Box from this asks for a Box from it and says one was made", async () => {
+	const copies: { snapshot: string }[] = [];
+	const beforeChange = { id: "snapshot-before-change", name: "before-change", box: "chat-box", boxId: "chat-box-id" };
+
+	const restoring = {
+		snapshots: async () => ({ holders: [{ ...beforeChange, project: false }] }),
+		newBoxFrom: async (args: { snapshot: string }) => {
+			copies.push(args);
+
+			return null;
+		},
+		restore: async () => null,
+		deleteSnapshot: async () => null,
+	};
+
+	page.render(<BoxSnapshots restoring={restoring} boxId={beforeChange.boxId} readOnly={false} />);
+
+	await page.user.click(await page.screen.findByRole("button", { name: "New Box from this" }));
+
+	assert.ok(await page.screen.findByText("Made a Box from before-change, beside this one."));
+	assert.deepEqual(copies, [{ snapshot: beforeChange.id }]);
 });
 
 it("given a Box of a chat deleted on 21 December, Global → Cubicle lists it with its dates, and Delete now deletes it", async () => {

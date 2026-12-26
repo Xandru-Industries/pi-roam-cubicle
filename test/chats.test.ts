@@ -546,6 +546,36 @@ test("given snapshots of the chat's Box and of another Box, its page restores an
 	);
 });
 
+test("given a memory snapshot taken while the chat's Box was small, New Box from this makes a small Box from it with the project's Environment and its own machine", async () => {
+	const { fake, chat, project, root, sendMessage, madeRecord, asOwner } = await chatInProject({
+		environmentsAtCubicle: [projectEnvironment],
+	});
+
+	await sendMessage();
+	const chatBox = { id: fake.made[0]?.id ?? "", name: "chat-box" };
+	// The chat's Box is at the project's size, default, which can't boot this snapshot's memory (R2.19).
+	const whileSmall = { id: "snapshot-small", name: "before-resize", includeMemory: true, box: chatBox, size: "small" };
+	fake.snapshots.push(whileSmall);
+	const thing = ids.thing((await madeRecord(`chat-${chat.session}-1`))?.thing ?? "", CubicleBox);
+	const boxPage = async (c: Ctx) => await c.get(CubicleBox.contract, { workspace: chat.session, thing });
+
+	await asOwner(async (c) => (await boxPage(c)).newBoxFrom?.({ snapshot: whileSmall.id }, c));
+	const { snapshotId, size, environment, labels = {} } = fake.made[1] ?? {};
+	const copyThing = ids.thing((await madeRecord(labels["pi-roam-key"] ?? ""))?.thing ?? "", CubicleBox);
+	const machineName = await root(async (c) => (await c.get(Things, {})).nameOf({ thing: copyThing }, c));
+
+	assert.deepEqual(
+		{ snapshotId, size, environment, project: labels["pi-roam-project"], machineName },
+		{
+			snapshotId: whileSmall.id,
+			size: "small",
+			environment: projectEnvironment,
+			project,
+			machineName: whileSmall.name,
+		},
+	);
+});
+
 test("given the chat's Box deleted from its page, Cubicle and Pi Roam hold neither it nor its machine, and the next message makes one under the second key", async () => {
 	const { fake, chat, project, root, sendMessage, madeRecord, asOwner } = await chatInProject({
 		environmentsAtCubicle: [projectEnvironment],

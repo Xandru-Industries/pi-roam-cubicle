@@ -45,6 +45,13 @@ export type Make = {
 	signal?: AbortSignal | undefined;
 };
 
+type Copy = Pick<Make, "client" | "records" | "signal"> & {
+	snapshot: string;
+	key: string;
+	labels: Labels;
+	thing: string;
+};
+
 /**
  * Makes the Box for `spec.key`, or finds the one an earlier call made. When a step fails once the Box exists, deletes
  * the Box and retires the record, so nothing is left behind (R1.9). Cubicle keeps a key 7 days, so a failed key can't
@@ -73,6 +80,23 @@ export async function make({ client, records, record, spec, prepare, signal }: M
 		await records.retire(key);
 		throw error;
 	}
+}
+
+/** Makes a Box under `key` from `snapshot`, at its size, with its source Box's Environment and project. */
+export async function copy({ snapshot, key, labels, thing, client, records, signal }: Copy) {
+	const from = await client.snapshots.get(snapshot, { signal });
+	const source = await client.boxes.get(from.box.id, { signal });
+	const project = source.labels["pi-roam-project"] ?? "";
+	const copyLabels = { ...labels };
+
+	if (project) {
+		copyLabels["pi-roam-project"] = project;
+	}
+
+	// A memory snapshot boots only at its source's size (R2.19), and a Box from a snapshot has no Environment (R1.20).
+	const spec = { key, snapshot, size: from.size, environment: source.environment ?? "", labels: copyLabels };
+
+	return make({ client, records, record: { project, thing }, spec, signal });
 }
 
 /**

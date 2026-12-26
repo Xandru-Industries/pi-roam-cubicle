@@ -1,5 +1,5 @@
 // The snapshots on a Box's page (PRD D12): the org's snapshot slots, then each snapshot holding one. This Box's own
-// snapshots get Restore and Delete, since Cubicle restores a snapshot only onto the Box it came from.
+// snapshots get Restore, New Box from this and Delete, since Cubicle restores a snapshot only onto the Box it came from.
 
 import { Button, Text } from "@earendil-works/elanor-react";
 import {
@@ -28,7 +28,8 @@ export function SlotsLine({ slots: { max, holders } }: { slots: SnapshotQuota })
 	);
 }
 
-const actions = ["restore", "deleteSnapshot"] as const;
+const actions = ["restore", "newBoxFrom", "deleteSnapshot"] as const;
+
 type Restoring = NonNullable<ThingSettingsProps<typeof CubicleBox>["held"]["can"]["restoring"]>;
 
 type Members = "snapshots" | (typeof actions)[number];
@@ -41,6 +42,7 @@ export function BoxSnapshots({ restoring, boxId, readOnly }: SnapshotsProps) {
 	const listing = useAction();
 	const acting = useAction();
 	const [slots, setSlots] = useState<SnapshotQuota>();
+	const [made, setMade] = useState("");
 	const list = listing.overlap;
 
 	const load = useCallback(
@@ -48,9 +50,10 @@ export function BoxSnapshots({ restoring, boxId, readOnly }: SnapshotsProps) {
 		[list, restoring],
 	);
 
-	const act = (action: (typeof actions)[number], snapshot: string) =>
+	const act = (action: (typeof actions)[number], { id, name }: SnapshotQuota["holders"][number]) =>
 		acting.run(async (ctx) => {
-			await restoring[action]({ snapshot }, ctx);
+			await restoring[action]({ snapshot: id }, ctx);
+			setMade(action === "newBoxFrom" ? t("newBoxMade", name) : "");
 			await load();
 		});
 
@@ -81,7 +84,7 @@ export function BoxSnapshots({ restoring, boxId, readOnly }: SnapshotsProps) {
 											density="compact"
 											disabled={acting.pending}
 											hierarchy="tertiary"
-											onClick={() => act(action, holder.id)}
+											onClick={() => void act(action, holder)}
 										>
 											{t(action)}
 										</Button>
@@ -91,6 +94,7 @@ export function BoxSnapshots({ restoring, boxId, readOnly }: SnapshotsProps) {
 					/>
 				))}
 			</RowList>
+			{made && <Text>{made}</Text>}
 			<ErrorLine text={listing.error ?? acting.error} />
 		</section>
 	);

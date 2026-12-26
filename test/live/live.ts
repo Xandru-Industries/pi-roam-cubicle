@@ -1,9 +1,15 @@
 // Shared setup for the live suite: one Cubicle client from an org API key, and cleanup of what this run made.
 
 import { after } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { type BoxInfo, Cubicle, type Snapshot } from "@cubicle-hq/sdk";
+import { lit, obj } from "@earendil-works/pi-roam/v1";
 import { apiEndpoint } from "../../src/server/client.ts";
 import { commandsRunner } from "../../src/server/runner.ts";
+import { fits } from "../../src/shared/fits.ts";
+
+/** The SDK's refusal while Cubicle still uploads a snapshot of the Box. */
+const Busy = obj({ name: lit("CubicleApiError"), reason: lit("box_busy") }, { open: true });
 
 const apiKey = process.env.CUBICLE_LIVE_API_KEY;
 
@@ -52,9 +58,23 @@ export async function liveSnapshots() {
 	return left;
 }
 
+/** Deletes `box`, again every 4 s for 2 minutes while Cubicle still uploads a fresh snapshot of it (R1.18). */
+async function deleteBox(box: BoxInfo, triesLeft = 30): Promise<void> {
+	try {
+		await cubicle.boxes.delete(box.id);
+	} catch (error) {
+		if (triesLeft === 0 || !fits(Busy, error)) {
+			throw error;
+		}
+
+		await sleep(4000);
+		await deleteBox(box, triesLeft - 1);
+	}
+}
+
 after(async () => {
 	const left = await liveBoxes();
 
-	await Promise.all(left.map((box) => cubicle.boxes.delete(box.id)));
+	await Promise.all(left.map((box) => deleteBox(box)));
 	await Promise.all((await liveSnapshots()).map((snapshot) => cubicle.snapshots.delete(snapshot.id)));
 });
