@@ -3,12 +3,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BoxRunner } from "../src/server/runner.ts";
+import { collect, type SshLaunch } from "../src/server/ssh.ts";
 
-/** A runner on a Box whose jobs run on this machine, what `write` left at a path, and how to stop it all. */
+/** Runs each SSH command with this machine's `sh`, as the gateway runs it on the Box. */
+export const localSh: SshLaunch = (_target, command, stdin, limitMs) => collect("sh", ["-c", command], stdin, limitMs);
+
+/** A target no test connects to: `localSh` ignores it. */
+export const unusedTarget = { host: "", user: "", identityFile: "", knownHostsFile: "", hostKeyAlias: "" };
+
+/** A runner on a Box whose jobs run on this machine, a folder it may write in, what `write` left at a path, and a stop. */
 export type RunnerUnderTest = {
 	runner: BoxRunner;
 	boxId: string;
-	written(path: string): string | undefined;
+	folder: string;
+	written: (path: string) => string | undefined | Promise<string | undefined>;
 	stop(): Promise<void>;
 };
 
@@ -57,12 +65,12 @@ export function runnerCases(transport: string, start: () => Promise<RunnerUnderT
 		await assert.rejects(runner.run(boxId, sleepPastItsLimit));
 	});
 
-	runnerTest("given bytes written to a path, they land at that path", async ({ runner, boxId, written }) => {
-		const tokenPath = "/run/cubicle-pi/git-token";
+	runnerTest("given bytes written to a path, they land at that path", async ({ runner, boxId, folder, written }) => {
+		const tokenPath = `${folder}/git-token`;
 		const handedToken = "ghs_handed_token";
 
 		await runner.write(boxId, tokenPath, handedToken);
 
-		assert.equal(written(tokenPath), handedToken);
+		assert.equal(await written(tokenPath), handedToken);
 	});
 }
