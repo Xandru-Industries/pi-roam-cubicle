@@ -4,13 +4,35 @@ import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { CubicleApiError } from "@cubicle-hq/sdk";
+import { type ApplicationPermission, CubicleApiError } from "@cubicle-hq/sdk";
+import type { Problem } from "@earendil-works/pi-roam/v1";
+import { messages } from "../messages.ts";
 import type { CubicleClient } from "./client.ts";
 import type { ManagedIdentity } from "./store.ts";
 
 const run = promisify(execFile);
 const clientId = "pi-roam";
-const permissions = ["boxes:read", "boxes:write", "boxes:connect"];
+
+const sshPermissions: ApplicationPermission[] = ["boxes:read", "boxes:write", "boxes:connect"];
+
+// Reset, Delete and the 7-day sweep need this; a grant made before it was asked for still reaches Boxes. Cubicle refuses
+// the whole sign-in when pi-roam asks for boxes:exec, so jobs on a sign-in can't use the commands API (canExec in api.ts).
+const boxPermissions: ApplicationPermission[] = ["boxes:delete"];
+
+const permissions = [...sshPermissions, ...boxPermissions];
+
+function scopeOf({ writer, allowEnvironments }: { writer: boolean; allowEnvironments: boolean }) {
+	if (writer) {
+		return ["environments:write"];
+	}
+
+	if (allowEnvironments) {
+		return [...permissions, "environments:read", "environments:use"];
+	}
+
+	return permissions;
+}
+
 export type Approval = {
 	application: string;
 	deviceCode: string;
@@ -39,7 +61,6 @@ async function post(endpoint: string, path: string, body: object, token?: string
 
 export async function beginApproval(
 	endpoint: string,
-	allowDelete: boolean,
 	allowEnvironments: boolean,
 	signal?: AbortSignal,
 	writer = false,
@@ -50,13 +71,7 @@ export async function beginApproval(
 		"device",
 		{
 			clientId: application,
-			scope: writer
-				? ["environments:write"]
-				: [
-						...permissions,
-						...(allowDelete ? ["boxes:delete"] : []),
-						...(allowEnvironments ? ["environments:read", "environments:use"] : []),
-					],
+			scope: scopeOf({ writer, allowEnvironments }),
 		},
 		undefined,
 		signal,
@@ -123,10 +138,11 @@ export async function gatewayFor(client: CubicleClient, connectionId: string, or
 	if (
 		connection?.applicationId !== clientId ||
 		connection.id !== connectionId ||
-		!permissions.every((p) => connection.permissions.some((v) => v === p)) ||
+		!sshPermissions.every((p) => connection.permissions.includes(p)) ||
 		!me.orgs.some((o) => o.name === org)
 	)
 		throw new Error("Reconnect Cubicle to authorize this organization and SSH access.");
+	const missing = boxPermissions.filter((p) => !connection.permissions.includes(p));
 	// The published SDK predates the optional gateway identity on /v1/me.
 	const gateway = (me as typeof me & { sshGateway?: { host: string; publicKey: string } }).sshGateway;
 	if (
@@ -135,7 +151,19 @@ export async function gatewayFor(client: CubicleClient, connectionId: string, or
 		!/^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}$/.test(gateway.publicKey)
 	)
 		throw new Error("The Cubicle Controller must publish a verified SSH Gateway public key.");
-	return gateway;
+
+	return { host: gateway.host, publicKey: gateway.publicKey, missing };
+}
+
+/** The account problem that asks a person to reconnect, or null when the grant lacks nothing. */
+export function missingPermissionsProblem(missing: readonly ApplicationPermission[]): Problem | null {
+	if (missing.length === 0) {
+		return null;
+	}
+
+	const names = missing.join(" and ");
+
+	return { message: messages.message("reconnectForPermissions", names), details: names };
 }
 
 export function identityPath(dir: string, file: string) {

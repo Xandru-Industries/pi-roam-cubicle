@@ -1,0 +1,96 @@
+// A fake Cubicle API for server tests (TDD D19). Each slice adds the routes its tests call; server.test.ts keeps its own.
+
+import assert from "node:assert/strict";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { text } from "node:stream/consumers";
+import { arr, int, obj, str } from "@earendil-works/pi-roam/v1";
+import { fits } from "../src/shared/fits.ts";
+
+/** A server's address once it listens on a TCP port. */
+const Listening = obj({ port: int() }, { open: true });
+
+/** A device sign-in's request. */
+const DeviceRequest = obj({ scope: arr(str()) }, { open: true });
+
+/** The connection an application key carries on `GET /v1/me`. */
+export type FakeConnection = { id: string; applicationId: string; org: { name: string }; permissions: string[] };
+
+const apiKey = "cbk_fake_application_key";
+
+/** A gateway key the plugin's format check accepts. */
+export const fakeGatewayKey = `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${"A".repeat(43)}`;
+
+/** Starts the fake on a free local port, answering for one application key with `connection`. */
+export async function fakeCubicle({ connection }: { connection: FakeConnection }) {
+	const org = connection.org.name;
+	const deviceScopes: string[][] = []; // the scope of each sign-in the plugin started, in order
+
+	const answer = async (req: IncomingMessage, res: ServerResponse) => {
+		const route = `${req.method} ${new URL(req.url ?? "/", "http://127.0.0.1").pathname}`;
+
+		const json = <T>(status: number, data: T) => {
+			res.writeHead(status, { "content-type": "application/json" });
+			res.end(JSON.stringify(data));
+		};
+
+		if (route === "POST /v1/auth/device") {
+			const body: unknown = JSON.parse(await text(req));
+			assert.ok(fits(DeviceRequest, body));
+			const { scope } = body;
+			deviceScopes.push(scope);
+
+			// As Cubicle does: asking for boxes:exec refuses the whole sign-in.
+			if (scope.includes("boxes:exec")) {
+				return json(400, { error: { code: "invalid_scope", message: "Pi Roam may not request boxes:exec" } });
+			}
+
+			const verificationUriComplete = "https://cubicle.sh/device?code=ABCD-1234";
+
+			return json(200, {
+				deviceCode: "device-1",
+				userCode: "ABCD-1234",
+				verificationUriComplete,
+				expiresIn: 600,
+				interval: 2,
+			});
+		}
+
+		if (req.headers.authorization !== `Bearer ${apiKey}`) {
+			return json(401, { error: { code: "unauthenticated", message: "Invalid API key" } });
+		}
+
+		if (route === "GET /v1/me") {
+			return json(200, {
+				id: "key-1",
+				identity: `${org}/pi-roam`,
+				orgs: [{ id: "org-1", name: org }],
+				apiKey: { id: "key-1", orgId: "org-1", scope: "application", connection },
+				sshGateway: { host: "ssh.cubicle.sh", publicKey: fakeGatewayKey },
+			});
+		}
+
+		json(404, { error: { code: "not_found", message: `Unhandled ${route}` } });
+	};
+
+	const server = createServer((req, res) => void answer(req, res));
+
+	await new Promise<void>((resolve) => {
+		server.listen(0, "127.0.0.1", resolve);
+	});
+	const address = server.address();
+	assert.ok(fits(Listening, address), "the server listens on a TCP port");
+	const { port } = address;
+
+	return {
+		url: `http://127.0.0.1:${port}`,
+		apiKey,
+		deviceScopes,
+		close() {
+			server.closeAllConnections();
+
+			return new Promise<void>((resolve) => {
+				server.close(() => resolve());
+			});
+		},
+	};
+}

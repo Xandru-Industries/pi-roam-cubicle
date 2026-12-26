@@ -37,7 +37,7 @@ async function startFakeCubicleApi() {
 		id: "app1",
 		applicationId: "pi-roam",
 		org: { name: "acme" },
-		permissions: ["boxes:read", "boxes:write", "boxes:connect"],
+		permissions: ["boxes:read", "boxes:write", "boxes:connect", "boxes:delete"],
 	};
 	const logouts: string[] = [];
 	let environment: string | null = null;
