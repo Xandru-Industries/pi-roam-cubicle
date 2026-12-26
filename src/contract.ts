@@ -388,7 +388,16 @@ export type CubiclePreviewId = IdOf<typeof CubiclePreview>;
 export const CubiclePreviewId = str<CubiclePreviewId>();
 
 /** Where a project build is; a build a restart cut off carries on from its phase (`project.ts`). */
-export const BUILD_PHASES = ["idle", "making", "setup", "snapshotting", "deleting", "ready", "failed"] as const;
+export const BUILD_PHASES = [
+	"idle",
+	"making",
+	"setup",
+	"snapshotting",
+	"deleting",
+	"ready",
+	"setupFailed",
+	"failed",
+] as const;
 
 /** A project build: its phase, its builder Box, the snapshot it made and its setup's output. */
 export const ProjectBuild = obj({
@@ -399,6 +408,8 @@ export const ProjectBuild = obj({
 	/** Until ready, the snapshot the build made; once ready, the snapshot it replaced, until that is deleted. */
 	snapshot: str(),
 	log: str(),
+	/** The commit the build cloned; Check branch builds again once the branch points elsewhere. */
+	head: opt(str()),
 });
 
 export type ProjectBuild = Static<typeof ProjectBuild>;
@@ -424,6 +435,14 @@ export const ProjectSettings = obj({
 
 export type ProjectSettings = Static<typeof ProjectSettings>;
 
+/** The org's snapshot slots: its limit, absent when unlimited, and the snapshots holding them (R1.27). */
+export const SnapshotQuota = obj({
+	max: opt(int()),
+	/** `project` marks a project snapshot, which a project build names `pi-roam-<project>`. */
+	holders: arr(obj({ id: str(), name: str(), box: str(), project: bool() })),
+});
+export type SnapshotQuota = Static<typeof SnapshotQuota>;
+
 /** The settings a save changes; the ones left out keep their value. */
 export const ProjectChange = obj({
 	repo: opt(str({ max: 256 })),
@@ -447,17 +466,25 @@ export const CubicleProject = boxesPlugin.thing("project", {
 	methods: {
 		change: method(ProjectChange, nul()),
 		build: method(obj({}), nul()),
+		snapshotQuota: method(obj({}), SnapshotQuota),
+		/** Builds again in the background if the branch head moved since the last build. */
+		checkBranch: method(obj({}), obj({ moved: bool() })),
 		/** Keeps the GitHub App's private key, in PEM, in the vault. */
 		setGithubKey: method(obj({ privateKey: str({ max: 8192 }) }), nul()),
 	},
 	ticks: {
 		chat: { label: messages.message("tickProjectChat"), for: "agents", atLeast: participant, gives: ["settings"] },
-		read: { label: messages.message("tickProjectRead"), for: "people", atLeast: viewer, gives: ["settings"] },
+		read: {
+			label: messages.message("tickProjectRead"),
+			for: "people",
+			atLeast: viewer,
+			gives: ["settings", "snapshotQuota"],
+		},
 		edit: {
 			label: messages.message("tickProjectEdit"),
 			for: "people",
 			atLeast: editor,
-			gives: ["read", "change", "build", "setGithubKey"],
+			gives: ["read", "change", "build", "checkBranch", "setGithubKey"],
 		},
 	},
 });

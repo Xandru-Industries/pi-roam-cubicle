@@ -8,14 +8,23 @@ import {
 	PickRow,
 	RowHeading,
 	RowList,
+	RowNote,
 	SwitchRow,
 	type ThingSettingsProps,
 	useAction,
 	useMessages,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
-import { type BaseImage, type BoxSize, type CubicleProject, IMAGES, type ProjectChange, SIZES } from "../contract.ts";
+import { useEffect, useState } from "react";
+import {
+	type BaseImage,
+	type BoxSize,
+	type CubicleProject,
+	IMAGES,
+	type ProjectChange,
+	SIZES,
+	type SnapshotQuota,
+} from "../contract.ts";
 import { messages } from "../messages.ts";
 import { imageNames, specs } from "./box-components.tsx";
 import styles from "./cubicle.module.css";
@@ -34,10 +43,30 @@ export function ProjectSettingsPart({
 	const { t } = useMessages(messages);
 	const { settings } = held.data;
 	const { phase, log } = settings.build;
-	const building = !["idle", "ready", "failed"].includes(phase);
+	const building = !["idle", "ready", "setupFailed", "failed"].includes(phase);
 	const edit = readOnly ? undefined : held.can.edit;
 	const action = useAction(held);
 	const save = edit && ((change: ProjectChange) => void action.overlap((ctx) => edit.change(change, ctx)));
+	// Whether the last Check branch found the commit the last build cloned.
+	const [unmoved, setUnmoved] = useState(false);
+	const reader = held.can.read;
+	const quota = useAction();
+	const readQuota = quota.overlap;
+	const [slots, setSlots] = useState<SnapshotQuota>();
+	// Read on open and again when a build ends, which takes a slot and frees one.
+	useEffect(() => {
+		if (!reader || building) {
+			return;
+		}
+
+		void readQuota((ctx) => reader.snapshotQuota({}, ctx)).then(
+			(read) => read.kind === "done" && setSlots(read.value),
+		);
+	}, [readQuota, reader, building]);
+	// A snapshot deleted at Cubicle is gone from its list, though this Pi still names it.
+	const missing = !building && settings.snapshot !== "" && slots?.holders.every(({ id }) => id !== settings.snapshot);
+	const recorded = building || phase === "setupFailed" || !settings.snapshot ? t(`build_${phase}`) : t("build_ready");
+	const used = slots?.holders.length ?? 0;
 
 	return (
 		<div className={styles.surface} data-cubicle-project-settings>
@@ -102,17 +131,52 @@ export function ProjectSettingsPart({
 				<ValueRow
 					label={t("projectSnapshotStatus")}
 					description={t("projectSnapshotHint")}
-					value={building || !settings.snapshot ? t(`build_${phase}`) : t("build_ready")}
+					value={missing ? t("snapshotMissing") : recorded}
 				/>
 				{edit && (
 					<ActionRow
-						label={t("buildSnapshot")}
+						label={t(missing ? "rebuildSnapshot" : "buildSnapshot")}
 						disabled={building || !settings.repo}
 						onChoose={() => void action.overlap((ctx) => edit.build({}, ctx))}
 					/>
 				)}
+				{edit && (
+					<ActionRow
+						label={t("checkBranch")}
+						disabled={building || !settings.repo}
+						onChoose={() =>
+							void action.overlap(async (ctx) => setUnmoved(!(await edit.checkBranch({}, ctx)).moved))
+						}
+					/>
+				)}
+				{unmoved && !building && <RowNote>{t("branchUnmoved")}</RowNote>}
 			</RowList>
-			<ErrorLine text={action.error ?? (phase === "failed" ? log : undefined)} />
+			{phase === "setupFailed" && (
+				<>
+					<RowNote>{t(settings.snapshot ? "setupFailedKept" : "setupFailedNone")}</RowNote>
+					<h4>{t("setupLog")}</h4>
+					<pre className={styles.serviceLogs}>{log}</pre>
+				</>
+			)}
+			{slots && (
+				<>
+					<RowHeading>{t("quotaHeading")}</RowHeading>
+					<RowList>
+						<ValueRow
+							label={slots.max === undefined ? t("quotaUnlimited", used) : t("quotaUsed", used, slots.max)}
+							description={slots.max !== undefined && used >= slots.max ? t("quotaFull") : undefined}
+						/>
+						{slots.holders.map(({ id, name, box, project }) => (
+							<ValueRow
+								key={id}
+								label={id === settings.snapshot ? t("thisProjectSnapshot") : name}
+								value={project ? t("projectSnapshot") : t("snapshotFromBox", box)}
+							/>
+						))}
+					</RowList>
+				</>
+			)}
+			<ErrorLine text={action.error ?? quota.error ?? (phase === "failed" ? log : undefined)} />
 		</div>
 	);
 }
