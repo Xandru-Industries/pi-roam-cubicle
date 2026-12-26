@@ -74,6 +74,10 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 2. Choose **Restart** on `web`, then **Logs**. **Last 100 log lines of web** shows the service's output, ending with its new start.
 3. Choose **Pause**. **Services** reads **The Box's services show while it runs.**, and a minute later, with the page still open, Cubicle still lists the Box as paused.
 
+## Slice 21: agent service tools
+
+1. In the slice 20 project, start a chat and ask the agent which services its Box runs, then to restart `web` and show its last log lines. The agent names `web` as `active`, restarts it, and quotes log lines ending with its new start, without being given a Box.
+
 ## Slice R2: a sign-in runs the plugin's jobs over SSH through the wake gate
 
 1. On a Pi signed in with **Connect Cubicle** (slice 2.1), build the slice 20 project to **Ready**. The build log shows `Head: <sha>` and the services install, though the sign-in lacks `boxes:exec`.
