@@ -22,13 +22,29 @@ export type Daemon = ChildProcessByStdio<Writable, Readable, null>;
 /** Starts a daemon on the Box of `target` serving `token`, or throws to refuse the channel. */
 export type RelayOpen = (target: CubicleTarget, token: string) => Promise<Daemon>;
 
-type Held = { key: string; target: CubicleTarget; refs: number; channels: Set<Socket>; revoke?: NodeJS.Timeout };
+/** Whether a ticket's holder may still reach its Box; false revokes the ticket. */
+export type RelayAllowed = () => Promise<boolean>;
+
+type Held = {
+	key: string;
+	target: CubicleTarget;
+	refs: number;
+	channels: Set<Socket>;
+	allowed?: RelayAllowed;
+	revoke?: NodeJS.Timeout;
+};
 
 /** How long a ticket outlives its last reference. */
 const graceMs = 2 * 60_000;
 
-/** Listens in a new 0700 folder; `take` hands out tickets, and each channel that names one gets a daemon from `open`. */
-export async function boxRelay(open: RelayOpen, grace = graceMs) {
+/** How often each holder's access is checked again, so a lost one ends its ticket within the 2-minute bound (PRD D20). */
+const accessCheckMs = 30_000;
+
+/**
+ * Listens in a new 0700 folder; `take` hands out tickets, and each channel that names one gets a daemon from `open`. A
+ * ticket whose holder loses access is revoked at its next channel or the next check, whichever comes first.
+ */
+export async function boxRelay(open: RelayOpen, grace = graceMs, checkMs = accessCheckMs) {
 	// mkdtemp makes the folder 0700, so only the Pi's own user can reach the socket.
 	const folder = await mkdtemp(join(tmpdir(), "cubicle-relay-"));
 	const socket = join(folder, "relay.sock");
@@ -42,12 +58,30 @@ export async function boxRelay(open: RelayOpen, grace = graceMs) {
 		}
 	};
 
+	const stillAllowed = async (ticket: string, held: Held) => {
+		if (await (held.allowed?.() ?? true)) {
+			return true;
+		}
+
+		revoke(ticket, held);
+
+		return false;
+	};
+
+	const accessChecks = setInterval(() => {
+		for (const [ticket, held] of tickets) {
+			// A failed check keeps the ticket; the next one asks again.
+			stillAllowed(ticket, held).catch(() => true);
+		}
+	}, checkMs).unref();
+
 	// A channel's first line is `<ticket> <token>`; the answer is `ok`, then the daemon's bytes, or `no <why>`.
 	const accept = async (channel: Socket) => {
 		channel.on("error", () => channel.destroy());
 		const [ticket = "", token = ""] = (await firstLine(channel)).line.split(" ");
 		const held = tickets.get(ticket);
-		const daemon = held && /^[0-9a-f]+$/.test(token) ? await open(held.target, token) : undefined;
+		const admitted = held && (await stillAllowed(ticket, held)) && /^[0-9a-f]+$/.test(token);
+		const daemon = held && admitted ? await open(held.target, token) : undefined;
 
 		if (!held || !daemon || tickets.get(ticket) !== held) {
 			daemon?.kill();
@@ -77,8 +111,11 @@ export async function boxRelay(open: RelayOpen, grace = graceMs) {
 
 	return {
 		socket,
-		/** The ticket `holder` shares for `machine`'s Box, now at `target`, with one more reference to drop. */
-		take(holder: string, machine: string, target: CubicleTarget) {
+		/**
+		 * The ticket `holder` shares for `machine`'s Box, now at `target`, with one more reference to drop; `allowed`, when
+		 * given, replaces the holder's access check.
+		 */
+		take(holder: string, machine: string, target: CubicleTarget, allowed?: RelayAllowed) {
 			const key = `${holder} ${machine}`;
 			const fresh: Held = { key, target, refs: 0, channels: new Set() };
 			const found = [...tickets].find(([, each]) => each.key === key);
@@ -87,6 +124,7 @@ export async function boxRelay(open: RelayOpen, grace = graceMs) {
 			clearTimeout(held.revoke);
 			held.refs++;
 			held.target = target;
+			held.allowed = allowed ?? held.allowed;
 			tickets.set(ticket, held);
 
 			return ticket;
@@ -100,6 +138,8 @@ export async function boxRelay(open: RelayOpen, grace = graceMs) {
 			}
 		},
 		async close() {
+			clearInterval(accessChecks);
+
 			for (const [ticket, held] of tickets) {
 				revoke(ticket, held);
 			}

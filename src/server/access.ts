@@ -9,6 +9,7 @@ import {
 	arr,
 	BACKGROUND_CONTEXT,
 	bool,
+	Caller,
 	type Ctx,
 	constant,
 	type FacetHost,
@@ -27,6 +28,7 @@ import {
 	type Static,
 	str,
 	union,
+	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import {
 	acceptHostKey,
@@ -34,8 +36,9 @@ import {
 	type SshTarget as PiEnvTarget,
 	ServerRuntime,
 	scanHostKey,
+	Things,
 } from "@earendil-works/pi-roam/v1/server";
-import { reconnectMachine } from "@earendil-works/pi-roam/v1/server/environments";
+import { machineAnswer, machineAvailable, reconnectMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { BoxCleanupPaths, type BoxEventKind, BoxEvents, BoxSecrets, BoxServices } from "../contract.server.ts";
 import {
@@ -210,9 +213,17 @@ export const CubicleAccess = boxesPlugin.local("access", {
 
 		/** Prepares an SSH connection target for a Box (pins SSH Gateway host key on first use). */
 		prepareTarget: method(obj({ machine: CubicleBoxId }), CubicleTarget),
-		/** The relay ticket `holder` shares for `machine`'s Box at `target`, one reference more (TDD D15). */
+		/**
+		 * The relay ticket `holder` shares for `machine`'s Box at `target`, one reference more (TDD D15). A `worker`'s
+		 * ticket ends once its caller may no longer work on the Box in its workspace (PRD D20).
+		 */
 		relayTicket: method(
-			obj({ holder: str(), machine: CubicleBoxId, target: CubicleTarget }),
+			obj({
+				holder: str(),
+				machine: CubicleBoxId,
+				target: CubicleTarget,
+				worker: opt(obj({ workspace: WorkspaceId, caller: Caller })),
+			}),
 			obj({ socket: str(), ticket: str() }),
 		),
 		/** Drops a reference to a relay ticket; the last one revokes it 2 minutes later. */
@@ -287,6 +298,13 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 		const runtime = self.registry(ServerRuntime);
 		const store = self.get(CubicleStore, {});
 		const secrets = self.get(Secrets, {});
+		const things = self.get(Things, {});
+
+		/** Whether `caller` may still work on `machine` in `workspace`, by the rule its CubicleTargets admission used. */
+		const mayWork = async (
+			{ workspace, caller }: { workspace: WorkspaceId; caller: Caller },
+			machine: CubicleBoxId,
+		) => machineAvailable(caller, await machineAnswer(things, workspace, machine, caller, BACKGROUND_CONTEXT));
 
 		const accountProblems = self.document(AccountProblems);
 		const boxProblems = self.document(BoxProblems);
@@ -1530,10 +1548,11 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				});
 			},
 
-			relayTicket: async ({ holder, machine, target }) => ({
-				socket: relay.value.socket,
-				ticket: relay.value.take(holder, machine, target),
-			}),
+			relayTicket: async ({ holder, machine, target, worker }) => {
+				const allowed = worker && (() => mayWork(worker, machine));
+
+				return { socket: relay.value.socket, ticket: relay.value.take(holder, machine, target, allowed) };
+			},
 
 			dropTicket: async ({ ticket }) => {
 				relay.value.drop(ticket);

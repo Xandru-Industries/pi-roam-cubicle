@@ -25,7 +25,8 @@ export type CubicleRelayTarget = Static<typeof CubicleRelayTarget>;
 
 /**
  * Worker-to-server contract: hands out a relay ticket for a Cubicle Box that the session's agent
- * is authorized to Work on in `workspace`. Never exposes the Cubicle API key.
+ * is authorized to Work on in `workspace`. Never exposes the Cubicle API key. Each `target` takes one reference to the
+ * session's ticket for the Box, and `drop` gives one back.
  */
 export const CubicleTargets = boxesPlugin.remote("targets", {
 	version: 2,
@@ -34,6 +35,7 @@ export const CubicleTargets = boxesPlugin.remote("targets", {
 	admission: obj({}),
 	methods: {
 		target: method(undefined, CubicleRelayTarget),
+		drop: method(obj({ ticket: str() }), nul()),
 	},
 });
 
