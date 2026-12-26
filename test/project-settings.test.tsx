@@ -10,6 +10,7 @@ import { waitFor } from "@testing-library/dom";
 import {
 	type BoxOptions,
 	CubicleProject,
+	type PluginHosts,
 	ProjectChange,
 	type ProjectSettings,
 	type SnapshotQuota,
@@ -57,6 +58,7 @@ type Opened = {
 	branchMoved?: boolean;
 	quota?: SnapshotQuota;
 	boxOptions?: BoxOptions;
+	pluginHosts?: PluginHosts;
 };
 
 const noSnapshotsOfThree: SnapshotQuota = { max: 3, holders: [] };
@@ -74,6 +76,7 @@ async function opened({
 	branchMoved = true,
 	quota = noSnapshotsOfThree,
 	boxOptions = smallAndDebianServer,
+	pluginHosts = [],
 }: Opened) {
 	const value = standInValue(settings);
 	page = await pageStandIns(
@@ -97,6 +100,7 @@ async function opened({
 					checkBranch: async () => ({ moved: branchMoved }),
 					snapshotQuota: async () => quota,
 					boxOptions: async () => boxOptions,
+					pluginHosts: async () => pluginHosts,
 					setGithubKey: async () => null,
 				})),
 			],
@@ -179,6 +183,14 @@ it("given a viewer and one added host, the allow-list shows the not-enforced ban
 	assert.equal(defaults.firstElementChild?.textContent, firstDefaultHost);
 	assert.equal(defaults.lastElementChild?.textContent, lastDefaultHost);
 	assert.equal(on.screen.getByRole("list", { name: "Added for this project" }).textContent, addedHost);
+});
+
+it("given a plugin titled Factory that adds a host, the allow-list lists that host under Added by Factory", async () => {
+	const factoryHost = "api.factory.ai";
+	const pluginHosts = [{ title: "Factory", hosts: [factoryHost] }];
+	const on = await opened({ settings: newProject, ticks: viewerTicks, pluginHosts });
+
+	assert.equal((await on.screen.findByRole("list", { name: "Added by Factory" })).textContent, factoryHost);
 });
 
 it("given an editor, typing two hosts and leaving the field saves both as the project's additions", async () => {

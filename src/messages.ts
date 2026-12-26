@@ -287,6 +287,7 @@ export const messages = boxesPlugin.messages({
 			"Not enforced yet: Cubicle has no egress rules, and the agent has sudo on its Box, so a Box can still reach any public host.",
 		allowListDefaults: "Allowed by default",
 		allowListAdded: "Added for this project",
+		allowListFromPlugin: (title: string) => `Added by ${title}`,
 		allowListAddedHint: "One host per line, such as api.example.com, or *.example.com for every host under it.",
 		allowListInvalid: (line: string) => `"${line}" isn't a lowercase host name such as api.example.com.`,
 		projectSnapshotHeading: "Project snapshot",

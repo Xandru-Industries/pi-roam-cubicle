@@ -96,6 +96,16 @@ export async function clearSecrets(runner: BoxRunner, boxId: string) {
 	}
 }
 
+/** Removes `paths` on Box `boxId` as root, so no snapshot or copy of it carries them; a path already gone passes. */
+export async function removePaths(runner: BoxRunner, boxId: string, paths: readonly string[]) {
+	const job = { argv: ["rm", "-rf", "--", ...paths], timeoutSeconds: 60, root: true };
+	const { exitCode, stdout, stderr } = await runner.run(boxId, job);
+
+	if (exitCode !== 0) {
+		throw new Error(`Removing ${paths.join(", ")} failed: ${stdout}${stderr}`);
+	}
+}
+
 /** Where a Box keeps its git token: `/run` is tmpfs, so the token never reaches the disk or a disk snapshot. */
 export const gitTokenPath = "/run/cubicle-pi/git-token";
 
