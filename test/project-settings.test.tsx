@@ -7,7 +7,13 @@ import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { type PageStandIns, pageStandIns, standIn, standInValue } from "@earendil-works/pi-roam/v1/testing/page";
 import { useThing } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
-import { CubicleProject, ProjectChange, type ProjectSettings, type SnapshotQuota } from "../src/contract.ts";
+import {
+	type BoxOptions,
+	CubicleProject,
+	ProjectChange,
+	type ProjectSettings,
+	type SnapshotQuota,
+} from "../src/contract.ts";
 import { fits } from "../src/shared/fits.ts";
 import { PROJECT_READ, ProjectSettingsPart } from "../src/web/project-settings.tsx";
 
@@ -48,12 +54,25 @@ type Opened = {
 	ticks: string[];
 	branchMoved?: boolean;
 	quota?: SnapshotQuota;
+	boxOptions?: BoxOptions;
 };
 
 const noSnapshotsOfThree: SnapshotQuota = { max: 3, holders: [] };
 
+/** What Cubicle lists: a small size and the Debian server image. */
+const smallAndDebianServer: BoxOptions = {
+	sizes: [{ id: "small", vcpus: 2, memoryMiB: 4096, diskGiB: 40, allowed: true }],
+	images: [{ id: "debian-cloud", name: "Debian server", available: true }],
+};
+
 /** The page with the project in Pi, held with `ticks`; every `change` is taken and applied to `settings`. */
-async function opened({ settings, ticks, branchMoved = true, quota = noSnapshotsOfThree }: Opened) {
+async function opened({
+	settings,
+	ticks,
+	branchMoved = true,
+	quota = noSnapshotsOfThree,
+	boxOptions = smallAndDebianServer,
+}: Opened) {
 	const value = standInValue(settings);
 	page = await pageStandIns(
 		{
@@ -75,6 +94,7 @@ async function opened({ settings, ticks, branchMoved = true, quota = noSnapshots
 					build: async () => null,
 					checkBranch: async () => ({ moved: branchMoved }),
 					snapshotQuota: async () => quota,
+					boxOptions: async () => boxOptions,
 					setGithubKey: async () => null,
 				})),
 			],
@@ -240,4 +260,13 @@ it("given a ready project snapshot that Cubicle no longer lists, the status read
 	assert.equal(on.screen.queryByText("Ready"), null);
 	await on.user.click(on.screen.getByRole("button", { name: "Rebuild" }));
 	await waitFor(() => assert.equal(buildsAsked(on), 1));
+});
+
+it("given a viewer, who can't manage the account, size and image read as Cubicle names them, not by ID", async () => {
+	const smallOnDebianServer: ProjectSettings = { ...newProject, size: "small", image: "debian-cloud" };
+	const on = await opened({ settings: smallOnDebianServer, ticks: viewerTicks });
+
+	assert.ok(await on.screen.findByText("Debian server"));
+	assert.ok(on.screen.getByText("Small · 2 vCPU, 4 GiB, 40 GiB disk"));
+	assert.equal(on.screen.queryByText("debian-cloud"), null);
 });

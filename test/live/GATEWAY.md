@@ -99,3 +99,7 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 ## Slice 22.4: a missing project snapshot
 
 1. Delete a project's snapshot at Cubicle (`DELETE https://api.cubicle.sh/v1/snapshots/{id}` with the org API key), then open the project's settings. **Status** reads **Missing**, and **Rebuild** builds it again to **Ready**.
+
+## Slice 23.2: a Viewer sees Cubicle's names
+
+1. Open the project's settings as a Viewer. **Size** and **Base image** read as a Member sees them, such as "Small · 2 vCPU, 4 GiB, 40 GiB disk" and "Debian server", not `small` or `debian-cloud`.
