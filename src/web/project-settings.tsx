@@ -8,6 +8,7 @@ import {
 	PickRow,
 	RowHeading,
 	RowList,
+	RowNote,
 	SwitchRow,
 	type ThingSettingsProps,
 	useAction,
@@ -34,7 +35,7 @@ export function ProjectSettingsPart({
 	const { t } = useMessages(messages);
 	const { settings } = held.data;
 	const { phase, log } = settings.build;
-	const building = !["idle", "ready", "failed"].includes(phase);
+	const building = !["idle", "ready", "setupFailed", "failed"].includes(phase);
 	const edit = readOnly ? undefined : held.can.edit;
 	const action = useAction(held);
 	const save = edit && ((change: ProjectChange) => void action.overlap((ctx) => edit.change(change, ctx)));
@@ -102,7 +103,9 @@ export function ProjectSettingsPart({
 				<ValueRow
 					label={t("projectSnapshotStatus")}
 					description={t("projectSnapshotHint")}
-					value={building || !settings.snapshot ? t(`build_${phase}`) : t("build_ready")}
+					value={
+						building || phase === "setupFailed" || !settings.snapshot ? t(`build_${phase}`) : t("build_ready")
+					}
 				/>
 				{edit && (
 					<ActionRow
@@ -112,6 +115,13 @@ export function ProjectSettingsPart({
 					/>
 				)}
 			</RowList>
+			{phase === "setupFailed" && (
+				<>
+					<RowNote>{t(settings.snapshot ? "setupFailedKept" : "setupFailedNone")}</RowNote>
+					<h4>{t("setupLog")}</h4>
+					<pre className={styles.serviceLogs}>{log}</pre>
+				</>
+			)}
 			<ErrorLine text={action.error ?? (phase === "failed" ? log : undefined)} />
 		</div>
 	);

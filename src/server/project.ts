@@ -190,6 +190,9 @@ export async function buildProject(job: BuildJob) {
 	const { client, runner, project, snapshot, save, labels, name, prepare, retryMs = 4000, signal } = job;
 	const { pollMs = 5000 } = job;
 	let { build } = job;
+	// How the build ends if it throws: a setup that exits non-zero is the repo's to fix, not the build's.
+	let failed: "setupFailed" | "failed" = "failed";
+
 	const step = (change: Partial<ProjectBuild>, newSnapshot?: string) => {
 		build = { ...build, ...change };
 
@@ -234,6 +237,7 @@ export async function buildProject(job: BuildJob) {
 				}
 
 				if (!setup.passed) {
+					failed = "setupFailed";
 					const limit = `Setup ran past ${setupLimitSeconds / 60} minutes.`;
 					throw new Error(setup.timedOut ? limit : `Setup exited with code ${setup.exitCode}.`);
 				}
@@ -273,17 +277,26 @@ export async function buildProject(job: BuildJob) {
 			await client.boxes.delete(build.builder).catch(unlessNotFound);
 		}
 
-		if (build.phase === "deleting") await client.snapshots.delete(build.snapshot).catch(unlessNotFound);
-		const log = `${build.log}${error instanceof Error ? error.message : String(error)}`;
-		return step({ phase: "failed", builder: "", log: log.slice(-logLimit) });
+		if (build.phase === "deleting") {
+			await client.snapshots.delete(build.snapshot).catch(unlessNotFound);
+		}
+
+		return step({ phase: failed, builder: "", log: `${build.log}${messageOf(error)}`.slice(-logLimit) });
 	}
 
-	// The build is ready; a throw here leaves it ready, and a rerun deletes the replaced snapshot again.
+	// The build stays ready if this fails: the replaced snapshot keeps its quota slot, and the log names it.
 	if (build.phase === "ready" && build.snapshot !== "") {
-		await client.snapshots.delete(build.snapshot).catch(unlessNotFound);
-		await step({ snapshot: "" });
+		try {
+			await client.snapshots.delete(build.snapshot).catch(unlessNotFound);
+			await step({ snapshot: "" });
+		} catch (error) {
+			const left = `\nThe replaced snapshot ${build.snapshot} is left: ${messageOf(error)}`;
+			await step({ log: `${build.log}${left}`.slice(-logLimit) });
+		}
 	}
 }
+
+const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
 /** Deletes the builder, trying again every `retryMs` for up to 2 minutes while Cubicle refuses. */
 async function deleteBuilder(client: CubicleClient, builder: string, retryMs: number, signal?: AbortSignal) {

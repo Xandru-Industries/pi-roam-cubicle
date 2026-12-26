@@ -177,12 +177,14 @@ const noGithub = { githubAppId: "", githubInstallation: "", githubKey: "" };
 
 const Projects = boxesPlugin.document("projects", {
 	schema: ProjectSettings,
-	version: 3,
+	version: 4,
 	migrate(old, from) {
-		if (from !== 1 && from !== 2) throw new Error("Unsupported Cubicle project version");
+		if (from !== 1 && from !== 2 && from !== 3) throw new Error("Unsupported Cubicle project version");
 
-		// SAFETY: v1 held the settings without a snapshot or build, v2 without a GitHub App; Chord checks the result.
+		// SAFETY: v1 held the settings without a snapshot or build, v2 without a GitHub App, v3 had no setupFailed
+		// phase, so it reads as it is; Chord checks the result.
 		const settings = old as ProjectSettings;
+		if (from === 3) return settings;
 		return from === 1 ? { ...settings, ...notBuilt(), ...noGithub } : { ...settings, ...noGithub };
 	},
 	keyed: true,

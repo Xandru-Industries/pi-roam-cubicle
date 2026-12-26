@@ -31,6 +31,8 @@ const runningBuilder = (): FakeBox => ({
 	state: "running",
 });
 
+const previous: FakeSnapshot = { id: "snapshot-before", name: snapshotName, includeMemory: false };
+
 const clonesHelloWorldAtMaster = /set -- 'octocat\/Hello-World' 'master'\n/;
 
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
@@ -59,7 +61,6 @@ async function built({ build, snapshot = "", prepare, setup = setupUnit(), ...fa
 }
 
 test("given a new build whose builder delete is refused twice while uploading, it ends ready on a new disk-only snapshot with the builder and old snapshot gone", async () => {
-	const previous: FakeSnapshot = { id: "snapshot-before", name: snapshotName, includeMemory: false };
 	const { fake, saved, setup } = await built({
 		build: { ...notBuilt, phase: "making", id: buildId },
 		snapshot: previous.id,
@@ -113,6 +114,40 @@ test("given a repo with .amp/services.yaml, the builder enables its services and
 	assert.match(servicesInstall, /systemctl enable \$units/);
 	assert.match(servicesInstall, /ExecStart=\/etc\/cubicle-pi\/svc\/web\.sh/);
 	assert.match(saved.build.log, /Services from \.amp\/services\.yaml: web\.\nSkipped web: review\.\n$/);
+});
+
+test("given .agents/setup exits 1, the build ends Setup failed with its log, the builder gone and the previous snapshot kept", async () => {
+	const setupOutput = "npm ERR! missing script: setup\n";
+
+	const { fake, saved } = await built({
+		build: { ...notBuilt, phase: "making", id: buildId },
+		snapshot: previous.id,
+		snapshots: [previous],
+		setup: setupUnit({ exitStatus: 1, log: setupOutput }),
+	});
+
+	assert.equal(saved.build.phase, "setupFailed");
+	assert.equal(saved.build.log, `${setupOutput}Setup exited with code 1.`);
+	assert.equal(saved.snapshot, previous.id);
+	assert.deepEqual(fake.snapshots, [previous]);
+	assert.deepEqual(fake.boxes, []);
+});
+
+test("given Cubicle refuses to delete the replaced snapshot, the build stays ready on its new snapshot and its log names the one left", async () => {
+	const { fake, saved } = await built({
+		build: { ...notBuilt, phase: "making", id: buildId },
+		snapshot: previous.id,
+		snapshots: [previous],
+		refuseSnapshotDeletes: true,
+	});
+
+	assert.equal(saved.build.phase, "ready");
+	assert.notEqual(saved.snapshot, previous.id);
+	assert.match(saved.build.log, /The replaced snapshot snapshot-before is left: snapshot is busy$/);
+	assert.deepEqual(
+		fake.snapshots.map(({ id }) => id),
+		[previous.id, saved.snapshot],
+	);
 });
 test("given a rerun that finds the setup unit started before a restart, it reads that unit's journal and starts no second setup", async () => {
 	const setupOutput = "installed 12 packages\n";
