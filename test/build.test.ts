@@ -93,6 +93,15 @@ test("given a prepare step, such as the git token's hand-off, it readies the bui
 	assert.deepEqual(prepared, [{ builder: fake.made[0]?.id, commandsBefore: 0 }]);
 	assert.equal(setup.starts.length, 1);
 });
+
+test("given a build whose setup passes, the builder installs the resume unit before its snapshot", async () => {
+	const { fake, saved } = await built({ build: { ...notBuilt, phase: "making", id: buildId } });
+
+	const resumeInstall = fake.commands.find((argv) => argv.join(" ").includes("cubicle-pi-resume"));
+	assert.match(resumeInstall?.join(" ") ?? "", /systemctl enable cubicle-pi-resume\.service/);
+	assert.match(resumeInstall?.join(" ") ?? "", /ExecStart=\/home\/cubicle\/repo\/\.agents\/resume/);
+	assert.equal(saved.build.phase, "ready");
+});
 test("given a rerun that finds the setup unit started before a restart, it reads that unit's journal and starts no second setup", async () => {
 	const setupOutput = "installed 12 packages\n";
 	const setup = setupUnit({ startedBefore: true, log: setupOutput });

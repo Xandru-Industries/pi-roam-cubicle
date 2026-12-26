@@ -43,6 +43,7 @@ import {
 	CubicleAccountId,
 	CubicleBoxId,
 	CubicleBoxInput,
+	CubicleProjectId,
 	DesktopInfo,
 	ListedRemoteBox,
 	PollConnect,
@@ -59,6 +60,7 @@ import {
 import { messages } from "../messages.ts";
 import { CubicleTarget } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
+import { fits } from "../shared/fits.ts";
 import { cubicleApi, routeSsh, type UseCubicle, type UseRunner } from "./api.ts";
 import { make, storedRecords } from "./boxes.ts";
 import type { CubicleClient, CubicleClientFactory } from "./client.ts";
@@ -85,7 +87,7 @@ import { problemOf } from "./problems.ts";
 import { projectError, publishProject } from "./projects.ts";
 import { type BoxRunner, sshRunner } from "./runner.ts";
 import { type SshLaunch, sshLaunch } from "./ssh.ts";
-import { CubicleStore, emptyAccount, type StoredAccount, type StoredBox } from "./store.ts";
+import { CubicleStore, emptyAccount, type StoredAccount, type StoredBox, type StoredMade } from "./store.ts";
 
 /** Injectable hooks for `serveAccess` (used by unit tests). */
 export type AccessHooks = {
@@ -264,6 +266,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 		const gate = wakeGate();
 		const clocks = idleClocks(idleWindows());
 		const pauseRefusals = new Map<string, number>();
+		const tokenHands = new Map<string, number>();
 		let sweptAt = Number.NEGATIVE_INFINITY;
 		const madeRecords = (ctx: Ctx) => storedRecords(store, ctx);
 		async function resetConnections(ctx: Ctx<PiRoamPrincipal>) {
@@ -1051,9 +1054,27 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 
 				const records = madeRecords(ctx);
 				const tick = { installId, clocks, gate, records, saw, pausing, refusals: pauseRefusals };
-				const pause = (runner: BoxRunner, client: CubicleClient) =>
-					pauseIdle({ ...tick, sweep, client, runner, signal: ctx.abortSignal });
+
+				const pause = (runner: BoxRunner, client: CubicleClient) => {
+					const hand = async ({ project }: StoredMade, boxId: string) => {
+						if (!project || !fits(CubicleProjectId, project)) {
+							return;
+						}
+
+						const settings = await store.projects.get(project, ctx);
+
+						if (settings) {
+							await handProjectToken({ runner, secrets, thing: project, project: settings }, boxId, ctx);
+						}
+					};
+
+					const rehand = { handed: tokenHands, hand };
+
+					return pauseIdle({ ...tick, sweep, client, runner, rehand, signal: ctx.abortSignal });
+				};
+
 				await withRunner(undefined, pause, ctx);
+
 				return null;
 			},
 

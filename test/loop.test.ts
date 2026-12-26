@@ -1,6 +1,7 @@
 // The pause loop: a made Box pauses 5 minutes after the agent's last work and 20 after the person's last message,
 // counting its first sight as the agent's work, and the loop never wakes it again. A lease holds it awake, and a Box
-// kept awake gets a touch once Cubicle's last activity is 10 minutes old.
+// kept awake gets a touch once Cubicle's last activity is 10 minutes old. A running Box gets its git token when the loop
+// sees it come back, and every 45 minutes.
 
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
@@ -9,7 +10,7 @@ import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { CubicleBox, type CubicleBoxId } from "../src/contract.ts";
 import { wakeGate } from "../src/server/gate.ts";
 import { idleClocks, toolLeaseMs } from "../src/server/leases.ts";
-import { type PauseTick, pauseIdle } from "../src/server/loop.ts";
+import { type PauseTick, pauseIdle, type TokenHands } from "../src/server/loop.ts";
 import { commandsRunner } from "../src/server/runner.ts";
 import { madeRecord } from "../src/server/store.ts";
 import { type FakeBox, fakeCubicle, memoryRecords } from "./fake-cubicle.ts";
@@ -48,15 +49,20 @@ const box = ({
 	labels,
 });
 
-/** A loop on a fake clock, with Amp's windows, over `boxes`; only `madeKey`'s record names a thing. */
+/**
+ * A loop on a fake clock, with Amp's windows, over `boxes`; only `madeKey`'s record names a thing. Its token hands
+ * note each Box handed, and the first `handsFailing` throw.
+ */
 async function loopOver({
 	boxes,
 	pausesRefusedAsStarting = 0,
 	lastUsedAt = "",
+	handsFailing = 0,
 }: {
 	boxes: FakeBox[];
 	pausesRefusedAsStarting?: number;
 	lastUsedAt?: string;
+	handsFailing?: number;
 }) {
 	cubicle = await fakeCubicle({ connection, boxes, pausesRefusedAsStarting });
 	const clock = { now: firstTick };
@@ -77,10 +83,26 @@ async function loopOver({
 	const gate = wakeGate(now);
 	const refusals = new Map<string, number>();
 	const report = (what: string) => void reported.push(what);
+	const handed: string[] = [];
+	let failuresLeft = handsFailing;
+
+	const hand: TokenHands["hand"] = async (_record, boxId) => {
+		if (failuresLeft-- > 0) {
+			throw new Error("GitHub gave no token");
+		}
+
+		handed.push(boxId);
+	};
+
+	const rehand = { handed: new Map<string, number>(), hand };
 	const runner = commandsRunner(client);
-	const tick = () => pauseIdle({ client, runner, installId, clocks, gate, records, saw, refusals, now, report });
+
+	const tick = () =>
+		pauseIdle({ client, runner, installId, clocks, gate, records, saw, refusals, rehand, now, report });
+
 	const lastUsedAtNow = () => saved.get(madeKey)?.lastUsedAt;
-	return { fake: cubicle, clock, clocks, gate, tick, pausedByLoop, reported, lastUsedAtNow };
+
+	return { fake: cubicle, clock, clocks, gate, tick, pausedByLoop, reported, lastUsedAtNow, handed };
 }
 
 test("given a Box first seen at a tick, as after a server start or a make, it runs at 4 minutes and is paused at 6", async () => {
@@ -240,6 +262,50 @@ for (const { which, lastUsedAt, expected } of pausedBoxRecords) {
 		assert.equal(lastUsedAtNow(), expected);
 	});
 }
+
+test("given a Box held running, its token is handed at the first tick, not again at 44 minutes, and again at 46", async () => {
+	const chatBox = box();
+	const { clock, clocks, tick, handed } = await loopOver({ boxes: [chatBox] });
+	const leaseOfAnHour = 60 * minute;
+	clocks.hold(chatBox.id, "session-1/call-1", leaseOfAnHour);
+	const handsAtEachTick: number[] = [];
+
+	for (const minutesSinceLastTick of [0, 44, 2]) {
+		clock.now += minutesSinceLastTick * minute;
+		await tick();
+		handsAtEachTick.push(handed.length);
+	}
+
+	assert.deepEqual(handsAtEachTick, [1, 1, 2]);
+});
+
+test("given a Box seen paused, then running again as after a Stop and a Start, the tick that sees it back hands its token", async () => {
+	const chatBox = box();
+	const { tick, handed } = await loopOver({ boxes: [chatBox] });
+	await tick();
+	chatBox.state = "paused";
+	await tick();
+	const handsWhileStopped = handed.length;
+
+	chatBox.state = "running";
+	await tick();
+
+	assert.equal(handsWhileStopped, 1);
+	assert.deepEqual(handed, [chatBox.id, chatBox.id]);
+});
+
+test("given a token hand that fails, the tick reports it and the next tick hands the token", async () => {
+	const chatBox = box();
+	const { tick, handed, reported } = await loopOver({ boxes: [chatBox], handsFailing: 1 });
+
+	await tick();
+	const handedAfterFailure = [...handed];
+	await tick();
+
+	assert.deepEqual(handedAfterFailure, []);
+	assert.deepEqual(reported, [`cubicle: handing box ${chatBox.id} its git token`]);
+	assert.deepEqual(handed, [chatBox.id]);
+});
 
 test("given a job holding the Box's lock when its windows end, the loop leaves it running, then pauses it once the job is done", async () => {
 	const chatBox = box();
