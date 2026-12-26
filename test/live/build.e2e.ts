@@ -1,12 +1,13 @@
 // Live project build: octocat/Hello-World gives a disk-only snapshot, and the builder Box is gone. Check branch, reading
 // GitHub without a token, rebuilds once the project's branch points at another commit. A later build whose
-// .agents/setup exits 1 ends Setup failed and keeps the last snapshot.
+// .agents/setup exits 1 ends Setup failed and keeps the last snapshot. The quota names each snapshot holding a slot.
 // Setup runs in its own unit on the builder, and the build log is that unit's journal.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Cubicle } from "@cubicle-hq/sdk";
 import type { ProjectBuild } from "../../src/contract.ts";
+import { snapshotQuota } from "../../src/server/api.ts";
 import { branchHead } from "../../src/server/github.ts";
 import { buildProject, checkBranch } from "../../src/server/project.ts";
 import { type BoxRunner, commandsRunner } from "../../src/server/runner.ts";
@@ -47,7 +48,9 @@ const failingRunner = commandsRunner(failingClient);
 // The last ready build, which Check branch compares with and the failing build must keep.
 let ready = newBuild({ id: "", snapshot: "" }).saved;
 
-test("given octocat/Hello-World, a build ends ready with this run's snapshot, disk only, and no builder left", async () => {
+test("given octocat/Hello-World, a build ends ready with this run's snapshot, disk only, no builder left, and holding a slot", async () => {
+	// The xapids org's pay-as-you-go plan keeps 3 snapshots.
+	const xapidsSnapshotLimit = 3;
 	const { saved, ...job } = newBuild({ id: liveRun, snapshot: "" });
 
 	// live.ts deletes this run's Boxes and snapshots when the file ends.
@@ -63,6 +66,9 @@ test("given octocat/Hello-World, a build ends ready with this run's snapshot, di
 		[{ id: saved.snapshot, memorySaved: false }],
 	);
 	assert.deepEqual(await liveBoxes(), []);
+	const quota = await snapshotQuota(cubicle, "");
+	assert.equal(quota.max, xapidsSnapshotLimit);
+	assert.ok(quota.holders.some(({ id, name }) => id === saved.snapshot && name === liveRun));
 });
 
 test("given a build of master, Check branch starts none until the project's branch is test, then rebuilds from test", async () => {

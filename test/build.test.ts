@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { Cubicle } from "@cubicle-hq/sdk";
 import type { ProjectBuild } from "../src/contract.ts";
+import { snapshotQuota } from "../src/server/api.ts";
 import { branchHead } from "../src/server/github.ts";
 import { type BuildJob, buildProject, checkBranch } from "../src/server/project.ts";
 import { commandsRunner } from "../src/server/runner.ts";
@@ -216,4 +217,31 @@ test("given master still at the head the last build cloned, Check branch starts 
 
 test("given master moved past the head the last build cloned, Check branch starts one build", async () => {
 	assert.deepEqual(await checkedAgainst({ lastBuildHead: olderHead }), { moved: true, buildsStarted: 1 });
+});
+
+test("given 3 slots held by two project snapshots and one taken from a Box, the quota counts 3 of 3 and names the Box", async () => {
+	const orgSnapshotLimit = 3;
+	const thisProjects: FakeSnapshot = { id: "snapshot-this", name: "pi-roam-project-a", includeMemory: false };
+	const otherProjects: FakeSnapshot = { id: "snapshot-other", name: "pi-roam-project-b", includeMemory: false };
+	const workbench = { id: "22222222-2222-4222-8222-222222222222", name: "workbench" };
+
+	const beforeChange: FakeSnapshot = {
+		id: "snapshot-mine",
+		name: "before-change",
+		includeMemory: true,
+		box: workbench,
+	};
+
+	const snapshots = [thisProjects, otherProjects, beforeChange];
+	cubicle = await fakeCubicle({ connection, snapshots, snapshotLimit: orgSnapshotLimit });
+	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org });
+
+	assert.deepEqual(await snapshotQuota(client, org), {
+		max: orgSnapshotLimit,
+		holders: [
+			{ id: "snapshot-this", name: "pi-roam-project-a", box: "", project: true },
+			{ id: "snapshot-other", name: "pi-roam-project-b", box: "", project: true },
+			{ id: "snapshot-mine", name: "before-change", box: "workbench", project: false },
+		],
+	});
 });

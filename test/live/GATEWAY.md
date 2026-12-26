@@ -95,3 +95,7 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 1. On a Pi signed in with **Connect Cubicle**, point a project at a repo whose `.agents/setup` is `echo run >> /home/cubicle/setup-runs; sleep 90`, and choose **Build**. The page reads **Cloning and running .agents/setup…**.
 2. Within those 90 seconds, restart the Pi. Once it's back, the page reads **Cloning and running .agents/setup…** again, then **Ready**.
 3. Start a chat in the project and ask the agent to run `cat /home/cubicle/setup-runs`. It prints one `run` line: setup ran once.
+
+## Slice 22.4: a missing project snapshot
+
+1. Delete a project's snapshot at Cubicle (`DELETE https://api.cubicle.sh/v1/snapshots/{id}` with the org API key), then open the project's settings. **Status** reads **Missing**, and **Rebuild** builds it again to **Ready**.
