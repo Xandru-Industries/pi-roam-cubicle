@@ -242,6 +242,12 @@ export const messages = boxesPlugin.messages({
 		build_ready: "Ready",
 		build_failed: "Build failed",
 
+		// A chat's Box in the composer
+		chatBox_making: "Making this chat's Box…",
+		chatBox_moving: "Moving to the Box…",
+		chatBox_failed: "The chat's Box failed",
+		tryAgain: "Try again",
+
 		// Live preview view
 		previewPath: "Preview path",
 		previewPathPlaceholder: "/",
