@@ -48,7 +48,7 @@ export const messages = boxesPlugin.messages({
 		browser: "Browser",
 		tickManage: "Manage Cubicle connection",
 		tickEdit: "Manage Box",
-		tickSnapshots: "Restore, copy and delete this Box's snapshots",
+		tickSnapshots: "Restore, copy and delete this Box's snapshots, and reset it",
 		tickPreviewRead: "View live preview",
 		tickPreviewEdit: "Navigate live preview",
 		projectTitle: "Box-per-chat project",
@@ -234,6 +234,10 @@ export const messages = boxesPlugin.messages({
 		tryItExit: (code: number) => `Exited with ${code}`,
 		changeSize: "Change size",
 		changeSizeHint: "The Box restarts at the new size and loses what was in memory. Its ID, disk and links stay.",
+		resetBox: "Reset…",
+		resetBoxWarning:
+			"Reset makes a new Box from the project snapshot and deletes this one, with every change on it. The new Box has a new ID, preview links and SSH address.",
+		resetBoxForGood: "Reset Box",
 		deleteBox: "Delete…",
 		deleteBoxConfirm: (name: string) =>
 			`Type ${name} to delete this Box at Cubicle, with any work not pushed, and remove it from Pi Roam. This can't be undone.`,
