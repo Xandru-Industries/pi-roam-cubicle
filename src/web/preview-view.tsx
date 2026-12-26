@@ -9,22 +9,25 @@ import {
 	ChevronRightIcon,
 	ErrorLine,
 	OpenInNewIcon,
+	PublicIcon,
 	RefreshIcon,
 	type ThingViewProps,
 	useAction,
 	useMessages,
 	useMessageText,
+	useWatch,
 } from "@earendil-works/pi-roam/v1/web";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { CubiclePreview } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { BoxBadge, useBoxName } from "./box-badge.tsx";
+import { CopyField } from "./box-components.tsx";
 import styles from "./cubicle.module.css";
 import { previewLink, previewLocation } from "./preview-navigation.ts";
 import { PreviewTab } from "./preview-tab.tsx";
 
 /** Members read on first answer for `CubiclePreviewView`. */
-export const PREVIEW_READ = ["box", "port", "path", "url", "problem"] as const;
+export const PREVIEW_READ = ["box", "port", "path", "problem"] as const;
 
 // Browser history belongs to the entire Roam window. Only replay paths known to this preview.
 export function PreviewHistory({
@@ -141,12 +144,83 @@ export function PreviewZoom({ percent, onChange }: { percent: number; onChange: 
 	);
 }
 
+type Sharing = NonNullable<ThingViewProps<typeof CubiclePreview>["held"]["can"]["sharing"]>;
+
+const shareChoices = [
+	{ hours: 1, label: "shareOneHour" },
+	{ hours: 24, label: "shareOneDay" },
+	{ hours: 168, label: "shareSevenDays" },
+] as const;
+
+/** Share publicly: the token link opens the app for anyone until the chosen time or Stop sharing (PRD D14). */
+export function PreviewShare({ link, sharedUntil, sharing }: { link: string; sharedUntil: string; sharing: Sharing }) {
+	const { t } = useMessages(messages);
+	const [hours, setHours] = useState<number>(shareChoices[0].hours);
+	const acting = useAction(sharing);
+
+	return (
+		<Popover.Root>
+			<Popover.Trigger render={<IconButton hierarchy="tertiary" density="compact" aria-label={t("previewShare")} />}>
+				<PublicIcon />
+			</Popover.Trigger>
+			<Popover.Portal>
+				<Popover.Positioner side="bottom" sideOffset={6}>
+					<Popover.Popup className={styles.previewShare} aria-label={t("previewShare")}>
+						<Stack gap="small">
+							{sharedUntil ? (
+								<>
+									<Text>{t("previewSharedUntil", new Date(sharedUntil).toLocaleString())}</Text>
+									<CopyField label={t("previewPublicLink")} value={link} />
+									<Button
+										hierarchy="secondary"
+										disabled={acting.pending}
+										onClick={() => void acting.run((ctx) => sharing.stopSharing({}, ctx))}
+									>
+										{t("previewStopSharing")}
+									</Button>
+								</>
+							) : (
+								<>
+									<Text>{t("previewShareHint")}</Text>
+									<select
+										aria-label={t("previewShareFor")}
+										value={hours}
+										onChange={(event) => setHours(Number(event.currentTarget.value))}
+									>
+										{shareChoices.map((choice) => (
+											<option key={choice.hours} value={choice.hours}>
+												{t(choice.label)}
+											</option>
+										))}
+									</select>
+									<Button
+										hierarchy="primary"
+										disabled={acting.pending}
+										onClick={() => void acting.run((ctx) => sharing.share({ hours }, ctx))}
+									>
+										{t("previewShare")}
+									</Button>
+								</>
+							)}
+							<ErrorLine text={acting.error} />
+						</Stack>
+					</Popover.Popup>
+				</Popover.Positioner>
+			</Popover.Portal>
+		</Popover.Root>
+	);
+}
+
 /** The live browser preview view (`CubiclePreviewView`). */
 export function PreviewScreen({ workspace, thing, held }: ThingViewProps<typeof CubiclePreview, typeof PREVIEW_READ>) {
 	const view = useRef<HTMLDivElement>(null);
 	const { t } = useMessages(messages);
 	const messageText = useMessageText();
-	const { port, path, url, problem } = held.data;
+	const { port, path, problem } = held.data;
+	// The token link is people-only (`look`), so it stays out of PREVIEW_READ; undefined until it arrives.
+	const link = useWatch(held.can.look?.browserLink);
+	const url = link ?? "";
+	const sharedUntil = useWatch(held.can.look?.sharedUntil) ?? "";
 	const name = useBoxName(workspace, held.data.box);
 	const read = held.can.read;
 	const edit = held.can.edit;
@@ -197,10 +271,13 @@ export function PreviewScreen({ workspace, thing, held }: ThingViewProps<typeof 
 
 	// After a Pi restart, in-memory `browserUrl` is empty: automatically mint a fresh link once.
 	useEffect(() => {
-		if (url !== "" || read === undefined || autoRefreshed.current) return;
+		if (link !== "" || read === undefined || autoRefreshed.current) {
+			return;
+		}
+
 		autoRefreshed.current = true;
 		refreshing.run((ctx) => read.refresh({}, ctx));
-	}, [url, read, refreshing]);
+	}, [link, read, refreshing]);
 
 	const effectivePath = pathDraft ?? currentPath;
 	const problemText = problem ? messageText(problem.message) : undefined;
@@ -282,6 +359,9 @@ export function PreviewScreen({ workspace, thing, held }: ThingViewProps<typeof 
 
 				<div className={styles.previewActions}>
 					{url ? <PreviewZoom percent={zoom} onChange={setZoom} /> : null}
+					{url && held.can.sharing ? (
+						<PreviewShare link={url} sharedUntil={sharedUntil} sharing={held.can.sharing} />
+					) : null}
 					<IconButton
 						hierarchy="tertiary"
 						density="compact"

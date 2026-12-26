@@ -750,13 +750,13 @@ describe("cubicle.boxes integration", () => {
 					thing: previewId as CubiclePreviewId,
 				});
 				await until(
-					preview.url!,
+					preview.browserLink!,
 					(v) => v.includes("/_cubicle/auth?next=%2Fdashboard#tok-3000"),
 					within("preview url", c),
 				);
 				await preview.navigate!({ path: "/settings" }, c);
 				await until(
-					preview.url!,
+					preview.browserLink!,
 					(v) => v.includes("/_cubicle/auth?next=%2Fsettings#tok-3000"),
 					within("navigated preview url", c),
 				);

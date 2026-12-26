@@ -48,7 +48,7 @@ describe("cubicleForwardsCarrier", () => {
 		assert.equal(created.port, 3000);
 		assert.equal(created.name, "Web app");
 		assert.equal(created.public, false);
-		assert.equal(created.url, "https://p3000.preview.cubicle.sh/?token=tok-3000-1");
+		assert.equal(created.url, "https://p3000.preview.cubicle.sh");
 		assert.equal(created.publicUrl, null);
 
 		const listed = await carrier.read(machine, ctx);
