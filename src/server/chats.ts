@@ -72,7 +72,7 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 	const last = new Map<string, Promise<unknown>>();
 	host.serve(
 		CubicleChats,
-		({ workspace, project }, _principal, _admitted, self) => {
+		({ workspace, project }, principal, _admitted, self) => {
 			const store = self.get(CubicleStore, {});
 			const access = self.get(CubicleAccess, {});
 			const things = self.get(Things, {});
@@ -127,12 +127,13 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 			}
 
 			return {
-				ensure: (_args, ctx) => {
+				ensure: ({ by }, ctx) => {
 					const run = async () => {
 						try {
 							const at = await ensure(ctx);
-							// Each request is the agent's work.
-							await access.used({ machine: at.machine }, ctx);
+							// Each request is the agent's work; the person's message, or their Try again, is theirs too.
+							const person = by === "person" || principal.kind === "person";
+							await access.used({ machine: at.machine, person }, ctx);
 							await setStep({ step: "moving" }, ctx);
 
 							return at;

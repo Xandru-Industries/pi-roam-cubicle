@@ -159,8 +159,8 @@ export const CubicleAccess = boxesPlugin.local("access", {
 		refreshBox: method(obj({ machine: CubicleBoxId }), nul()),
 		/** Starts a Box and waits until running. */
 		startBox: method(obj({ machine: CubicleBoxId }), nul()),
-		/** The agent just used the Box (TDD D7). */
-		used: method(obj({ machine: CubicleBoxId }), nul()),
+		/** The agent, and the person when `person`, just used the Box (TDD D7). */
+		used: method(obj({ machine: CubicleBoxId, person: bool() }), nul()),
 		/** One tick of the pause loop (TDD D9). */
 		pauseIdle: method(obj({}), nul()),
 		/** Pauses a Box. */
@@ -984,8 +984,14 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				return null;
 			},
 
-			used: async ({ machine }, ctx) => {
-				clocks.agentWorked((await readBox(machine, ctx)).boxId);
+			used: async ({ machine, person }, ctx) => {
+				const { boxId } = await readBox(machine, ctx);
+				clocks.agentWorked(boxId);
+
+				if (person) {
+					clocks.personSpoke(boxId);
+				}
+
 				return null;
 			},
 			pauseIdle: async (_args, ctx) => {
@@ -1015,6 +1021,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				await withClient(undefined, (client) => pauseIdle({ ...tick, client }), ctx);
 				return null;
 			},
+
 			pauseBox: async ({ machine, includeMemory }, ctx) => {
 				const box = await readBox(machine, ctx);
 				gate.paused(box.boxId);

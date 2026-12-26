@@ -12,6 +12,15 @@ const intentMs = 2 * 60_000;
 /** A gate holding its own intents, keyed by Cubicle Box ID; `now` reads the clock. */
 export function wakeGate(now = Date.now) {
 	const intents = new Map<string, number>();
+	/** Each made Box's state at the loop's last tick. */
+	const seen = new Map<string, string>();
+	const asleep = (state: string) => state === "paused" || state === "pausing";
+
+	const refusal = (boxId: string, state: string) =>
+		invalid("args", `cubicle: box ${boxId} is ${state} and nobody asked to wake it`, {
+			message: messages.message("boxAsleep"),
+		});
+
 	return {
 		/** A person or an agent asked for Box `boxId`. */
 		intent(boxId: string) {
@@ -21,16 +30,27 @@ export function wakeGate(now = Date.now) {
 		paused(boxId: string) {
 			intents.delete(boxId);
 		},
+		/** The pause loop saw Box `boxId` in `state`. */
+		saw(boxId: string, state: string) {
+			seen.set(boxId, state);
+		},
 		/** Returns Box `boxId`, starting it if paused and asked for in the last 2 minutes; otherwise throws, leaving it. */
 		async admit(client: CubicleClient, boxId: string, signal?: AbortSignal): Promise<BoxInfo> {
-			const box = await client.boxes.get(boxId, { signal });
-			if (box.state !== "paused" && box.state !== "pausing") return box;
 			const at = intents.get(boxId);
-			if (at === undefined || now() - at > intentMs)
-				throw invalid("args", `cubicle: box ${boxId} is ${box.state} and nobody asked to wake it`, {
-					message: messages.message("boxAsleep"),
-				});
-			return client.boxes.start(boxId, { signal });
+			const asked = at !== undefined && now() - at <= intentMs;
+			const known = seen.get(boxId);
+
+			// A refusal answers from the loop's last tick, so a paused Box's open page costs no read every 5 s.
+			if (!asked && known !== undefined && asleep(known)) throw refusal(boxId, known);
+
+			const box = await client.boxes.get(boxId, { signal });
+
+			if (asleep(box.state) && !asked) throw refusal(boxId, box.state);
+
+			// Only the loop marks a Box asleep, so a wake from outside can't leave a stale refusal behind.
+			seen.delete(boxId);
+
+			return asleep(box.state) ? client.boxes.start(boxId, { signal }) : box;
 		},
 	};
 }

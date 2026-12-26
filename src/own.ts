@@ -45,7 +45,8 @@ export const CubicleChats = boxesPlugin.remote("chats", {
 	hostAddress: () => Server(),
 	admission: obj({}),
 	methods: {
-		ensure: method(obj({}), obj({ machine: CubicleBoxId, folder: str() })),
+		/** `by`: who the request answers, the person's own message or the agent's work (TDD D7); the agent by default. */
+		ensure: method(obj({ by: opt(oneOf("person", "agent")) }), obj({ machine: CubicleBoxId, folder: str() })),
 		/** After the move onto the Box `ensure` answered: `failure` says why it failed. */
 		moved: method(obj({ failure: opt(str()) }), nul()),
 	},
