@@ -279,6 +279,13 @@ export const messages = boxesPlugin.messages({
 		variablesHint:
 			"One NAME=value per line. Every shell and service on Boxes made from now on gets them; they're not secret.",
 		variablesInvalid: (line: string) => `"${line}" isn't NAME=value with a name of letters, digits and underscores.`,
+		allowListHeading: "Network allow-list",
+		allowListNotEnforced:
+			"Not enforced yet: Cubicle has no egress rules, and the agent has sudo on its Box, so a Box can still reach any public host.",
+		allowListDefaults: "Allowed by default",
+		allowListAdded: "Added for this project",
+		allowListAddedHint: "One host per line, such as api.example.com, or *.example.com for every host under it.",
+		allowListInvalid: (line: string) => `"${line}" isn't a lowercase host name such as api.example.com.`,
 		projectSnapshotHeading: "Project snapshot",
 		projectSnapshotStatus: "Status",
 		projectSnapshotHint: "The repo after .agents/setup ran; every chat Box starts from it.",
