@@ -1,12 +1,14 @@
 // Other plugins' Box hooks against a fake Cubicle, with a stand-in plugin that registers a readiness check: what a wake
-// starts, runs on the Box and answers, and what reading a Box leaves.
+// starts, runs on the Box and answers, what reading a Box leaves, and who the Box page says holds it awake.
 
 import assert from "node:assert/strict";
 import { rm } from "node:fs/promises";
 import { afterEach, test } from "node:test";
 import { BACKGROUND_CONTEXT as ctx, type Reference } from "@earendil-works/pi-roam/v1";
-import { type TestServer, testServer } from "@earendil-works/pi-roam/v1/testing";
+import { Things } from "@earendil-works/pi-roam/v1/server";
+import { owner, type TestServer, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { CubicleBoxHooks } from "../src/contract.server.ts";
+import { CubicleBox } from "../src/contract.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
 import { attachAtPi, stagePlugin, stageStandIn } from "./hooked-pi.ts";
 
@@ -52,7 +54,20 @@ async function pausedBoxAtPi({ exitCodeOf }: Pick<Parameters<typeof fakeCubicle>
 	const asOtherPlugin = <T>(use: (hooks: Reference<typeof CubicleBoxHooks>) => Promise<T>) =>
 		server.host.root(async (c) => use(await c.get(CubicleBoxHooks, { caller: "test.standin" })), ctx);
 
-	return { fake, machine, asOtherPlugin };
+	const holdersOnBoxPage = async () =>
+		server.host.root(
+			async (c) => {
+				const pi = await (await c.get(Things, {})).pi({}, c);
+				const { awakeHolders } = await c.get(CubicleBox.contract, { workspace: pi, thing: machine });
+				assert.ok(awakeHolders);
+
+				return awakeHolders({}, c);
+			},
+			ctx,
+			{ principal: await owner(server, ctx) },
+		);
+
+	return { fake, machine, asOtherPlugin, holdersOnBoxPage };
 }
 
 test("given a paused Box, another plugin's wake starts it once and answers it running", async () => {
@@ -97,5 +112,42 @@ test("given a paused Box, boxView answers it paused and starts nothing", async (
 	assert.deepEqual(
 		{ view, starts: fake.starts },
 		{ view: { box: machine, boxId, name: "dev", state: "paused", size: "small" }, starts: [] },
+	);
+});
+
+test("given another plugin's 10-minute lease, the Box page names that plugin until then, and none once it's released", async () => {
+	const { fake, machine, asOtherPlugin, holdersOnBoxPage } = await pausedBoxAtPi();
+	const tenMinutesInSeconds = 600;
+	const takenAt = Date.now();
+
+	const { lease } = await asOtherPlugin((hooks) =>
+		hooks.keepAwake({ box: machine, seconds: tenMinutesInSeconds }, ctx),
+	);
+
+	const [heldBy] = await holdersOnBoxPage();
+
+	assert.ok(heldBy);
+	const secondsHeld = Math.round((Date.parse(heldBy.until) - takenAt) / 1000);
+	await asOtherPlugin((hooks) => hooks.releaseLease({ lease }, ctx));
+
+	assert.deepEqual(
+		{ holder: heldBy.holder, secondsHeld, holdersAfterRelease: await holdersOnBoxPage(), starts: fake.starts },
+		{ holder: "test.standin", secondsHeld: 600, holdersAfterRelease: [], starts: [] },
+	);
+});
+
+test("given a released lease, renewLease refuses and says to take a new one", async () => {
+	const { machine, asOtherPlugin } = await pausedBoxAtPi();
+	const halfAMinuteInSeconds = 30;
+
+	const { lease } = await asOtherPlugin((hooks) =>
+		hooks.keepAwake({ box: machine, seconds: halfAMinuteInSeconds }, ctx),
+	);
+
+	await asOtherPlugin((hooks) => hooks.releaseLease({ lease }, ctx));
+
+	await assert.rejects(
+		asOtherPlugin((hooks) => hooks.renewLease({ lease }, ctx)),
+		/has ended; take a new one with keepAwake/,
 	);
 });

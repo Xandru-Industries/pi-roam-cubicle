@@ -164,6 +164,7 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 
 					return null;
 				},
+				awakeHolders: async (_args, ctx) => access.awakeHolders({ machine: thing }, ctx),
 				services: async (_args, ctx) => {
 					if (!(await access.isRunning({ machine: thing }, ctx))) {
 						return null;

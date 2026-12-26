@@ -1,7 +1,9 @@
 // Serves `CubicleBoxHooks` for other plugins' server code (TDD D14). Their wake goes through the wake gate as an agent's
 // would, and opens the agent's 5-minute window, so the loop doesn't pause the Box again at its next tick (R2.4). Their
-// readiness check runs through the BoxRunner, so it works on either transport (TDD D4).
+// readiness check runs through the BoxRunner, so it works on either transport (TDD D4). Their leases sit beside the
+// chats' tool call leases in CubicleAccess's clocks, named by the caller so the Box page shows who holds a Box awake.
 
+import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { BoxReadiness, type BoxReadinessCheck, type BoxView, CubicleBoxHooks } from "../contract.server.ts";
@@ -36,7 +38,7 @@ export function serveHooks(host: FacetHost<PiRoamPrincipal>): void {
 			return checks;
 		},
 	});
-	host.serve(CubicleBoxHooks, (_params, self) => {
+	host.serve(CubicleBoxHooks, ({ caller }, self) => {
 		const access = self.get(CubicleAccess, {});
 		const store = self.get(CubicleStore, {});
 		const readiness = self.registry(BoxReadiness);
@@ -53,6 +55,20 @@ export function serveHooks(host: FacetHost<PiRoamPrincipal>): void {
 		};
 
 		return {
+			keepAwake: async ({ box, seconds }, ctx) => {
+				const lease = randomUUID();
+				await access.hold({ machine: box, lease, held: true, seconds, holder: caller }, ctx);
+
+				return { lease };
+			},
+			renewLease: async ({ lease }, ctx) => {
+				if (!(await access.renewLease({ lease }, ctx))) {
+					throw invalid("args", `cubicle: lease ${lease} has ended; take a new one with keepAwake`);
+				}
+
+				return null;
+			},
+			releaseLease: async ({ lease }, ctx) => access.releaseLease({ lease }, ctx),
 			boxView: async ({ box }, ctx) => {
 				await access.refreshBox({ machine: box }, ctx);
 

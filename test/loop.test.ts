@@ -200,6 +200,30 @@ test("given a lease with 10 minutes to run, the Box runs past the agent's window
 	assert.equal(chatBox.state, "paused");
 });
 
+test("given another plugin's 10-minute lease renewed at 4 minutes, the Box runs at 13 minutes and is paused at 15", async () => {
+	const chatBox = box();
+	const { clock, clocks, tick } = await loopOver({ boxes: [chatBox] });
+	const tenMinutes = 10 * minute;
+	clocks.hold(chatBox.id, "plugin-lease", tenMinutes, "test.standin");
+	clock.now += 4 * minute;
+	const renewed = clocks.renew("plugin-lease");
+
+	clock.now += 9 * minute;
+	await tick();
+	const stateAt13Minutes = chatBox.state;
+	clock.now += 2 * minute;
+	await tick();
+
+	assert.deepEqual(
+		{ renewed, stateAt13Minutes, stateAt15Minutes: chatBox.state },
+		{
+			renewed: true,
+			stateAt13Minutes: "running",
+			stateAt15Minutes: "paused",
+		},
+	);
+});
+
 test("given a Box kept awake, a tick runs nothing while Cubicle's last activity is 9 minutes old and `true` at 11", async () => {
 	const nineMinutesBeforeFirstTick = "2026-12-25T11:51:00Z";
 	const chatBox = { ...box(), lastActivityAt: nineMinutesBeforeFirstTick };

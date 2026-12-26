@@ -266,6 +266,11 @@ export const BoxService = obj({ name: str(), state: str(), restarts: int(), rece
 
 export type BoxService = Static<typeof BoxService>;
 
+/** What holds a Box awake until `until` (an ISO time): another plugin, by its name, or "" for a chat's tool call. */
+export const AwakeHolder = obj({ holder: str(), until: str() });
+
+export type AwakeHolder = Static<typeof AwakeHolder>;
+
 const ServiceName = obj({ name: str({ min: 1, max: 32 }) });
 
 const SnapshotRef = obj({ snapshot: str({ min: 1, max: 256 }) });
@@ -316,6 +321,8 @@ export const CubicleBox = boxesPlugin.thing("box", {
 		deletion: method(obj({}), union([obj({ keep: bool(), deleteAfter: str() }), nul()])),
 		/** Spares a Box the plugin made from the sweep, or stops sparing it (PRD D7). */
 		keep: method(obj({ keep: bool() }), nul()),
+		/** Who holds the Box awake with a lease now (PRD D17). */
+		awakeHolders: method(obj({}), arr(AwakeHolder)),
 		/** The Box's services; null while it doesn't run, since reading them never wakes it. */
 		services: method(obj({}), union([arr(BoxService), nul()])),
 		/** Wakes the Box if paused, then restarts one of its services. */
@@ -375,6 +382,7 @@ export const CubicleBox = boxesPlugin.thing("box", {
 				"tryIt",
 				"deletion",
 				"keep",
+				"awakeHolders",
 				"services",
 				"restartService",
 				"serviceLogs",
