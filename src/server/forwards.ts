@@ -12,8 +12,9 @@ import {
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import type { Forward, ForwardId, MachineForwards, Opened } from "@earendil-works/pi-roam/v1/ports";
 import { type ForwardCarrier, ForwardCarriers, type ForwardOpen } from "@earendil-works/pi-roam/v1/server/ports";
-import { CubicleBox, type CubicleBoxId } from "../contract.ts";
+import { CubicleBox, CubicleBoxId } from "../contract.ts";
 import { messages } from "../messages.ts";
+import { fits } from "../shared/fits.ts";
 import { CubicleAccess, type CubicleAccessRef, type PreviewRecord } from "./access.ts";
 import { problemOf } from "./problems.ts";
 
@@ -33,6 +34,26 @@ type Followed = {
 
 const READY: MachineForwards["status"] = { kind: "ready" };
 const NOTHING_YET: MachineForwards = { status: READY, forwards: [] };
+
+/**
+ * The preview a forward of `port` on `machine` hands out. Opening a preview again rotates its token and ends a share, so
+ * a forward that already holds the preview's link reuses the open one.
+ */
+async function previewFor(
+	access: CubicleAccessRef,
+	machine: MachineId,
+	port: number,
+	existing: LocalMeta | undefined,
+	context: Context,
+) {
+	if (!fits(CubicleBoxId, machine)) {
+		throw new Error(`cubicle: ${machine} is not a Box`);
+	}
+
+	const open = existing?.browserUrl ? await access.listPreviews({ machine }, context) : [];
+
+	return open.find((preview) => preview.port === port) ?? (await access.openPreview({ machine, port }, context));
+}
 
 /** ForwardId for a port: `p<port>` (lowercase letters and digits, <=24 chars). */
 export function forwardIdForPort(port: number): ForwardId {
@@ -139,14 +160,14 @@ export function cubicleForwardsCarrier(access: CubicleAccessRef): ForwardCarrier
 				});
 			}
 
-			const created = await access.openPreview({ machine: machine as CubicleBoxId, port: request.port }, context);
 			const key = metaKey(machine, request.port);
 			const existing = metadata.get(key);
+			const created = await previewFor(access, machine, request.port, existing, context);
 			metadata.set(key, {
 				name: request.name ?? existing?.name ?? "",
 				public: request.public ?? existing?.public ?? false,
 				opened: existing?.opened ?? request.opened,
-				browserUrl: created.browserUrl ?? null,
+				browserUrl: created.browserUrl ?? existing?.browserUrl ?? null,
 			});
 			const forward = toForward(machine, created);
 			publish(machine, await read(machine, context));

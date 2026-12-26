@@ -27,7 +27,11 @@ function fakeAccess() {
 			return null;
 		},
 	} as unknown as CubicleAccessRef;
-	return { ref, previews };
+
+	/** Whether `link` still opens: Cubicle accepts only the token of the port's latest open. */
+	const opens = (link: string | null) => [...previews.values()].some(({ browserUrl }) => browserUrl === link);
+
+	return { ref, previews, opens };
 }
 
 describe("cubicleForwardsCarrier", () => {
@@ -88,5 +92,23 @@ describe("cubicleForwardsCarrier", () => {
 
 		await assert.rejects(carrier.open(machine, { port: webPort, public: true, opened }, ctx), /agents can't/);
 		assert.equal(previews.size, 0);
+	});
+
+	it("given port 3000 forwarded and shared publicly, a second forward of port 3000 leaves the shared link opening", async () => {
+		const { ref, opens } = fakeAccess();
+		const carrier = cubicleForwardsCarrier(ref);
+		const machine = ids.thing("box-thing-1", Machine);
+		const person = { kind: "person" as const, person: ids.person("person-1") };
+		const agent = { kind: "agent" as const, session: ids.session("s-1"), conversation: ids.conversation("c-1") };
+		const webPort = 3000;
+
+		const forwarded = await carrier.open(machine, { port: webPort, opened: person }, ctx);
+		const shared = await carrier.setPublic(machine, { forward: forwarded.forward, public: true }, ctx);
+		const again = await carrier.open(machine, { port: webPort, opened: agent }, ctx);
+
+		assert.deepEqual(
+			{ sharedLinkOpens: opens(shared.publicUrl), publicUrl: again.publicUrl },
+			{ sharedLinkOpens: true, publicUrl: "https://p3000.preview.cubicle.sh/?token=tok-3000-1" },
+		);
 	});
 });
