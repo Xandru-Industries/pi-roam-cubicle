@@ -460,6 +460,14 @@ export const ProjectBuild = obj({
 
 export type ProjectBuild = Static<typeof ProjectBuild>;
 
+/** A plain variable every shell and service on the project's Boxes gets (PRD D13); a value holds no line break. */
+export const ProjectVariable = obj({
+	name: str({ max: 128, pattern: "^[A-Za-z_][A-Za-z0-9_]*$" }),
+	value: str({ max: 4096, pattern: "^[^\\n\\r]*$" }),
+});
+
+export type ProjectVariable = Static<typeof ProjectVariable>;
+
 /** How a Box-per-chat project makes its chats' Boxes: the repo and branch they check out, and the Box's settings. */
 export const ProjectSettings = obj({
 	repo: str({ max: 256 }),
@@ -469,6 +477,7 @@ export const ProjectSettings = obj({
 	/** Give each chat its own Box. */
 	perChat: bool(),
 	environment: str({ max: 128 }),
+	variables: arr(ProjectVariable, { max: 100 }),
 	/** The GitHub App installation whose one-hour tokens git uses on the project's Boxes (TDD D12). */
 	githubAppId: str({ max: 32 }),
 	githubInstallation: str({ max: 32 }),
@@ -489,6 +498,7 @@ export const ProjectChange = obj({
 	image: opt(BaseImage),
 	perChat: opt(bool()),
 	environment: opt(str({ max: 128 })),
+	variables: opt(arr(ProjectVariable, { max: 100 })),
 	githubAppId: opt(str({ max: 32 })),
 	githubInstallation: opt(str({ max: 32 })),
 });
