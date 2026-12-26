@@ -1,6 +1,7 @@
 // Worker facet of `cubicle.boxes`:
 // - Registers `CubicleBox` in the harness (`thingHarness`) and provides `MachineEnvs` so coding tools,
 //   stdio MCP servers, HTTP fetches, and uploads execute inside the Box over SSH + `pi-env`.
+// - Moves each chat of a Box-per-chat project onto its own Box before its agent acts (`worker/chat-box.ts`).
 // - Exposes `thingTools` so agents with Editor can create, start, pause, refresh, and snapshot Boxes.
 
 import { agentTool, bool, contribute, defineFacet, int, obj, opt, str, Workspace } from "@earendil-works/pi-roam/v1";
@@ -34,6 +35,7 @@ import {
 } from "./contract.ts";
 import { CubicleTargets } from "./own.ts";
 import { boxesPlugin } from "./plugin.ts";
+import { chatBoxPart } from "./worker/chat-box.ts";
 import { BoxConnections } from "./worker/host-connections.ts";
 
 const BOX_FROM = `\`box\` from ${agentTool(Workspace.name, "things")} or a create/attach answer`;
@@ -53,6 +55,7 @@ const PREVIEW_INSTRUCTIONS =
 export default defineFacet((host, self) => {
 	thingHarness(self, CubicleBox);
 	thingHarness(self, CubiclePreview);
+	chatBoxPart(host);
 
 	thingTools(self, CubicleBox, {
 		description: "Cubicle Boxes: create, attach, start, pause, refresh, and snapshot cloud Linux VMs.",

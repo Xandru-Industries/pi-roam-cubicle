@@ -22,6 +22,10 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 2. Reload the page, then restart the Pi. Every value, the switch included, is as you left it.
 3. As a person with Viewer in that place, open the same Settings. The values show with no fields, and the switch doesn't turn.
 
+## Slice 8: the first message lands the chat on its Box
+
+1. In a place whose Box-per-chat project has **Give each chat its own Box** on and a ready snapshot of `octocat/Hello-World` (slice 6), start a new chat and ask it to run `hostname && pwd`. The answer is the new Box's name and `/home/cubicle/repo`, **Global → Cubicle** lists that Box, and the Pi has no new folder. After a second message, Cubicle still lists one Box for the chat.
+
 ## Slice 6.3: setup runs in its own unit, and a restart re-attaches
 
 1. On a Pi signed in with **Connect Cubicle**, point a project at a repo whose `.agents/setup` is `echo run >> /home/cubicle/setup-runs; sleep 90`, and choose **Build**. The page reads **Cloning and running .agents/setup…**.
