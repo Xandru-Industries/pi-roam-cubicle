@@ -66,7 +66,7 @@ import { desktopSocket } from "./desktop.ts";
 import { checkProxyEnvironment, describeEnvironment, readEnvironments } from "./environments.ts";
 import { wakeGate } from "./gate.ts";
 import { idleClocks, idleWindows, toolLeaseMs } from "./leases.ts";
-import { pauseIdle } from "./loop.ts";
+import { pauseIdle, sweepEveryMs } from "./loop.ts";
 import {
 	type Approval,
 	beginApproval,
@@ -82,7 +82,7 @@ import {
 } from "./managed.ts";
 import { problemOf } from "./problems.ts";
 import { projectError, publishProject } from "./projects.ts";
-import { sshRunner } from "./runner.ts";
+import { type BoxRunner, sshRunner } from "./runner.ts";
 import { type SshLaunch, sshLaunch } from "./ssh.ts";
 import { CubicleStore, emptyAccount, type StoredAccount, type StoredBox } from "./store.ts";
 
@@ -263,6 +263,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 		const gate = wakeGate();
 		const clocks = idleClocks(idleWindows());
 		const pauseRefusals = new Map<string, number>();
+		let sweptAt = Number.NEGATIVE_INFINITY;
 		const madeRecords = (ctx: Ctx): MadeRecords => ({
 			get: (key) => store.made.get(key, ctx),
 			set: async (key, made) => {
@@ -1039,18 +1040,17 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 					}
 				};
 
+				const sweep = Date.now() - sweptAt >= sweepEveryMs;
+
+				if (sweep) {
+					sweptAt = Date.now();
+				}
+
 				const records = madeRecords(ctx);
-				const tick = {
-					installId,
-					clocks,
-					gate,
-					records,
-					saw,
-					pausing,
-					refusals: pauseRefusals,
-					signal: ctx.abortSignal,
-				};
-				await withRunner(undefined, (runner, client) => pauseIdle({ ...tick, client, runner }), ctx);
+				const tick = { installId, clocks, gate, records, saw, pausing, refusals: pauseRefusals };
+				const pause = (runner: BoxRunner, client: CubicleClient) =>
+					pauseIdle({ ...tick, sweep, client, runner, signal: ctx.abortSignal });
+				await withRunner(undefined, pause, ctx);
 				return null;
 			},
 

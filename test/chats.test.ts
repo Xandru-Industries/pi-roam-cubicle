@@ -373,3 +373,29 @@ test("given the chat's Box thing deleted with the chat, its Box is paused, and i
 		{ state: "paused", boxId: fake.made[0]?.id, sameDeletionTime: true },
 	);
 });
+
+test("given the chat's paused Box last used 8 days ago, the server's first tick deletes it, and the next message makes one under the second key", async () => {
+	const { fake, chat, root, sendMessage, madeRecord } = await chatInProject({
+		environmentsAtCubicle: [projectEnvironment],
+	});
+
+	await sendMessage();
+	const firstKey = `chat-${chat.session}-1`;
+	const record = await madeRecord(firstKey);
+	const [chatBox] = fake.made;
+	assert.ok(record && chatBox);
+	chatBox.state = "paused";
+	const eightDaysMs = 8 * 24 * 60 * 60_000;
+	const lastUsedAt = new Date(Date.now() - eightDaysMs).toISOString();
+	await root(async (c) =>
+		(await c.get(CubicleStore, {})).setMade({ key: firstKey, made: { ...record, lastUsedAt } }, c),
+	);
+
+	await root(async (c) => (await c.get(CubicleAccess, {})).pauseIdle({}, c));
+	await sendMessage();
+
+	assert.deepEqual(
+		fake.boxes.map((box) => box.labels?.["pi-roam-key"]),
+		[`chat-${chat.session}-2`],
+	);
+});

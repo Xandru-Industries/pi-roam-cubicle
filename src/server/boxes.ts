@@ -1,4 +1,5 @@
-// The one way the plugin makes a Box (TDD D5): safe to repeat under one make key, and a failed make leaves no Box.
+// The one way the plugin makes a Box (TDD D5): safe to repeat under one make key, and a failed make leaves no Box. The
+// sweep deletes a made Box only once its label and the plugin's record agree (TDD D6).
 
 import type { BoxInfo } from "@cubicle-hq/sdk";
 import type { ProjectSettings } from "../contract.ts";
@@ -56,6 +57,28 @@ export async function make({ client, records, record, spec, signal }: Make): Pro
 		await records.retire(key);
 		throw error;
 	}
+}
+
+/**
+ * Deletes `box` if its `pi-roam-made` label names this Pi (`installId`) and the record under its make key names it:
+ * once a chat is deleted, only the record proves the plugin made the Box (R2.33). Keeps the record, emptied like a
+ * failed make's, so the chat's next make takes its next key. Answers whether it deleted.
+ */
+export async function deleteMade(
+	{ client, records, installId }: Pick<Make, "client" | "records"> & { installId: string },
+	box: BoxInfo,
+	signal?: AbortSignal,
+) {
+	const key = box.labels["pi-roam-key"];
+	const record = key ? await records.get(key) : undefined;
+
+	if (!key || box.labels["pi-roam-made"] !== installId || record?.boxId !== box.id) {
+		return false;
+	}
+
+	await client.boxes.delete(box.id, { signal });
+	await records.set(key, { ...record, boxId: "", org: "", thing: "" });
+	return true;
 }
 
 /** The Box carrying all of `labels`, unless Cubicle is deleting it. */
