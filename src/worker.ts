@@ -9,6 +9,7 @@
 import {
 	agentTool,
 	arr,
+	BACKGROUND_CONTEXT,
 	bool,
 	contribute,
 	defineFacet,
@@ -26,10 +27,8 @@ import {
 	chord,
 	connectionFetch,
 	openProcess,
-	piEnvDaemons,
 	RemoteExecutionEnv,
 	remoteUploadsDir,
-	sshConnection,
 	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
 import { MachineEnvs } from "@earendil-works/pi-roam/v1/worker/environments";
@@ -123,8 +122,12 @@ export default defineFacet((host, self) => {
 							async (ctx) => (await ctx.get(CubicleTargets, { workspace, machine })).target(ctx),
 							context,
 						),
-					sshConnection,
-					piEnvDaemons,
+					drop: async (machine, workspace, ticket) => {
+						await runtime.value.host.root(
+							async (ctx) => (await ctx.get(CubicleTargets, { workspace, machine })).drop({ ticket }, ctx),
+							BACKGROUND_CONTEXT,
+						);
+					},
 					RemoteExecutionEnv,
 					openProcess,
 					connectionFetch,
