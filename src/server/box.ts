@@ -10,7 +10,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server/environments";
 import { CubicleBox } from "../contract.ts";
 import { CubicleAccess } from "./access.ts";
-import { cubicleApi, resize } from "./api.ts";
+import { cubicleApi, resize, snapshotOf, snapshotQuota } from "./api.ts";
 import { unmade } from "./boxes.ts";
 import { listeningPorts } from "./listening-ports.ts";
 import { deleteAfter } from "./loop.ts";
@@ -182,6 +182,22 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 					const boxId = await woken(ctx);
 
 					return api.withRunner(ctx, (runner) => serviceLogs(runner, boxId, name));
+				},
+				snapshots: (_args, ctx) => api.withCubicle(ctx, (client, account) => snapshotQuota(client, account.org)),
+				restore: async ({ snapshot }, ctx) => {
+					await access.restoreBox({ machine: thing, snapshot }, ctx);
+					await reconnectMachine(thing, ctx);
+
+					return null;
+				},
+				deleteSnapshot: async ({ snapshot }, ctx) => {
+					const boxId = await boxIdOf(ctx);
+					await api.withCubicle(ctx, async (client) => {
+						await snapshotOf(client, boxId, snapshot);
+						await client.snapshots.delete(snapshot, { signal: ctx.abortSignal });
+					});
+
+					return null;
 				},
 			};
 		},

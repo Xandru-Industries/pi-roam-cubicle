@@ -239,9 +239,9 @@ test("given 3 slots held by two project snapshots and one taken from a Box, the 
 	assert.deepEqual(await snapshotQuota(client, org), {
 		max: orgSnapshotLimit,
 		holders: [
-			{ id: "snapshot-this", name: "pi-roam-project-a", box: "", project: true },
-			{ id: "snapshot-other", name: "pi-roam-project-b", box: "", project: true },
-			{ id: "snapshot-mine", name: "before-change", box: "workbench", project: false },
+			{ id: "snapshot-this", name: "pi-roam-project-a", box: "", boxId: "", project: true },
+			{ id: "snapshot-other", name: "pi-roam-project-b", box: "", boxId: "", project: true },
+			{ id: "snapshot-mine", name: "before-change", box: "workbench", boxId: workbench.id, project: false },
 		],
 	});
 });

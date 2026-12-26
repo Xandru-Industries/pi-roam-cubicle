@@ -48,6 +48,7 @@ export const messages = boxesPlugin.messages({
 		browser: "Browser",
 		tickManage: "Manage Cubicle connection",
 		tickEdit: "Manage Box",
+		tickSnapshots: "Restore and delete this Box's snapshots",
 		tickPreviewRead: "View live preview",
 		tickPreviewEdit: "Navigate live preview",
 		projectTitle: "Box-per-chat project",

@@ -518,6 +518,34 @@ test("given the chat's Box thing deleted with the chat, its Box is paused, and i
 	);
 });
 
+test("given snapshots of the chat's Box and of another Box, its page restores and deletes its own and refuses the other's", async () => {
+	const { fake, chat, sendMessage, madeRecord, asOwner } = await chatInProject({
+		environmentsAtCubicle: [projectEnvironment],
+	});
+
+	await sendMessage();
+	const chatBox = { id: fake.made[0]?.id ?? "", name: "chat-box" };
+	const beforeChange = { id: "snapshot-before-change", name: "before-change", includeMemory: true, box: chatBox };
+	const afterChange = { ...beforeChange, id: "snapshot-after-change", name: "after-change" };
+	const workbench = { id: "44444444-4444-4444-8444-444444444444", name: "workbench" };
+	const workbenchBackup = { id: "snapshot-of-workbench", name: "backup", includeMemory: false, box: workbench };
+	fake.snapshots.push(beforeChange, afterChange, workbenchBackup);
+	const thing = ids.thing((await madeRecord(`chat-${chat.session}-1`))?.thing ?? "", CubicleBox);
+	const boxPage = async (c: Ctx) => await c.get(CubicleBox.contract, { workspace: chat.session, thing });
+
+	await asOwner(async (c) => (await boxPage(c)).restore?.({ snapshot: beforeChange.id }, c));
+	await asOwner(async (c) => (await boxPage(c)).deleteSnapshot?.({ snapshot: afterChange.id }, c));
+	const deleteOthers = asOwner(async (c) => (await boxPage(c)).deleteSnapshot?.({ snapshot: workbenchBackup.id }, c));
+
+	await assert.rejects(deleteOthers, {
+		message: "cubicle: snapshot snapshot-of-workbench wasn't taken from this Box",
+	});
+	assert.deepEqual(
+		{ restored: fake.restores, left: fake.snapshots.map(({ id }) => id) },
+		{ restored: [beforeChange.id], left: [beforeChange.id, workbenchBackup.id] },
+	);
+});
+
 test("given the chat's Box deleted from its page, Cubicle and Pi Roam hold neither it nor its machine, and the next message makes one under the second key", async () => {
 	const { fake, chat, project, root, sendMessage, madeRecord, asOwner } = await chatInProject({
 		environmentsAtCubicle: [projectEnvironment],

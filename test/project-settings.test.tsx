@@ -227,9 +227,9 @@ it("given all 3 slots held, the quota line says 3 of 3 with no free slot, and na
 	const quota: SnapshotQuota = {
 		max: 3,
 		holders: [
-			{ id: thisProjects, name: "pi-roam-project-a", box: "", project: true },
-			{ id: "snapshot-other", name: "pi-roam-project-b", box: "", project: true },
-			{ id: "snapshot-mine", name: "before-change", box: "workbench", project: false },
+			{ id: thisProjects, name: "pi-roam-project-a", box: "", boxId: "", project: true },
+			{ id: "snapshot-other", name: "pi-roam-project-b", box: "", boxId: "", project: true },
+			{ id: "snapshot-mine", name: "before-change", box: "workbench", boxId: "workbench-id", project: false },
 		],
 	};
 
