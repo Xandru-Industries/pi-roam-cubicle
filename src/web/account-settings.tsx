@@ -2,7 +2,18 @@
 // lets Admins configure the Cubicle API key (stored in `pi.secrets`), org,
 // SSH identity file, default Box size/base image, and inspect/clear the pinned SSH Gateway host key.
 
-import { Button, CopyButton, Field, IconButton, Input, Modal, Stack, Switch, Text } from "@earendil-works/elanor-react";
+import {
+	Button,
+	CopyButton,
+	Field,
+	IconButton,
+	Input,
+	Modal,
+	Notice,
+	Stack,
+	Switch,
+	Text,
+} from "@earendil-works/elanor-react";
 import {
 	CheckIcon,
 	CloudSyncIcon,
@@ -62,6 +73,8 @@ export function AccountSettings({ held, readOnly }: ThingSettingsProps<typeof Cu
 	const gatewayFingerprint = useWatch(manage?.gatewayFingerprint);
 	const problem = useWatch(manage?.problem);
 	const problemText = problem ? messageText(problem.message) : undefined;
+	// checkConnection sets this problem when the grant lacks Box deletion; the connection still works.
+	const needsReconnect = problem?.message.key === "reconnectForPermissions";
 
 	const connection = useAction(manage);
 	const secretAccess = useAction(manage);
@@ -198,8 +211,13 @@ export function AccountSettings({ held, readOnly }: ThingSettingsProps<typeof Cu
 		});
 	};
 
+	const onConnect = () => {
+		setSaved(false);
+		void connection.run(async (ctx) => setApproval(await manage.beginConnect({ allowEnvironments: true }, ctx)));
+	};
+
 	const customController = controllerUrl && controllerUrl !== PROD_API_URL ? controllerUrl : undefined;
-	const failed = configured && (health.error || listing.error || problemText);
+	const failed = configured && (health.error || listing.error || (!needsReconnect && problemText));
 	const controls = (
 		<div className={styles.connectionHeader}>
 			<Status
@@ -222,12 +240,7 @@ export function AccountSettings({ held, readOnly }: ThingSettingsProps<typeof Cu
 							hierarchy={configured ? "tertiary" : "primary"}
 							iconStart={configured ? <CloudSyncIcon /> : <LinkIcon />}
 							disabled={busy}
-							onClick={() => {
-								setSaved(false);
-								connection.run(async (ctx) =>
-									setApproval(await manage.beginConnect({ allowDelete: false, allowEnvironments: true }, ctx)),
-								);
-							}}
+							onClick={onConnect}
 						>
 							{t(configured ? "renew" : "connect")}
 						</Button>
@@ -290,12 +303,25 @@ export function AccountSettings({ held, readOnly }: ThingSettingsProps<typeof Cu
 						</div>
 					</>
 				) : null}
+				{active && needsReconnect && (
+					<Notice.Root semantic="warning" live={false}>
+						<Notice.Icon />
+						<Notice.Title>{problemText}</Notice.Title>
+						{!readOnly && (
+							<Notice.Actions>
+								<Notice.Action disabled={busy} onClick={onConnect}>
+									{t("reconnect")}
+								</Notice.Action>
+							</Notice.Actions>
+						)}
+					</Notice.Root>
+				)}
 				{active && <ErrorLine text={health.error} />}
 				<ErrorLine text={connection.error} />
 				<ErrorLine text={disconnecting.error} />
 				<ErrorLine
 					text={
-						!listing.error && !health.error && problemText
+						!listing.error && !health.error && !needsReconnect && problemText
 							? problem?.details
 								? `${problemText} (${problem.details})`
 								: problemText

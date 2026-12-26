@@ -335,13 +335,12 @@ describe("AccountSettings", () => {
 		await waitFor(() => assert.ok(disconnected));
 	});
 
-	it("shows a short approval code, polls while pending without requesting deletion", async () => {
+	it("shows a short approval code and polls while pending", async () => {
 		let polls = 0;
 		const manage = {
 			controllerUrl: constant("https://controller.example.com"),
 			configured: constant(false),
-			beginConnect: async (args: { allowDelete: boolean; allowEnvironments: boolean }) => {
-				assert.equal(args.allowDelete, false);
+			beginConnect: async (args: { allowEnvironments: boolean }) => {
 				assert.equal(args.allowEnvironments, true);
 				return { userCode: "ABCD-1234", url: "https://example.test/approve", interval: 100 };
 			},

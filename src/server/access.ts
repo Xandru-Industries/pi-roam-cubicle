@@ -66,6 +66,7 @@ import {
 	beginApproval,
 	gatewayFor,
 	identityPath,
+	missingPermissionsProblem,
 	pollApproval,
 	provision,
 	removeFiles,
@@ -489,7 +490,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 						},
 						ctx,
 					);
-					const attempt = await beginApproval(controllerUrl.value, false, false, ctx.abortSignal, true);
+					const attempt = await beginApproval(controllerUrl.value, false, ctx.abortSignal, true);
 					pending.set(account, attempt);
 					return { userCode: attempt.userCode, url: attempt.verificationUriComplete, interval: attempt.interval };
 				}),
@@ -530,7 +531,6 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 					if (current.apiKeyToken && !current.managed) throw new Error("Disconnect the manual account first.");
 					const attempt = await beginApproval(
 						controllerUrl.value,
-						args.allowDelete,
 						args.allowEnvironments ?? false,
 						ctx.abortSignal,
 					);
@@ -579,22 +579,27 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				}),
 			checkConnection: ({ account }, ctx) =>
 				exclusive(async () => {
-					await withClient(
+					const problem = await withClient(
 						account,
 						async (client, current) => {
 							const identity = current.managed;
 							if (!identity) {
 								await client.me();
-								return;
+
+								return null;
 							}
 							const gateway = await gatewayFor(client, identity.connectionId, current.org);
 							await checkGateway(gateway);
 							await verifyIdentity(dataDir(), client, identity);
 							await cleanupPrevious(account, current, client, ctx);
+
+							// The account page shows this problem as the Reconnect banner.
+							return missingPermissionsProblem(gateway.missing);
 						},
 						ctx,
 					);
-					await setAccountProblem(account, null, ctx);
+
+					await setAccountProblem(account, problem, ctx);
 					return null;
 				}),
 			rotateKey: ({ account }, ctx) =>
@@ -846,7 +851,17 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 						},
 						ctx,
 					);
-					await setAccountProblem(accountId, null, ctx);
+
+					// A list that works says nothing about the grant, so it keeps checkConnection's Reconnect problem.
+					await accountProblems.change(
+						accountId,
+						(draft) => {
+							if (draft.problem?.message.key !== "reconnectForPermissions") {
+								draft.problem = null;
+							}
+						},
+						ctx,
+					);
 					return rows;
 				} catch (error) {
 					await setAccountProblem(accountId, problemOf(error), ctx);
