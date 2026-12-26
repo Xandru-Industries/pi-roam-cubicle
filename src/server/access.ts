@@ -64,6 +64,7 @@ import type { CubicleClient, CubicleClientFactory } from "./client.ts";
 import { desktopSocket } from "./desktop.ts";
 import { checkProxyEnvironment, describeEnvironment, readEnvironments } from "./environments.ts";
 import { wakeGate } from "./gate.ts";
+import { idleClocks, idleWindows } from "./leases.ts";
 import {
 	type Approval,
 	beginApproval,
@@ -157,6 +158,8 @@ export const CubicleAccess = boxesPlugin.local("access", {
 		refreshBox: method(obj({ machine: CubicleBoxId }), nul()),
 		/** Starts a Box and waits until running. */
 		startBox: method(obj({ machine: CubicleBoxId }), nul()),
+		/** The agent just used the Box (TDD D7). */
+		used: method(obj({ machine: CubicleBoxId }), nul()),
 		/** Pauses a Box. */
 		pauseBox: method(obj({ machine: CubicleBoxId, includeMemory: opt(bool()) }), nul()),
 		/** Takes a snapshot of a Box. */
@@ -252,6 +255,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 		const pending = new Map<CubicleAccountId, Approval>();
 		const machines = new Set<CubicleBoxId>();
 		const gate = wakeGate();
+		const clocks = idleClocks(idleWindows());
 		async function resetConnections(ctx: Ctx<PiRoamPrincipal>) {
 			await Promise.all([...machines].map((machine) => reconnectMachine(machine, ctx)));
 		}
@@ -977,6 +981,10 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				return null;
 			},
 
+			used: async ({ machine }, ctx) => {
+				clocks.agentWorked((await readBox(machine, ctx)).boxId);
+				return null;
+			},
 			pauseBox: async ({ machine, includeMemory }, ctx) => {
 				const box = await readBox(machine, ctx);
 				gate.paused(box.boxId);

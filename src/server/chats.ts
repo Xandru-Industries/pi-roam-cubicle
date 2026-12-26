@@ -131,6 +131,8 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 					const run = async () => {
 						try {
 							const at = await ensure(ctx);
+							// Each request is the agent's work.
+							await access.used({ machine: at.machine }, ctx);
 							await setStep({ step: "moving" }, ctx);
 
 							return at;
