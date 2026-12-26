@@ -52,10 +52,10 @@ type FakeOptions = {
 	pausesRefusedAsStarting?: number;
 	/** How long a pause takes before the Box reads paused; at once by default. */
 	pauseMs?: number;
+	/** What a command prints; nothing by default. */
+	stdoutOf?: (argv: string[]) => string;
 	/** Runs each command on this machine, ending it as timed out after its `timeoutSeconds`. */
 	runCommands?: boolean;
-	/** What each command prints, by its argv; "" when it isn't given. */
-	stdoutOf?: (argv: string[]) => string;
 };
 
 /** The plugin's made records in a map, by make key, as the store keeps them. */
