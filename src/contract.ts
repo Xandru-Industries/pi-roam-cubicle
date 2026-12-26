@@ -230,6 +230,8 @@ export const CubicleBoxInput = union([
 		pauseOnIdleSeconds: opt(int({ min: 60 })),
 		environment: opt(str({ max: 128 })),
 		proxyOnly: opt(bool()),
+		/** An agent's tool call: making again from the same call gives the same Box. */
+		call: opt(str({ min: 1, max: 128 })),
 	}),
 	obj({
 		mode: lit("attach"),

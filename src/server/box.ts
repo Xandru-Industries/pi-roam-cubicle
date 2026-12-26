@@ -219,9 +219,10 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 				},
 			};
 		},
-		making: async ({ thing, input }, ctx) => {
+		making: async ({ thing, input, by }, ctx) => {
 			const access = await ctx.get(CubicleAccess, {});
-			await access.makeBox({ machine: thing, input }, ctx);
+			const agent = by.kind === "agent" ? by.session : "";
+			await access.makeBox({ machine: thing, input, agent }, ctx);
 		},
 		deleted: async (thing, ctx) => {
 			await machineGone(thing, ctx);
