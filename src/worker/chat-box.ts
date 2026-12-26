@@ -21,7 +21,7 @@ export function refusal({ at, location }: { at: ChatBoxStep | undefined; locatio
 	}
 
 	if (at.step !== "ready") {
-		return `This chat's Box isn't ready: ${at.step} failed (${at.reason}). Nothing ran. Sending another message tries again.`;
+		return `This chat's Box isn't ready: ${at.step} failed (${at.reason}). Nothing ran. The person can press Try again.`;
 	}
 
 	if (location?.machine !== at.machine) {

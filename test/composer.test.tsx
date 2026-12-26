@@ -16,8 +16,8 @@ import { Components, ComputerIcon, componentOf } from "@earendil-works/pi-roam/v
 import { SessionLocation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { ComposerFooterView } from "@earendil-works/pi-roam/v1/web/transcript";
 import { waitFor } from "@testing-library/dom";
-import { CubicleBox } from "../src/contract.ts";
-import { type ChatStep, CubicleChatBox } from "../src/own.ts";
+import { CubicleBox, type CubicleBoxId } from "../src/contract.ts";
+import { type ChatStep, CubicleChatBox, CubicleChats } from "../src/own.ts";
 import boxesWeb from "../src/web.tsx";
 
 function unexpected(): never {
@@ -147,12 +147,24 @@ it("shows the remote Cubicle name and keeps the location picker when the chat mo
 	}
 });
 
-it("given a chat whose Box is being made, the composer shows each step, then the failure with its reason", async () => {
+type ComposerOffItsBox = {
+	chatStep: StandInValue<ChatStep>;
+	agentTicks: string[];
+	moveLocation?: <T>(args: T) => Promise<null>;
+	/** The chat's `CubicleChats`, which Try again calls. */
+	chats?: { ensure: () => Promise<{ machine: CubicleBoxId; folder: string }>; moved: () => Promise<null> };
+};
+
+/** The composer of a chat on This device whose Box is at `chatStep`, for a person with `agentTicks` on its agent. */
+async function composerOffItsBox({
+	chatStep,
+	agentTicks,
+	moveLocation = unexpected,
+	chats = { ensure: unexpected, moved: unexpected },
+}: ComposerOffItsBox) {
 	const session = ids.session("chat");
 	const thisDevice = { machine: ids.thing("this-device", Machine), folder: ids.folder("/home/me/project") };
 
-	const project = ids.thing("project");
-	const chatStep = standInValue<ChatStep>({ ...noStep, step: "making", project });
 	const page = await pageStandIns(
 		{
 			tree: {
@@ -164,7 +176,7 @@ it("given a chat whose Box is being made, the composer shows each step, then the
 						workspace: session,
 						kind: ids.kind("pi.sessions.session"),
 						name: "Chat",
-						things: [{ thing: ids.thing("agent"), kind: AgentKind.name, name: "Agent", ticks: ["read"] }],
+						things: [{ thing: ids.thing("agent"), kind: AgentKind.name, name: "Agent", ticks: agentTicks }],
 					},
 				],
 			},
@@ -178,7 +190,7 @@ it("given a chat whose Box is being made, the composer shows each step, then the
 					archivedSubagents: constant({ rows: [], moreAfter: false }),
 					model: constant(null),
 					setModel: unexpected,
-					moveLocation: unexpected,
+					moveLocation,
 					setCompaction: unexpected,
 					setMain: unexpected,
 					addAgent: unexpected,
@@ -186,6 +198,7 @@ it("given a chat whose Box is being made, the composer shows each step, then the
 					archiveAgent: unexpected,
 				})),
 				chatBoxAt({ step: chatStep }),
+				{ serve: (host) => host.serve(CubicleChats, () => chats, { admit: () => constant(allow({})) }) },
 			],
 			builtIns: ["things", "transcript", "mentions", "preferences"],
 			facets: [{ name: "cubicle.boxes", facet: boxesWeb }],
@@ -193,15 +206,25 @@ it("given a chat whose Box is being made, the composer shows each step, then the
 		},
 		context,
 	);
+
+	page.render(
+		<ComposerFooterView
+			BuiltIn={({ location }) => <>{location}</>}
+			pickers="Model"
+			figures="Cost"
+			location={<SessionLocation session={session} look="icon" />}
+		/>,
+	);
+
+	return page;
+}
+
+it("given a chat whose Box is being made, the composer shows each step, then the failure with its reason", async () => {
+	const project = ids.thing("project");
+	const chatStep = standInValue<ChatStep>({ ...noStep, step: "making", project });
+	const page = await composerOffItsBox({ chatStep, agentTicks: ["read"] });
+
 	try {
-		page.render(
-			<ComposerFooterView
-				BuiltIn={({ location }) => <>{location}</>}
-				pickers="Model"
-				figures="Cost"
-				location={<SessionLocation session={session} look="icon" />}
-			/>,
-		);
 		const badge = () => document.querySelector("[data-cubicle-step]");
 		await waitFor(() => assert.equal(badge()?.textContent, "Making this chat's Box…"));
 
@@ -212,6 +235,51 @@ it("given a chat whose Box is being made, the composer shows each step, then the
 		chatStep.set({ ...noStep, step: "failed", project, reason: makeFailure });
 		await waitFor(() => assert.equal(badge()?.textContent, "The chat's Box failed"));
 		assert.equal(badge()?.querySelector("bdi")?.title, makeFailure);
+		assert.equal(page.screen.queryByRole("button", { name: "Try again" }), null);
+	} finally {
+		await page.close(context);
+	}
+});
+
+it("given a failed Box and a person who may move the chat, Try again ensures the Box, moves the chat there, then reports the move", async () => {
+	const chatStep = standInValue<ChatStep>({
+		step: "failed",
+		project: ids.thing("project"),
+		reason: "environment not found",
+	});
+
+	const chatBoxLocation = { machine: ids.thing("chat-box", CubicleBox), folder: "/home/cubicle/repo" };
+	const calls: string[] = [];
+	const moves: unknown[] = [];
+
+	const page = await composerOffItsBox({
+		chatStep,
+		agentTicks: ["read", "configure"],
+		moveLocation: async (args) => {
+			calls.push("moveLocation");
+			moves.push(args);
+
+			return null;
+		},
+		chats: {
+			ensure: async () => {
+				calls.push("ensure");
+
+				return chatBoxLocation;
+			},
+			moved: async () => {
+				calls.push("moved");
+
+				return null;
+			},
+		},
+	});
+
+	try {
+		await page.user.click(await page.screen.findByRole("button", { name: "Try again" }));
+
+		await waitFor(() => assert.deepEqual(calls, ["ensure", "moveLocation", "moved"]));
+		assert.deepEqual(moves, [{ conversation: ROOT_MAIN, location: chatBoxLocation }]);
 	} finally {
 		await page.close(context);
 	}
