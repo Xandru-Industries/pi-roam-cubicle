@@ -36,6 +36,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import { reconnectMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
+import { BoxSecrets } from "../contract.server.ts";
 import {
 	ApprovalLink,
 	AwakeHolder,
@@ -86,7 +87,7 @@ import {
 	unregister,
 	verifyIdentity,
 } from "./managed.ts";
-import { writeVariables } from "./on-box.ts";
+import { clearSecrets, writeSecrets, writeVariables } from "./on-box.ts";
 import { problemOf } from "./problems.ts";
 import { projectError, publishProject } from "./projects.ts";
 import { type BoxRunner, sshRunner } from "./runner.ts";
@@ -266,6 +267,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 	});
 	host.serve(CubicleAccess, (_params, self) => {
 		const sources = self.registry(ProxySources);
+		const boxSecrets = self.registry(BoxSecrets);
 		const runtime = self.registry(ServerRuntime);
 		const store = self.get(CubicleStore, {});
 		const secrets = self.get(Secrets, {});
@@ -359,6 +361,14 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			return sshRunner({ gate, client, targetOf, launch: hooks.ssh ?? sshLaunch });
 		});
 
+		/** Hands Box `boxId` of `machine` each plugin's secrets for its service, unless `onlyIfMissing` and it has them. */
+		async function handSecrets(runner: BoxRunner, machine: CubicleBoxId, boxId: string, onlyIfMissing = false) {
+			for (const secret of boxSecrets.value.values()) {
+				const values = await secret.values({ box: machine, boxId });
+				await writeSecrets(runner, boxId, { service: secret.service, values, onlyIfMissing });
+			}
+		}
+
 		/** How to make `machine`'s Box under `key` from `project`'s snapshot, with its variables, git token and previews. */
 		async function fromProject(
 			made: {
@@ -394,6 +404,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				}
 
 				await handProjectToken(hand, boxId, ctx);
+				await handSecrets(runner, machine, boxId);
 				await openServicePreviews(runner, client, boxId);
 			};
 
@@ -1222,7 +1233,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				const tick = { installId, clocks, gate, records, saw, pausing, refusals: pauseRefusals };
 
 				const pause = (runner: BoxRunner, client: CubicleClient) => {
-					const hand = async ({ project }: StoredMade, boxId: string) => {
+					const hand = async ({ project, thing }: StoredMade, boxId: string) => {
 						if (!project || !fits(CubicleProjectId, project)) {
 							return;
 						}
@@ -1231,6 +1242,11 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 
 						if (settings) {
 							await handProjectToken({ runner, secrets, thing: project, project: settings }, boxId, ctx);
+						}
+
+						// A boot empties /run, so a Box seen coming back gets its secrets again.
+						if (fits(CubicleBoxId, thing)) {
+							await handSecrets(runner, thing, boxId, true);
 						}
 					};
 
@@ -1280,7 +1296,13 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 
 			snapshotBox: async ({ machine, name, includeMemory }, ctx) => {
 				const box = await readBox(machine, ctx);
+				// A running Box's snapshot keeps its memory unless told not to, so other plugins' secrets leave first (R2.15).
+				const keepsSecrets = boxSecrets.value.size > 0 && includeMemory !== false && box.boxState === "running";
 				try {
+					if (keepsSecrets) {
+						await withRunner(undefined, (runner) => clearSecrets(runner, box.boxId), ctx);
+					}
+
 					const snap = await withClient(
 						undefined,
 						(client) =>
@@ -1295,6 +1317,10 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 				} catch (error) {
 					await setBoxProblem(machine, problemOf(error), ctx);
 					throw error;
+				} finally {
+					if (keepsSecrets) {
+						await withRunner(undefined, (runner) => handSecrets(runner, machine, box.boxId), ctx);
+					}
 				}
 			},
 

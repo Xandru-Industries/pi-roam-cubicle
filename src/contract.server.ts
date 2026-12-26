@@ -1,7 +1,7 @@
 // The Cubicle Boxes plugin's API for other plugins' server code (TDD D14): `CubicleBoxHooks` wakes a Box as an agent's
 // use would, waits until the caller's own readiness check passes, and holds a Box awake with a lease; `BoxReadiness` is
-// where a plugin registers that check. `BoxServices` runs a plugin's services on chat Boxes. Hook names avoid the five
-// names Pi Roam reserves: then, release, granted, state and retry (R2.11).
+// where a plugin registers that check. `BoxServices` and `BoxSecrets` run a plugin's services on chat Boxes with secrets
+// kept in tmpfs. Hook names avoid the five names Pi Roam reserves: then, release, granted, state and retry (R2.11).
 
 import { int, method, nul, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
 import { CubicleBoxId } from "./contract.ts";
@@ -35,6 +35,20 @@ export type PluginServices = readonly { plugin: string; services: readonly BoxSe
 
 /** Services other plugins' server facets contribute; each project build installs them, and they start at each boot. */
 export const BoxServices = boxesPlugin.registry<readonly BoxService[], PluginServices>("box-services", { version: 1 });
+
+/**
+ * Secrets for service `service`, as environment variables by name. A Box gets them in tmpfs when it's made, after each
+ * boot, and again after each memory snapshot, which they leave beforehand; the service restarts each time to read them.
+ */
+export type BoxSecret = {
+	service: string;
+	values(box: Pick<BoxView, "box" | "boxId">): Promise<Record<string, string>>;
+};
+
+/** Secrets other plugins' server facets contribute for their services; the first for a service wins. */
+export const BoxSecrets = boxesPlugin.registry<readonly BoxSecret[], ReadonlyMap<string, BoxSecret>>("box-secrets", {
+	version: 1,
+});
 
 /** Box hooks for other plugins' server code; `caller` is the calling plugin's manifest name. */
 export const CubicleBoxHooks = boxesPlugin.local("hooks", {
