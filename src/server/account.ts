@@ -4,6 +4,8 @@ import { callerKeyOf, type FacetHost, type PiRoamPrincipal } from "@earendil-wor
 import { OwnerAccess, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { CubicleAccount } from "../contract.ts";
 import { CubicleAccess, gatewayFingerprintOf } from "./access.ts";
+import { cubicleApi } from "./api.ts";
+import { deleteChatBox, deletedChatBoxes } from "./deleted-chats.ts";
 import { CubicleStore } from "./store.ts";
 
 /** Serves the `CubicleAccount` kind on `host`. */
@@ -16,6 +18,7 @@ export function serveAccount(host: FacetHost<PiRoamPrincipal>): void {
 			};
 			const store = self.get(CubicleStore, {});
 			const access = self.get(CubicleAccess, {});
+			const api = cubicleApi(self);
 			const value = store.accounts.at(thing);
 			const problem = access.accountProblems.at(thing);
 			return {
@@ -51,11 +54,19 @@ export function serveAccount(host: FacetHost<PiRoamPrincipal>): void {
 				defaultBaseImage: () => self.derive([value], ([stored]) => stored.defaultBaseImage),
 				gatewayFingerprint: () => self.derive([value], ([stored]) => gatewayFingerprintOf(stored.gatewayHostKeys)),
 				problem: () => self.derive([problem], ([last]) => last.problem),
+				madeChanges: () => self.derive([store.madeChanges.at("default")], ([changes]) => changes.count),
 				configure: (args, ctx) => access.configureAccount({ account: thing, args }, ctx),
 				disconnect: (_args, ctx) => access.disconnectAccount({ account: thing }, ctx),
 				listEnvironments: (_args, ctx) => access.listEnvironments({ account: thing }, ctx),
 				changeRemoteBox: (args, ctx) => access.changeRemoteBox({ account: thing, args }, ctx),
 				listRemoteBoxes: (_args, ctx) => access.listRemoteBoxes({ account: thing }, ctx),
+				deletedChatBoxes: (_args, ctx) =>
+					api.withCubicle(ctx, (client) => deletedChatBoxes(client, store, ctx), thing),
+				deleteChatBox: async ({ id }, ctx) => {
+					await api.withCubicle(ctx, (client) => deleteChatBox(client, store, id, ctx), thing);
+
+					return null;
+				},
 				clearGatewayTrust: (_args, ctx) => access.clearGatewayTrust({ account: thing }, ctx),
 			};
 		},

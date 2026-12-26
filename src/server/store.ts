@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import {
 	arr,
 	bool,
+	type Ctx,
 	type FacetHost,
 	int,
 	keyed,
@@ -222,6 +223,16 @@ const Made = boxesPlugin.document("made", {
 	checkpointWhen: () => true,
 });
 
+/** How many times the made records changed since the server started, under key "default"; pages watch it to list again. */
+const MadeCount = obj({ count: int() });
+
+const MadeChanges = boxesPlugin.document("made-changes", {
+	schema: MadeCount,
+	version: 1,
+	keyed: true,
+	initial: () => ({ count: 0 }),
+});
+
 /** `installId` names this Pi on the Boxes it makes; "" until `CubicleStore.installId` first reads it. */
 const StoredMeta = obj({ activeAccount: str(), installId: str() });
 
@@ -246,7 +257,7 @@ const Meta = boxesPlugin.document("meta", {
 
 /** Local store contract served on the Pi Roam server. */
 export const CubicleStore = boxesPlugin.local("store", {
-	version: 5,
+	version: 6,
 	params: {},
 	members: {
 		meta: keyed(StoredMeta),
@@ -255,6 +266,7 @@ export const CubicleStore = boxesPlugin.local("store", {
 		previews: keyed(StoredPreview),
 		projects: keyed(ProjectSettings),
 		made: keyed(StoredMade),
+		madeChanges: keyed(MadeCount),
 		installId: method(obj({}), str()),
 		setActiveAccount: method(obj({ account: str() }), nul()),
 		setAccount: method(obj({ thing: CubicleAccountId, account: StoredAccount }), nul()),
@@ -269,8 +281,8 @@ export const CubicleStore = boxesPlugin.local("store", {
 		setBuild: method(obj({ thing: CubicleProjectId, build: ProjectBuild, snapshot: opt(str()) }), nul()),
 		setMade: method(obj({ key: str(), made: StoredMade }), nul()),
 		clearMade: method(obj({ key: str() }), nul()),
-		/** The make keys of the records naming CubicleBox thing `thing`. */
-		madeOf: method(obj({ thing: str() }), arr(str())),
+		/** The make keys of the records naming CubicleBox thing `thing`; without `thing`, every record's. */
+		madeOf: method(obj({ thing: opt(str()) }), arr(str())),
 	},
 });
 
@@ -283,6 +295,17 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const previews = self.document(Previews);
 		const projects = self.document(Projects);
 		const made = self.document(Made);
+		const madeChanges = self.document(MadeChanges);
+
+		const changed = (ctx: Ctx) =>
+			madeChanges.change(
+				"default",
+				(draft) => {
+					draft.count++;
+				},
+				ctx,
+			);
+
 		return {
 			meta,
 			accounts,
@@ -290,6 +313,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			previews,
 			projects,
 			made,
+			madeChanges,
 			installId: (_args, ctx) =>
 				meta.change(
 					"default",
@@ -418,15 +442,25 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			},
 			setMade: async ({ key, made: record }, ctx) => {
 				await made.change(key, (draft) => Object.assign(draft, record), ctx);
+				await changed(ctx);
+
 				return null;
 			},
 			clearMade: async ({ key }, ctx) => {
 				await made.retire(key, ctx);
+				await changed(ctx);
+
 				return null;
 			},
 			madeOf: async ({ thing }, ctx) => {
 				const keys: string[] = [];
-				for await (const key of made.keys(ctx)) if ((await made.get(key, ctx))?.thing === thing) keys.push(key);
+
+				for await (const key of made.keys(ctx)) {
+					if (thing === undefined || (await made.get(key, ctx))?.thing === thing) {
+						keys.push(key);
+					}
+				}
+
 				return keys;
 			},
 		};
