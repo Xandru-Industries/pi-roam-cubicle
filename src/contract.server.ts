@@ -1,7 +1,8 @@
 // The Cubicle Boxes plugin's API for other plugins' server code (TDD D14): `CubicleBoxHooks` wakes a Box as an agent's
 // use would, waits until the caller's own readiness check passes, and holds a Box awake with a lease; `BoxReadiness` is
 // where a plugin registers that check. `BoxServices` and `BoxSecrets` run a plugin's services on chat Boxes with secrets
-// kept in tmpfs. Hook names avoid the five names Pi Roam reserves: then, release, granted, state and retry (R2.11).
+// kept in tmpfs; `BoxSetupSteps`, `BoxCleanupPaths` and `BoxEgressHosts` shape the project snapshot and its allow-list.
+// Hook names avoid the five names Pi Roam reserves: then, release, granted, state and retry (R2.11).
 
 import { int, method, nul, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
 import { CubicleBoxId } from "./contract.ts";
@@ -49,6 +50,30 @@ export type BoxSecret = {
 export const BoxSecrets = boxesPlugin.registry<readonly BoxSecret[], ReadonlyMap<string, BoxSecret>>("box-secrets", {
 	version: 1,
 });
+
+/** A step another plugin runs on the builder after the repo's `.agents/setup`: `script` runs in `sh -e`, from the repo, as
+ * `cubicle`, so every chat Box starts with what it installed (R2.16). A step that fails fails the setup. */
+export type BoxSetupStep = { name: string; script: string };
+
+/** Setup steps other plugins' server facets contribute, beside each plugin's source path; each project build runs them. */
+export const BoxSetupSteps = boxesPlugin.registry<
+	readonly BoxSetupStep[],
+	readonly { plugin: string; steps: readonly BoxSetupStep[] }[]
+>("box-setup-steps", { version: 1 });
+
+/** Absolute paths no copy of a Box may carry, such as a plugin's machine identity; each project build removes them, as
+ * root, before the project snapshot (R2.18). */
+export const BoxCleanupPaths = boxesPlugin.registry<
+	readonly string[],
+	readonly { plugin: string; paths: readonly string[] }[]
+>("box-cleanup-paths", { version: 1 });
+
+/** Hosts other plugins' work on a Box reaches; each project's allow-list shows them under the plugin's title, and
+ * nothing enforces them yet (PRD D15). */
+export const BoxEgressHosts = boxesPlugin.registry<
+	readonly string[],
+	readonly { plugin: string; hosts: readonly string[] }[]
+>("box-egress-hosts", { version: 1 });
 
 /** Box hooks for other plugins' server code; `caller` is the calling plugin's manifest name. */
 export const CubicleBoxHooks = boxesPlugin.local("hooks", {
