@@ -29,6 +29,8 @@ export type FakeBox = { id: string; name: string; size: string; state: string; l
 	snapshotId?: string;
 	pauseOnIdleSeconds?: number;
 	lastActivityAt?: string;
+	/** When Cubicle's own idle pause falls due. */
+	pauseAt?: string;
 };
 
 /** A snapshot the fake holds, with whether it kept the Box's memory. */
@@ -46,6 +48,8 @@ type FakeOptions = {
 	deletesRefusedWhileUploading?: number;
 	/** How many pauses the fake answers with the Box starting, as when a reconnect woke it meanwhile. */
 	pausesRefusedAsStarting?: number;
+	/** How long a pause takes before the Box reads paused; at once by default. */
+	pauseMs?: number;
 	/** Runs each command on this machine, ending it as timed out after its `timeoutSeconds`. */
 	runCommands?: boolean;
 	/** What each command prints, by its argv; "" when it isn't given. */
@@ -66,6 +70,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 	const deviceScopes: string[][] = []; // the scope of each sign-in the plugin started, in order
 	/** What the plugin wrote through the files API, by `<box id>:<path>`. */
 	const files = new Map<string, string>();
+	const pauseAsked = Promise.withResolvers<void>(); // settles at the first pause request, before the pause takes effect
 
 	const answer = async (req: IncomingMessage, res: ServerResponse) => {
 		const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -193,6 +198,10 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		}
 
 		if (box && method === "POST" && action === "pause") {
+			pauseAsked.resolve();
+			await new Promise((resolve) => {
+				setTimeout(resolve, options.pauseMs ?? 0);
+			});
 			box.state = "paused";
 
 			return json(200, { labels: {}, ...box, org: { name: org }, memorySaved: true, failure: null });
@@ -268,6 +277,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		files,
 		starts,
 		deviceScopes,
+		firstPauseAsked: pauseAsked.promise,
 		refuseDeletes(count: number) {
 			deletesToRefuse = count;
 		},

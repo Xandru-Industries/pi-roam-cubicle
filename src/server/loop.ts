@@ -1,6 +1,7 @@
 // The pause loop (TDD D9): every 30 seconds it reads the Boxes this Pi made and pauses, with memory, each one past both
 // of its clocks' windows. Cubicle's own idle timer never fires under Pi Roam's traffic (R1.10), so this is the rule.
 // A Box kept awake gets a no-op command once Cubicle's last activity is 10 minutes old, so its backstop waits (R2.2).
+// The loop never pauses a Box while a job holds its lock in the wake gate (TDD D9).
 
 import type { BoxInfo } from "@cubicle-hq/sdk";
 import {
@@ -39,7 +40,9 @@ export type PauseTick = {
 	/** The CubicleBox thing the made record under make key `key` names, if any. */
 	machineOf(key: string): Promise<CubicleBoxId | undefined>;
 	/** Keeps what the loop saw of `machine`'s Box, `paused` once the loop paused it. */
-	saw(machine: CubicleBoxId, box: BoxInfo, paused: boolean): Promise<void>;
+	saw: (machine: CubicleBoxId, box: BoxInfo, paused: boolean) => Promise<void>;
+	/** Runs under the Box's lock just before the loop pauses `machine`'s Box. */
+	pausing?(machine: CubicleBoxId): Promise<void>;
 	/** How many ticks in a row each Box, by Cubicle Box ID, refused its pause as starting. */
 	refusals: Map<string, number>;
 	now?: () => number;
@@ -81,10 +84,21 @@ export async function pauseIdle(tick: PauseTick) {
 			continue;
 		}
 
+		// A job holding the lock may be connecting, and the gateway would wake the Box it reaches; try at the next tick.
+		if (gate.held(box.id)) {
+			continue;
+		}
+
 		gate.paused(box.id);
 
 		try {
-			const paused = await client.boxes.pause(box.id, { includeMemory: true, signal });
+			const pause = async () => {
+				await tick.pausing?.(machine);
+
+				return client.boxes.pause(box.id, { includeMemory: true, signal });
+			};
+
+			const paused = await gate.withBox(box.id, pause);
 			gate.saw(box.id, paused.state);
 			await saw(machine, paused, true);
 		} catch (error) {

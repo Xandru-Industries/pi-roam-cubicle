@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as ctx, until, Workspace } from "@earendil-works/pi-roam/v1";
+import { type Ctx, BACKGROUND_CONTEXT as ctx, until, Workspace } from "@earendil-works/pi-roam/v1";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import {
@@ -67,8 +67,11 @@ async function stagePlugin() {
 }
 
 /** A chat below Pi whose project at Pi gives each chat a Box, from a built snapshot with Environment `projectEnvironment`. */
-async function chatInProject({ environmentsAtCubicle }: { environmentsAtCubicle: string[] }) {
-	const fake = await fakeCubicle({ connection, environments: environmentsAtCubicle });
+async function chatInProject({
+	environmentsAtCubicle,
+	pauseMs,
+}: { environmentsAtCubicle: string[] } & Pick<Parameters<typeof fakeCubicle>[0], "pauseMs">) {
+	const fake = await fakeCubicle({ connection, environments: environmentsAtCubicle, pauseMs });
 	opened.cubicle = fake;
 	process.env.CUBICLE_API_URL = fake.url;
 	opened.staged = await stagePlugin();
@@ -238,6 +241,28 @@ test("given the chat's Box paused, a connection without a wake intent is refused
 	await sendMessage();
 
 	assert.deepEqual({ starts: fake.starts, state: chatBox.state }, { starts: [chatBox.id], state: "running" });
+});
+
+test("given a person's Pause still under way at Cubicle, a reconnect waits for it and is refused, and nothing starts the Box", async () => {
+	const cubiclePauseMs = 300;
+
+	const { fake, chat, root, sendMessage, madeRecord, asOwner } = await chatInProject({
+		environmentsAtCubicle: [projectEnvironment],
+		pauseMs: cubiclePauseMs,
+	});
+
+	await sendMessage();
+	const machine = ids.thing((await madeRecord(`chat-${chat.session}-1`))?.thing ?? "", CubicleBox);
+	const boxPage = (c: Ctx) => c.get(CubicleBox.contract, { workspace: chat.session, thing: machine });
+
+	const pause = asOwner(async (c) => (await boxPage(c)).pause?.({}, c));
+	await fake.firstPauseAsked;
+	// Without the lock, admit would read the Box still running and let a connect through, which wakes it once paused.
+	const reconnect = root(async (c) => (await c.get(CubicleAccess, {})).prepareTarget({ machine }, c));
+
+	await assert.rejects(reconnect, /is paused and nobody asked to wake it/);
+	await pause;
+	assert.deepEqual({ state: fake.made[0]?.state, starts: fake.starts }, { state: "paused", starts: [] });
 });
 
 test("given windows of no time, the loop's tick pauses the chat's Box and stores paused, so the composer offers Wake", async () => {
