@@ -230,6 +230,8 @@ export const CubicleBoxInput = union([
 		pauseOnIdleSeconds: opt(int({ min: 60 })),
 		environment: opt(str({ max: 128 })),
 		proxyOnly: opt(bool()),
+		/** An agent's tool call: making again from the same call gives the same Box. */
+		call: opt(str({ min: 1, max: 128 })),
 	}),
 	obj({
 		mode: lit("attach"),
@@ -331,6 +333,8 @@ export const CubicleBox = boxesPlugin.thing("box", {
 		reset: method(obj({}), nul()),
 	},
 	ticks: {
+		// People only, so agents can't delete a Box (PRD D16).
+		deleting: { label: messages.message("tickDelete"), for: "people", atLeast: editor, gives: ["deleteRemote"] },
 		restoring: {
 			label: messages.message("tickSnapshots"),
 			for: "people",
@@ -369,7 +373,6 @@ export const CubicleBox = boxesPlugin.thing("box", {
 				"resize",
 				"restart",
 				"tryIt",
-				"deleteRemote",
 				"deletion",
 				"keep",
 				"services",
