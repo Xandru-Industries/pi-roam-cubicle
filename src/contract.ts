@@ -39,6 +39,16 @@ export const IMAGES = ["", "debian-desktop", "debian-cloud", "omarchy-desktop", 
 export const BaseImage = oneOf(...IMAGES);
 export type BaseImage = Static<typeof BaseImage>;
 
+/** Cubicle's sizes and images, with no prices as Cubicle lists none; `allowed` is false for a size the plan excludes. */
+export const BoxOptions = obj({
+	sizes: arr(obj({ id: BoxSize, vcpus: int(), memoryMiB: int(), diskGiB: int(), allowed: bool() })),
+	images: arr(obj({ id: BaseImage, name: str(), available: bool() })),
+});
+
+export type BoxOptions = Static<typeof BoxOptions>;
+
+export type BoxSizeInfo = BoxOptions["sizes"][number];
+
 /** A remote Cubicle Box returned by listing the organization's Boxes. */
 export const ListedRemoteBox = obj({
 	id: str(),
@@ -160,6 +170,7 @@ export const CubicleAccount = boxesPlugin.thing("account", {
 		listRemoteBoxes: method(obj({}), arr(ListedRemoteBox)),
 		changeRemoteBox: method(RemoteBoxAction, nul()),
 		deletedChatBoxes: method(obj({}), arr(DeletedChatBox)),
+		boxOptions: method(obj({}), BoxOptions),
 		/** Deletes the Box of a deleted chat now. */
 		deleteChatBox: method(obj({ id: str() }), nul()),
 		/** Clears the pinned SSH Gateway host keys so the next connection re-scans them. */
@@ -198,6 +209,7 @@ export const CubicleAccount = boxesPlugin.thing("account", {
 				"listRemoteBoxes",
 				"changeRemoteBox",
 				"deletedChatBoxes",
+				"boxOptions",
 				"deleteChatBox",
 				"clearGatewayTrust",
 			],

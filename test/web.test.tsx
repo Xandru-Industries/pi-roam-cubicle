@@ -81,6 +81,7 @@ beforeEach(async () => {
 					listRemoteBoxes: unexpected,
 					changeRemoteBox: unexpected,
 					deletedChatBoxes: unexpected,
+					boxOptions: unexpected,
 					deleteChatBox: unexpected,
 					clearGatewayTrust: unexpected,
 					listEnvironments: async () => [agent, { ...agent, name: "mixed", directSecrets: 1 }],

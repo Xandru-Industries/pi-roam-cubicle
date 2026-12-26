@@ -62,6 +62,9 @@ type FakeOptions = {
 	refuseSnapshotDeletes?: boolean;
 	/** How many snapshots the org may keep; unlimited by default. */
 	snapshotLimit?: number;
+	/** What `GET /v1/box-sizes` lists, and the sizes the org's plan allows; `GET /v1/base-images` lists Debian server. */
+	sizes?: { id: string; vcpus: number; memoryMiB: number; diskGiB: number }[];
+	allowedBoxSizes?: string[];
 };
 
 /** The plugin's made records in a map, by make key, as the store keeps them. */
@@ -81,6 +84,7 @@ export function memoryRecords(entries: Record<string, StoredMade> = {}) {
 export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...options }: FakeOptions) {
 	const org = connection.org.name;
 	const environments = options.environments ?? [];
+	const quotas = { maxSavedSnapshots: options.snapshotLimit ?? null, allowedBoxSizes: options.allowedBoxSizes ?? [] };
 	let deletesToRefuse = options.deletesRefusedWhileUploading ?? 0;
 	let pausesToRefuse = options.pausesRefusedAsStarting ?? 0;
 	const made: FakeBox[] = [];
@@ -134,12 +138,20 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			return json(200, {
 				id: "key-1",
 				identity: `${org}/pi-roam`,
-				orgs: [{ id: "org-1", name: org, quotas: { maxSavedSnapshots: options.snapshotLimit ?? null } }],
+				orgs: [{ id: "org-1", name: org, quotas }],
 				apiKey: options.orgKeyScope
 					? { id: "key-1", orgId: "org-1", scope: options.orgKeyScope }
 					: { id: "key-1", orgId: "org-1", scope: "application", connection },
 				sshGateway: { host: "ssh.cubicle.sh", publicKey: fakeGatewayKey },
 			});
+		}
+
+		if (route === "GET /v1/box-sizes") {
+			return json(200, { items: options.sizes ?? [], next: null });
+		}
+
+		if (route === "GET /v1/base-images") {
+			return json(200, { items: [{ id: "debian-cloud", name: "Debian server", available: true }], next: null });
 		}
 
 		if (route === "GET /v1/boxes") {

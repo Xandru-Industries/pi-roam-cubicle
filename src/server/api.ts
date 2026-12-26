@@ -14,7 +14,8 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
-import { type BoxSize, CubicleAccountId, type SnapshotQuota } from "../contract.ts";
+import type { BoxOptions, BoxSize, SnapshotQuota } from "../contract.ts";
+import { CubicleAccountId, IMAGES, SIZES } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { fits } from "../shared/fits.ts";
 import { apiEndpoint, type CubicleClient, type CubicleClientFactory, defaultClientFactory } from "./client.ts";
@@ -172,9 +173,7 @@ export async function raw<S extends Schema>(
 
 /** The snapshot slots of `org`, or of the key's org when it's "": the limit, and every snapshot holding a slot. */
 export async function snapshotQuota(client: CubicleClient, org: string): Promise<SnapshotQuota> {
-	const me = await client.me();
-	const orgOfKey = org || me.apiKey?.orgId;
-	const max = me.orgs.find(({ id, name }) => id === orgOfKey || name === orgOfKey)?.quotas.maxSavedSnapshots;
+	const max = (await quotasOf(client, org))?.maxSavedSnapshots;
 	const holders: SnapshotQuota["holders"] = [];
 
 	for await (const { id, name, box } of client.snapshots.list()) {
@@ -183,6 +182,28 @@ export async function snapshotQuota(client: CubicleClient, org: string): Promise
 
 	// An unlimited org reads null, which the answer leaves out.
 	return max === null || max === undefined ? { holders } : { max, holders };
+}
+
+/** The quotas of `org`, or of the key's org when it's "". */
+async function quotasOf(client: CubicleClient, org: string) {
+	const me = await client.me();
+	const orgOfKey = org || me.apiKey?.orgId;
+
+	return me.orgs.find(({ id, name }) => id === orgOfKey || name === orgOfKey)?.quotas;
+}
+
+/** Cubicle's sizes and base images, leaving out any this plugin's contract doesn't name yet. */
+export async function boxOptions(client: CubicleClient, org: string): Promise<BoxOptions> {
+	const { boxes } = client;
+	const [quotas, sizes, images] = await Promise.all([quotasOf(client, org), boxes.sizes(), boxes.baseImages()]);
+	const allowed = quotas?.allowedBoxSizes ?? SIZES;
+
+	return {
+		sizes: sizes.flatMap(({ id, vcpus, memoryMiB, diskGiB }) =>
+			SIZES.includes(id) ? [{ id, vcpus, memoryMiB, diskGiB, allowed: allowed.includes(id) }] : [],
+		),
+		images: images.flatMap(({ id, name, available }) => (IMAGES.includes(id) ? [{ id, name, available }] : [])),
+	};
 }
 
 type Resize = { boxId: string; size: BoxSize; signal?: AbortSignal | undefined };
