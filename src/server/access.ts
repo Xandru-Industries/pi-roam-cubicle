@@ -867,6 +867,9 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 								set: async (key: string, made: StoredMade) => {
 									await store.setMade({ key, made }, ctx);
 								},
+								retire: async (key: string) => {
+									await store.clearMade({ key }, ctx);
+								},
 							};
 							const record = { project: input.project, thing: machine };
 							const spec = { key: input.key, snapshot, size, environment, labels };

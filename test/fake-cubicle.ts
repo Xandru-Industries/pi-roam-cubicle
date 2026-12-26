@@ -54,6 +54,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 	let deletesToRefuse = options.deletesRefusedWhileUploading ?? 0;
 	const made: FakeBox[] = [];
 	const commands: string[][] = [];
+	const createsByIdempotencyKey = new Map<string, FakeBox>();
 	const deviceScopes: string[][] = []; // the scope of each sign-in the plugin started, in order
 	/** What the plugin wrote through the files API, by `<box id>:<path>`. */
 	const files = new Map<string, string>();
@@ -103,10 +104,25 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			});
 		}
 
+		if (route === "GET /v1/boxes") {
+			const labels = url.searchParams.getAll("label").map((label) => label.split(":"));
+			const items = boxes.filter((box) => labels.every(([key = "", value]) => box.labels?.[key] === value));
+
+			return json(200, { items: items.map((box) => ({ ...box, org: { name: org } })), next: null });
+		}
+
+		// Same Idempotency-Key, same Box, as Cubicle answers for 7 days.
+		const repeated = createsByIdempotencyKey.get(String(req.headers["idempotency-key"]));
+
+		if (route === "POST /v1/boxes" && repeated) {
+			return json(200, { ...repeated, org: { name: org } });
+		}
+
 		if (route === "POST /v1/boxes") {
 			const { size, labels, snapshotId, pauseOnIdleSeconds } = JSON.parse(await text(req));
 			const name = `box-${made.length + 1}`;
 			const box = { id: randomUUID(), name, size, state: "running", labels, snapshotId, pauseOnIdleSeconds };
+			createsByIdempotencyKey.set(String(req.headers["idempotency-key"]), box);
 			boxes.push(box);
 			made.push(box);
 

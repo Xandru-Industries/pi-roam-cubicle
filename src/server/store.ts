@@ -237,6 +237,7 @@ export const CubicleStore = boxesPlugin.local("store", {
 		clearProject: method(obj({ thing: CubicleProjectId }), nul()),
 		setBuild: method(obj({ thing: CubicleProjectId, build: ProjectBuild, snapshot: opt(str()) }), nul()),
 		setMade: method(obj({ key: str(), made: StoredMade }), nul()),
+		clearMade: method(obj({ key: str() }), nul()),
 	},
 });
 
@@ -384,6 +385,10 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			},
 			setMade: async ({ key, made: record }, ctx) => {
 				await made.change(key, (draft) => Object.assign(draft, record), ctx);
+				return null;
+			},
+			clearMade: async ({ key }, ctx) => {
+				await made.retire(key, ctx);
 				return null;
 			},
 		};

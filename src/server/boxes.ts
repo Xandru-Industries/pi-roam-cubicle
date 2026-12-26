@@ -1,4 +1,4 @@
-// The one way the plugin makes a Box (TDD D5): from the project snapshot, recorded under its make key.
+// The one way the plugin makes a Box (TDD D5): safe to repeat under one make key, and a failed make leaves no Box.
 
 import type { BoxInfo } from "@cubicle-hq/sdk";
 import type { ProjectSettings } from "../contract.ts";
@@ -13,6 +13,7 @@ type Labels = Record<string, string>;
 /** The plugin's record of the Boxes it made, keyed by make key. */
 export type MadeRecords = {
 	set(key: string, made: StoredMade): Promise<void>;
+	retire(key: string): Promise<void>;
 };
 
 /** What to make: from which snapshot, at which size, with which Environment and labels. */
@@ -27,14 +28,41 @@ export type Make = {
 	signal?: AbortSignal | undefined;
 };
 
-/** Makes the Box for `spec.key` from the snapshot, labelled with the key, and records it. */
+/**
+ * Makes the Box for `spec.key`, or finds the one an earlier call made. When a step fails once the Box exists, deletes
+ * the Box and retires the record, so nothing is left behind (R1.9). Cubicle keeps a key 7 days, so a failed key can't
+ * make another Box.
+ */
 export async function make({ client, records, record, spec, signal }: Make): Promise<BoxInfo> {
 	const { key, snapshot, size, environment } = spec;
 	const labels = { ...spec.labels, "pi-roam-key": key };
-	const params = { snapshotId: snapshot, size, labels, pauseOnIdleSeconds: backstopSeconds };
-	const box = await (await client.boxes.create(params, { signal })).info({ signal });
+	// Reserved before Cubicle answers, so a lost answer still names a Box of ours.
+	await records.set(key, { ...record, boxId: "", org: "" });
+	let box = await found(client, labels, signal);
+
+	if (!box) {
+		const params = { snapshotId: snapshot, size, labels, pauseOnIdleSeconds: backstopSeconds };
+		box = await (await client.boxes.create(params, { idempotencyKey: key, signal })).info({ signal });
+	}
 	await records.set(key, { ...record, boxId: box.id, org: box.org.name });
 
-	// A Box from a snapshot starts with no Environment (R1.20).
-	return environment === "" ? box : await client.boxes.update(box.id, { environment }, { signal });
+	try {
+		// A Box from a snapshot starts with no Environment (R1.20).
+		return environment === "" ? box : await client.boxes.update(box.id, { environment }, { signal });
+	} catch (error) {
+		await client.boxes.delete(box.id, { signal });
+		await records.retire(key);
+		throw error;
+	}
+}
+
+/** The Box carrying all of `labels`, unless Cubicle is deleting it. */
+async function found(client: CubicleClient, labels: Labels, signal?: AbortSignal) {
+	for await (const box of client.boxes.list({ labels, signal })) {
+		if (box.state !== "deleting") {
+			return box;
+		}
+	}
+
+	return undefined;
 }
