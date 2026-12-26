@@ -184,6 +184,12 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			box.state = "running";
 			return json(200, { labels: {}, ...box, org: { name: org }, memorySaved: false, failure: null });
 		}
+		if (box && method === "POST" && action === "pause") {
+			box.state = "paused";
+
+			return json(200, { labels: {}, ...box, org: { name: org }, memorySaved: true, failure: null });
+		}
+
 		if (box && method === "POST" && action === "commands" && options.runCommands) {
 			const body: unknown = JSON.parse(await text(req));
 			assert.ok(fits(CommandRequest, body));

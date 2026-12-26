@@ -46,6 +46,7 @@ afterEach(async () => {
 	await opened.cubicle?.close();
 	await rm(opened.staged ?? "", { recursive: true, force: true });
 	delete process.env.CUBICLE_API_URL;
+	delete process.env.CUBICLE_AGENT_IDLE_SECONDS;
 });
 
 /** The plugin as a Pi loads it: its files and the Cubicle SDK, without the test's own Pi Roam. */
@@ -236,4 +237,19 @@ test("given the chat's Box paused, a connection without a wake intent is refused
 	await sendMessage();
 
 	assert.deepEqual({ starts: fake.starts, state: chatBox.state }, { starts: [chatBox.id], state: "running" });
+});
+
+test("given an agent window of no time, the loop's tick pauses the chat's Box and stores paused, so the composer offers Wake", async () => {
+	process.env.CUBICLE_AGENT_IDLE_SECONDS = "0";
+	const { fake, chat, root, sendMessage, madeRecord } = await chatInProject({
+		environmentsAtCubicle: [projectEnvironment],
+	});
+
+	await sendMessage();
+	const machine = ids.thing((await madeRecord(`chat-${chat.session}-1`))?.thing ?? "", CubicleBox);
+
+	await root(async (c) => (await c.get(CubicleAccess, {})).pauseIdle({}, c));
+
+	const storedState = await root(async (c) => (await (await c.get(CubicleStore, {})).boxes.get(machine, c))?.boxState);
+	assert.deepEqual({ atCubicle: fake.made[0]?.state, stored: storedState }, { atCubicle: "paused", stored: "paused" });
 });
