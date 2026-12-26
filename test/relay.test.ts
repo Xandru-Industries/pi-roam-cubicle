@@ -39,7 +39,15 @@ afterEach(async () => {
 });
 
 /** A relay on a fake Cubicle's chat Box in `state`, whose channels start this machine's pi-env in place of ssh. */
-async function relayOnChatBox({ state, graceMs }: { state: "running" | "paused"; graceMs?: number }) {
+async function relayOnChatBox({
+	state,
+	graceMs,
+	checkMs,
+}: {
+	state: "running" | "paused";
+	graceMs?: number;
+	checkMs?: number;
+}) {
 	const fake = await fakeCubicle({ connection, boxes: [{ id: boxId, name: "chat-box", size: "small", state }] });
 	const client = new Cubicle({ apiUrl: fake.url, apiKey: fake.apiKey, org });
 	const daemons: Daemon[] = [];
@@ -60,6 +68,7 @@ async function relayOnChatBox({ state, graceMs }: { state: "running" | "paused";
 	const relay = await boxRelay(
 		gatedOpen(wakeGate(), (use) => use(client), localPiEnv),
 		graceMs,
+		checkMs,
 	);
 
 	cleanups.push(() => fake.close());
@@ -113,4 +122,34 @@ test("given the Box paused and nobody asked to wake it, a channel is refused and
 	await assert.rejects(connect(ticket).info(), /is paused and nobody asked to wake it/);
 
 	assert.deepEqual({ starts: fake.starts, daemonsStarted: daemons.length }, { starts: [], daemonsStarted: 0 });
+});
+
+/** A chat session's worker, which holds its own ticket for the chat Box. */
+const workerHolder = "workspace-1 session-1";
+
+test("given a worker whose chat lost access to the Box, its next channel is refused though it still holds a reference", async () => {
+	const { relay, daemons, connect } = await relayOnChatBox({ state: "running" });
+	const ticket = relay.take(workerHolder, chatBoxMachine, chatBoxTarget, async () => false);
+
+	await assert.rejects(connect(ticket).info(), /this relay ticket was revoked/);
+
+	assert.deepEqual({ daemonsStarted: daemons.length }, { daemonsStarted: 0 });
+});
+
+test("given a worker's open channel, losing access revokes its ticket at the next check and closes the channel", async () => {
+	const checkMs = 100;
+	const { relay, daemons, connect } = await relayOnChatBox({ state: "running", checkMs });
+	let chatMayWork = true;
+	const ticket = relay.take(workerHolder, chatBoxMachine, chatBoxTarget, async () => chatMayWork);
+	await connect(ticket).info();
+
+	const [daemonOfOpenChannel] = daemons;
+	assert.ok(daemonOfOpenChannel);
+
+	chatMayWork = false;
+	// The revoke closes the ticket's channels, which stops their daemons.
+	await once(daemonOfOpenChannel, "exit");
+
+	await assert.rejects(connect(ticket).info(), /this relay ticket was revoked/);
+	assert.deepEqual({ daemonsStarted: daemons.length }, { daemonsStarted: 1 });
 });

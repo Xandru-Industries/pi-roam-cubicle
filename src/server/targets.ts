@@ -32,10 +32,12 @@ export function serveTargets(host: FacetHost<PiRoamPrincipal>): void {
 			return {
 				target: async (ctx) => {
 					const target = await access.prepareTarget({ machine }, ctx);
-					const { socket, ticket } = await access.relayTicket({ holder, machine, target }, ctx);
+					const worker = { workspace, caller };
+					const { socket, ticket } = await access.relayTicket({ holder, machine, target, worker }, ctx);
 
 					return { socket, ticket, revision: target.revision };
 				},
+				drop: ({ ticket }, ctx) => access.dropTicket({ ticket }, ctx),
 			};
 		},
 		{ admit: admitWorking },

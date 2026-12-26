@@ -9,6 +9,7 @@
 import {
 	agentTool,
 	arr,
+	BACKGROUND_CONTEXT,
 	bool,
 	contribute,
 	defineFacet,
@@ -121,6 +122,12 @@ export default defineFacet((host, self) => {
 							async (ctx) => (await ctx.get(CubicleTargets, { workspace, machine })).target(ctx),
 							context,
 						),
+					drop: async (machine, workspace, ticket) => {
+						await runtime.value.host.root(
+							async (ctx) => (await ctx.get(CubicleTargets, { workspace, machine })).drop({ ticket }, ctx),
+							BACKGROUND_CONTEXT,
+						);
+					},
 					RemoteExecutionEnv,
 					openProcess,
 					connectionFetch,
