@@ -35,6 +35,8 @@ export type FakeSnapshot = { id: string; name: string; includeMemory: boolean };
 
 type FakeOptions = {
 	connection: FakeConnection;
+	/** Answers `GET /v1/me` as an org API key of this scope, which carries no connection. */
+	orgKeyScope?: "read" | "write";
 	boxes?: FakeBox[];
 	snapshots?: FakeSnapshot[];
 	/** Environments a Box may be attached to. */
@@ -101,7 +103,9 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 				id: "key-1",
 				identity: `${org}/pi-roam`,
 				orgs: [{ id: "org-1", name: org }],
-				apiKey: { id: "key-1", orgId: "org-1", scope: "application", connection },
+				apiKey: options.orgKeyScope
+					? { id: "key-1", orgId: "org-1", scope: options.orgKeyScope }
+					: { id: "key-1", orgId: "org-1", scope: "application", connection },
 				sshGateway: { host: "ssh.cubicle.sh", publicKey: fakeGatewayKey },
 			});
 		}

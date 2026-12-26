@@ -41,6 +41,13 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 1. With the snapshot deleted as in slice 10.2, start a chat and ask it to run `touch ~/slice-10-ran-here`. The agent says the person can press **Try again**, and the composer shows **Try again**. No `~/slice-10-ran-here` exists on the Pi.
 2. Build the snapshot again and press **Try again**. The badge reads **Making this chat's Box…**, then the Box's name, and the chat's location is `/home/cubicle/repo` on that Box. Ask the chat to run `hostname`; the answer is the Box's name.
 
+## Slice R2: a sign-in runs the plugin's jobs over SSH through the wake gate
+
+1. On a Pi signed in with **Connect Cubicle** (slice 2.1), build the slice 20 project to **Ready**. The build log shows `Head: <sha>` and the services install, though the sign-in lacks `boxes:exec`.
+2. Start a chat and send a message. On the chat Box's Settings, **Services** lists `web`; choose **Restart** on it, then **Logs**. The log ends with its new start.
+3. With the slice 16 GitHub App set, ask the agent to run the slice 16 push and search. The push succeeds, the search prints nothing, and `ls -l /run/cubicle-pi/git-token` shows `-rw------- cubicle`.
+4. `GET https://api.cubicle.sh/v1/boxes/{id}/commands` with the org API key lists none of these jobs.
+
 ## Slice 6.3: setup runs in its own unit, and a restart re-attaches
 
 1. On a Pi signed in with **Connect Cubicle**, point a project at a repo whose `.agents/setup` is `echo run >> /home/cubicle/setup-runs; sleep 90`, and choose **Build**. The page reads **Cloning and running .agents/setup…**.

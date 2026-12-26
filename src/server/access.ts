@@ -58,7 +58,7 @@ import {
 import { messages } from "../messages.ts";
 import { CubicleTarget } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
-import { cubicleApi, type UseCubicle } from "./api.ts";
+import { cubicleApi, routeSsh, type UseCubicle } from "./api.ts";
 import { make } from "./boxes.ts";
 import type { CubicleClient, CubicleClientFactory } from "./client.ts";
 import { desktopSocket } from "./desktop.ts";
@@ -79,6 +79,8 @@ import {
 } from "./managed.ts";
 import { problemOf } from "./problems.ts";
 import { projectError, publishProject } from "./projects.ts";
+import { sshRunner } from "./runner.ts";
+import { type SshLaunch, sshLaunch } from "./ssh.ts";
 import { CubicleStore, emptyAccount, type StoredAccount, type StoredBox, type StoredMade } from "./store.ts";
 
 /** Injectable hooks for `serveAccess` (used by unit tests). */
@@ -87,6 +89,8 @@ export type AccessHooks = {
 	readonly scanHostKey?: typeof scanHostKey;
 	readonly acceptHostKey?: typeof acceptHostKey;
 	readonly forgetHostKey?: typeof forgetHostKey;
+	/** Runs the plugin's jobs on a Box over SSH, for a sign-in without boxes:exec; tests run them with a local `sh`. */
+	readonly ssh?: SshLaunch;
 };
 
 /** One preview entry returned by `listPreviews` / `openPreview`. */
@@ -276,6 +280,29 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 
 		const withClient = <T>(accountId: CubicleAccountId | undefined, use: UseCubicle<T>, ctx: Ctx) =>
 			api.withCubicle(ctx, use, accountId);
+
+		// A sign-in's jobs go over SSH through this gate, to the gateway whose host key the sign-in pinned.
+		routeSsh(api.controllerUrl, (client, id, ctx) => {
+			const targetOf = async ({ id: boxId, ssh }: BoxInfo) => {
+				const { managed, gatewayHost: host } = await readAccount(id, ctx);
+
+				if (!managed || ssh.host !== host) {
+					throw new Error("Box SSH Gateway differs from the verified gateway.");
+				}
+
+				const identityFile = identityPath(dataDir(), managed.file);
+
+				return {
+					host,
+					user: boxId,
+					identityFile,
+					knownHostsFile: knownHostsPath(true),
+					hostKeyAlias: hostKeyAliasFor(host),
+				};
+			};
+
+			return sshRunner({ gate, client, targetOf, launch: hooks.ssh ?? sshLaunch });
+		});
 
 		async function describeDesktop(
 			client: CubicleClient,
