@@ -6,7 +6,13 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
-import { BoxReadiness, type BoxReadinessCheck, type BoxView, CubicleBoxHooks } from "../contract.server.ts";
+import {
+	BoxReadiness,
+	type BoxReadinessCheck,
+	BoxServices,
+	type BoxView,
+	CubicleBoxHooks,
+} from "../contract.server.ts";
 import type { CubicleBoxId } from "../contract.ts";
 import { CubicleAccess } from "./access.ts";
 import { cubicleApi } from "./api.ts";
@@ -21,8 +27,9 @@ const retryMs = 500;
 /** Each readiness command's limit on the Box. */
 const commandSeconds = 30;
 
-/** Serves `BoxReadiness` and `CubicleBoxHooks` on `host`. */
+/** Serves `BoxReadiness`, `BoxServices` and `CubicleBoxHooks` on `host`. */
 export function serveHooks(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(BoxServices, { compose: (table) => table.map(({ plugin, value }) => ({ plugin, services: value })) });
 	host.serve(BoxReadiness, {
 		compose(table) {
 			const checks = new Map<string, BoxReadinessCheck>();

@@ -28,7 +28,8 @@ const isPlatforms = (value: unknown): value is ("linux" | "darwin")[] =>
 
 const invalid = (reason: string) => new Error(`.amp/services.yaml: ${reason}.`);
 
-const serviceName = /^[a-z0-9][a-z0-9-]{0,31}$/;
+/** A service's name: lowercase letters, numbers and hyphens, up to 32. */
+export const serviceName = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 /** The Linux services in `text`, and what of the file they leave out, one line each. Throws if the file is invalid. */
 export function parseServices(text: string) {
