@@ -1,16 +1,20 @@
 // A fake Cubicle API for server tests (TDD D19). Each slice adds the routes its tests call; server.test.ts keeps its own.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { text } from "node:stream/consumers";
-import { arr, int, obj, str } from "@earendil-works/pi-roam/v1";
+import { arr, int, num, obj, str } from "@earendil-works/pi-roam/v1";
 import { fits } from "../src/shared/fits.ts";
 
 /** A server's address once it listens on a TCP port. */
 const Listening = obj({ port: int() }, { open: true });
 
-/** A device sign-in's request. */
+/** A device sign-in's request, and a command's. */
 const DeviceRequest = obj({ scope: arr(str()) }, { open: true });
+
+const CommandRequest = obj({ argv: arr(str()), timeoutSeconds: num() }, { open: true });
 
 /** The connection an application key carries on `GET /v1/me`. */
 export type FakeConnection = { id: string; applicationId: string; org: { name: string }; permissions: string[] };
@@ -23,13 +27,23 @@ export const fakeGatewayKey = `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${"A".repeat
 /** A Box the fake holds, with the fields the plugin reads. */
 export type FakeBox = { id: string; name: string; size: string; state: string };
 
+type FakeOptions = {
+	connection: FakeConnection;
+	boxes?: FakeBox[];
+	/** Runs each command on this machine, ending it as timed out after its `timeoutSeconds`. */
+	runCommands?: boolean;
+};
+
 /** Starts the fake on a free local port, answering for one application key with `connection`. */
-export async function fakeCubicle({ connection, boxes = [] }: { connection: FakeConnection; boxes?: FakeBox[] }) {
+export async function fakeCubicle({ connection, boxes = [], ...options }: FakeOptions) {
 	const org = connection.org.name;
 	const deviceScopes: string[][] = []; // the scope of each sign-in the plugin started, in order
+	/** What the plugin wrote through the files API, by `<box id>:<path>`. */
+	const files = new Map<string, string>();
 
 	const answer = async (req: IncomingMessage, res: ServerResponse) => {
-		const route = `${req.method} ${new URL(req.url ?? "/", "http://127.0.0.1").pathname}`;
+		const url = new URL(req.url ?? "/", "http://127.0.0.1");
+		const route = `${req.method} ${url.pathname}`;
 
 		const json = <T>(status: number, data: T) => {
 			res.writeHead(status, { "content-type": "application/json" });
@@ -72,7 +86,7 @@ export async function fakeCubicle({ connection, boxes = [] }: { connection: Fake
 			});
 		}
 
-		const [, method, id, action] = /^(GET|POST) \/v1\/boxes\/([^/]+)\/?(\w*)$/.exec(route) ?? [];
+		const [, method, id, action] = /^(GET|POST|PUT) \/v1\/boxes\/([^/]+)\/?(\w*)$/.exec(route) ?? [];
 		const box = boxes.find((each) => each.id === id);
 
 		if (box && method === "GET") {
@@ -97,6 +111,28 @@ export async function fakeCubicle({ connection, boxes = [] }: { connection: Fake
 			return json(202, { size, state: box.state, memorySaved: false });
 		}
 
+		if (box && method === "POST" && action === "commands" && options.runCommands) {
+			const body: unknown = JSON.parse(await text(req));
+			assert.ok(fits(CommandRequest, body));
+			const { argv, timeoutSeconds } = body;
+			const [program = "", ...args] = argv;
+			const ran = spawnSync(program, args, { encoding: "utf8", timeout: timeoutSeconds * 1000 });
+
+			// spawnSync ends a command past its timeout with SIGTERM.
+			const ended = ran.signal
+				? { state: "timeout", failure: "timed out" }
+				: { state: "complete", exitCode: ran.status };
+
+			return json(200, { id: randomUUID(), argv, ...ended, stdout: ran.stdout, stderr: ran.stderr });
+		}
+
+		if (box && method === "PUT" && action === "files") {
+			const path = url.searchParams.get("path") ?? "";
+			files.set(`${box.id}:${path}`, await text(req));
+
+			return json(200, { name: path.split("/").at(-1), path, type: "file", mode: "0600" });
+		}
+
 		json(404, { error: { code: "not_found", message: `Unhandled ${route}` } });
 	};
 
@@ -112,6 +148,7 @@ export async function fakeCubicle({ connection, boxes = [] }: { connection: Fake
 	return {
 		url: `http://127.0.0.1:${port}`,
 		apiKey,
+		files,
 		deviceScopes,
 		close() {
 			server.closeAllConnections();
