@@ -2,6 +2,10 @@
 // starts any paused Box it reaches, so callers ask the wake gate first.
 
 import { spawn } from "node:child_process";
+import { piEnvDaemons, sshArguments, sshConnection } from "@earendil-works/pi-roam/v1/server";
+import type { CubicleTarget } from "../own.ts";
+import { connectToBox } from "../shared/ssh-connection.ts";
+import type { RelayOpen } from "./relay.ts";
 import type { JobResult } from "./runner.ts";
 
 /** The gateway, the Box's ID as the user, the server's key, and the known-hosts file pinning the gateway's host key. */
@@ -30,6 +34,42 @@ export const sshLaunch: SshLaunch = async (target, command, stdin, limitMs) => {
 	}
 
 	return result;
+};
+
+/** Each Box's pi-env path, by Cubicle Box ID, once a connection there named it. */
+const daemonPaths = new Map<string, string>();
+
+/** Where pi-env runs on `target`'s Box: pi-env's own connection detects the Box and uploads it there if missing. */
+async function daemonOn(target: CubicleTarget) {
+	const known = daemonPaths.get(target.user);
+
+	if (known !== undefined) {
+		return known;
+	}
+
+	const { connection } = connectToBox(target, { sshConnection, piEnvDaemons });
+
+	try {
+		const { exe } = await connection.info();
+
+		if (exe === undefined) {
+			throw new Error(`cubicle: pi-env on box ${target.user} names no path`);
+		}
+
+		daemonPaths.set(target.user, exe);
+
+		return exe;
+	} finally {
+		await connection.close();
+	}
+}
+
+/** The relay's way onto a Box: pi-env serving `token` over ssh with the server's key, as `sshConnection` starts it. */
+export const relayToBox: RelayOpen = async (target, token) => {
+	const daemon = `'${(await daemonOn(target)).replaceAll("'", "'\\''")}'`;
+	const launch = `exec "$SHELL" -lc 'exec "$0" "$@"' ${daemon} serve --token ${token}`;
+
+	return spawn("ssh", [...sshArguments(target), launch], { stdio: ["pipe", "pipe", "ignore"] });
 };
 
 const textOf = (chunks: Buffer[]) => Buffer.concat(chunks).toString();
