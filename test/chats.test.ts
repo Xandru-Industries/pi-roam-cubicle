@@ -25,6 +25,7 @@ import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi
 import { CubicleAccount, CubicleBox, CubicleProject, type ProjectVariable } from "../src/contract.ts";
 import { type ChatStep, CubicleChatBox, CubicleChats } from "../src/own.ts";
 import { CubicleAccess } from "../src/server/access.ts";
+import { ProjectBuilds } from "../src/server/project.ts";
 import { CubicleStore, type StoredMade } from "../src/server/store.ts";
 import { fakeCubicle } from "./fake-cubicle.ts";
 import { fakeGithub } from "./fake-github.ts";
@@ -651,6 +652,38 @@ test("given the chat's Box reset from its page, its machine holds a new Box from
 			boxIdOfMachine: resetBox?.id,
 			firstRecord: emptiedRecord,
 			secondRecordThing: machine,
+		},
+	);
+});
+
+test("given a deleted project whose chat still has its Box, the cleanup refuses and keeps the Environment until that Box is deleted", async () => {
+	const { fake, chat, project, root, sendMessage, madeRecord, asOwner } = await chatInProject({
+		environmentsAtCubicle: [projectEnvironment],
+	});
+
+	await sendMessage();
+	const machine = ids.thing((await madeRecord(`chat-${chat.session}-1`))?.thing ?? "", CubicleBox);
+	const forget = () => root(async (c) => (await c.get(ProjectBuilds, {})).forget({ thing: project }, c));
+
+	const whileBoxLeft = await forget().then(
+		() => "passed",
+		(error: Error) => error.message,
+	);
+
+	const environmentsWhileBoxLeft = [...fake.environments];
+	await asOwner(async (c) =>
+		(await c.get(CubicleBox.contract, { workspace: chat.session, thing: machine })).deleteRemote?.({}, c),
+	);
+	await forget();
+	const settingsAfter = await root(async (c) => (await c.get(CubicleStore, {})).projects.get(project, c));
+
+	assert.deepEqual(
+		{ whileBoxLeft, environmentsWhileBoxLeft, environmentsAfter: fake.environments, settingsAfter },
+		{
+			whileBoxLeft: `cubicle: Environment ${projectEnvironment} waits for 1 Boxes to go`,
+			environmentsWhileBoxLeft: [projectEnvironment],
+			environmentsAfter: [],
+			settingsAfter: undefined,
 		},
 	);
 });
