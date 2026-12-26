@@ -2,6 +2,7 @@
 // use would, waits until the caller's own readiness check passes, and holds a Box awake with a lease; `BoxReadiness` is
 // where a plugin registers that check. `BoxServices` and `BoxSecrets` run a plugin's services on chat Boxes with secrets
 // kept in tmpfs; `BoxSetupSteps`, `BoxCleanupPaths` and `BoxEgressHosts` shape the project snapshot and its allow-list.
+// `BoxEvents` hears of each Box made, restored or reset, and may stop a Box's delete.
 // Hook names avoid the five names Pi Roam reserves: then, release, granted, state and retry (R2.11).
 
 import { int, method, nul, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
@@ -74,6 +75,21 @@ export const BoxEgressHosts = boxesPlugin.registry<
 	readonly string[],
 	readonly { plugin: string; hosts: readonly string[] }[]
 >("box-egress-hosts", { version: 1 });
+
+/** What happened to a Box: made, made from one of its snapshots, restored onto one, or swapped for a new one by Reset. */
+export type BoxEventKind = "made" | "fromSnapshot" | "restored" | "reset";
+
+/** A plugin's listener for Box events. A throw from `after` is only reported; a throw from `beforeDelete` stops the
+ * delete, whoever asked for it (R2.20). */
+export type BoxEventListener = {
+	after?(event: { kind: BoxEventKind; box: BoxView }): Promise<void>;
+	beforeDelete?(box: BoxView): Promise<void>;
+};
+
+/** Box event listeners other plugins' server facets contribute. */
+export const BoxEvents = boxesPlugin.registry<readonly BoxEventListener[], readonly BoxEventListener[]>("box-events", {
+	version: 1,
+});
 
 /** Box hooks for other plugins' server code; `caller` is the calling plugin's manifest name. */
 export const CubicleBoxHooks = boxesPlugin.local("hooks", {

@@ -1,19 +1,22 @@
 // Live Box hooks: a stand-in plugin wakes a memory-paused Box through the hooks and waits for its own readiness check,
-// and a made Box another plugin's lease held awake pauses one lease length after the last renewal.
+// a made Box another plugin's lease held awake pauses one lease length after the last renewal, and a stand-in's listener
+// that refuses a delete keeps the Box at Cubicle.
 
 import assert from "node:assert/strict";
 import { rm } from "node:fs/promises";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/pi-roam/v1";
-import { ids, testServer } from "@earendil-works/pi-roam/v1/testing";
+import { Things } from "@earendil-works/pi-roam/v1/server";
+import { ids, owner, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { CubicleBoxHooks } from "../../src/contract.server.ts";
 import { CubicleBox } from "../../src/contract.ts";
 import { wakeGate } from "../../src/server/gate.ts";
 import { idleClocks } from "../../src/server/leases.ts";
 import { pauseIdle } from "../../src/server/loop.ts";
 import { madeRecord } from "../../src/server/store.ts";
+import { messageOf } from "../../src/shared/fits.ts";
 import { memoryRecords } from "../fake-cubicle.ts";
-import { attachAtPi, stagePlugin, stageStandIn } from "../hooked-pi.ts";
+import { attachAtPi, stagePlugin, stageStandIn, standInKeepsBoxNamed } from "../hooked-pi.ts";
 import { cubicle, liveKey, liveLabels, liveRun, runner } from "./live.ts";
 
 const readyCheck = "standin.home";
@@ -92,4 +95,41 @@ test("given a made Box under a 10-minute lease renewed at 4 minutes, it runs at 
 
 	assert.deepEqual(statesSeen, ["running", "running", "paused"]);
 	assert.equal((await cubicle.boxes.get(box.id)).state, "paused");
+});
+
+test("given a Box the stand-in's listener refuses to delete, Delete on its page fails and the Box stays at Cubicle", async (t) => {
+	const labels = { ...liveLabels, "pi-roam": "true" };
+	const box = await cubicle.boxes.create({ name: `${standInKeepsBoxNamed}-${liveRun}`, size: "small", labels });
+	const plugin = await stagePlugin();
+	const standIn = await stageStandIn(plugin);
+	const server = await testServer({ plugins: [plugin, standIn] }, ctx);
+
+	try {
+		const machine = await attachAtPi(server, { apiKey: liveKey.apiKey, boxRef: box.id });
+
+		const answer = await server.host.root(
+			async (c) => {
+				const workspace = await (await c.get(Things, {})).pi({}, c);
+				const { deleteRemote } = await c.get(CubicleBox.contract, { workspace, thing: machine });
+
+				return deleteRemote?.({}, c).then(() => "deleted", messageOf);
+			},
+			ctx,
+			{ principal: await owner(server, ctx) },
+		);
+
+		const state = (await cubicle.boxes.get(box.id)).state;
+		t.diagnostic(`Delete answered "${answer}"; Cubicle reads ${state}`);
+
+		assert.deepEqual(
+			{ answer, deleting: state === "deleting" },
+			{ answer: "the stand-in still needs this Box", deleting: false },
+		);
+	} finally {
+		await server.close(ctx);
+
+		for (const dir of [plugin, standIn]) {
+			await rm(dir, { recursive: true, force: true });
+		}
+	}
 });

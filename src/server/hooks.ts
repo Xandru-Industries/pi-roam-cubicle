@@ -9,6 +9,7 @@ import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earend
 import {
 	BoxCleanupPaths,
 	BoxEgressHosts,
+	BoxEvents,
 	BoxReadiness,
 	type BoxReadinessCheck,
 	BoxSecrets,
@@ -20,6 +21,7 @@ import {
 import type { CubicleBoxId } from "../contract.ts";
 import { CubicleAccess } from "./access.ts";
 import { cubicleApi } from "./api.ts";
+import { boxView } from "./boxes.ts";
 import { CubicleStore } from "./store.ts";
 
 /** How long a wake waits for its readiness check to pass. */
@@ -37,6 +39,7 @@ export function serveHooks(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(BoxSetupSteps, { compose: (table) => table.map(({ plugin, value }) => ({ plugin, steps: value })) });
 	host.serve(BoxCleanupPaths, { compose: (table) => table.map(({ plugin, value }) => ({ plugin, paths: value })) });
 	host.serve(BoxEgressHosts, { compose: (table) => table.map(({ plugin, value }) => ({ plugin, hosts: value })) });
+	host.serve(BoxEvents, { compose: (table) => table.flatMap(({ value }) => value) });
 	// Reversed, so the first secret for a service is the one the map keeps.
 	host.serve(BoxSecrets, {
 		compose: (table) =>
@@ -70,7 +73,7 @@ export function serveHooks(host: FacetHost<PiRoamPrincipal>): void {
 				throw invalid("args", `cubicle: box ${box} has no Cubicle Box`);
 			}
 
-			return { box, boxId: stored.boxId, name: stored.boxName, state: stored.boxState, size: stored.size };
+			return boxView(box, stored);
 		};
 
 		return {

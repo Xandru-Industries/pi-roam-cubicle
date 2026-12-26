@@ -2,6 +2,7 @@
 
 import { callerKeyOf, type FacetHost, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { OwnerAccess, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { BoxEvents } from "../contract.server.ts";
 import { CubicleAccount } from "../contract.ts";
 import { CubicleAccess, gatewayFingerprintOf } from "./access.ts";
 import { boxOptions, cubicleApi } from "./api.ts";
@@ -18,6 +19,7 @@ export function serveAccount(host: FacetHost<PiRoamPrincipal>): void {
 			};
 			const store = self.get(CubicleStore, {});
 			const access = self.get(CubicleAccess, {});
+			const boxEvents = self.registry(BoxEvents);
 			const api = cubicleApi(self);
 			const value = store.accounts.at(thing);
 			const problem = access.accountProblems.at(thing);
@@ -65,7 +67,8 @@ export function serveAccount(host: FacetHost<PiRoamPrincipal>): void {
 				boxOptions: (_args, ctx) =>
 					api.withCubicle(ctx, (client, account) => boxOptions(client, account.org), thing),
 				deleteChatBox: async ({ id }, ctx) => {
-					await api.withCubicle(ctx, (client) => deleteChatBox(client, store, id, ctx), thing);
+					const listeners = boxEvents.value;
+					await api.withCubicle(ctx, (client) => deleteChatBox({ client, store, listeners }, id, ctx), thing);
 
 					return null;
 				},

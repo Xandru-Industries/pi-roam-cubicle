@@ -1,13 +1,16 @@
 // The one way the plugin makes a Box (TDD D5): safe to repeat under one make key, and a failed make leaves no Box. Reset
 // makes a fresh Box under the same thing. The sweep deletes a made Box only once its label and the plugin's record agree
-// (TDD D6), and a Box deleted from its page or replaced by Reset leaves its record emptied the same way.
+// (TDD D6), and a Box deleted from its page or replaced by Reset leaves its record emptied the same way. Other plugins'
+// listeners hear of each Box made, restored or reset, and may stop its delete (PRD D19).
 
 import { randomUUID } from "node:crypto";
 import type { BoxInfo, CreateBoxParams } from "@cubicle-hq/sdk";
 import { type Ctx, type Reference, reportError } from "@earendil-works/pi-roam/v1";
-import type { BaseImage, ProjectSettings } from "../contract.ts";
+import type { BoxEventKind, BoxEventListener, BoxView } from "../contract.server.ts";
+import { type BaseImage, CubicleBoxId, type ProjectSettings } from "../contract.ts";
+import { fits } from "../shared/fits.ts";
 import type { CubicleClient } from "./client.ts";
-import { type CubicleStore, madeRecord, type StoredMade } from "./store.ts";
+import { type CubicleStore, madeRecord, type StoredBox, type StoredMade } from "./store.ts";
 
 /** Cubicle pauses a made Box after this long without activity, in case the Pi stops (TDD D9). */
 const backstopSeconds = 1800;
@@ -153,13 +156,16 @@ export function nextKey(key: string) {
 	return chat ? `${chat[1]}-${Number(chat[2]) + 1}` : `reset-${randomUUID()}`;
 }
 
+type Deleting = Pick<Make, "client" | "records"> & { installId: string; listeners?: readonly BoxEventListener[] };
+
 /**
  * Deletes `box` if its `pi-roam-made` label names this Pi (`installId`) and the record under its make key names it:
  * once a chat is deleted, only the record proves the plugin made the Box (R2.33). Keeps the record, emptied like a
- * failed make's, so the chat's next make takes its next key. Answers whether it deleted.
+ * failed make's, so the chat's next make takes its next key. A listener's throw before the delete stops it. Answers
+ * whether it deleted.
  */
 export async function deleteMade(
-	{ client, records, installId }: Pick<Make, "client" | "records"> & { installId: string },
+	{ client, records, installId, listeners = [] }: Deleting,
 	box: BoxInfo,
 	signal?: AbortSignal,
 ) {
@@ -170,6 +176,12 @@ export async function deleteMade(
 		return false;
 	}
 
+	// Narrows the record's thing to a CubicleBox ID, which every string passes.
+	if (fits(CubicleBoxId, record.thing)) {
+		const { id: boxId, name, state, size } = box;
+		await askedBeforeDelete(listeners, { box: record.thing, boxId, name, state, size });
+	}
+
 	await client.boxes.delete(box.id, { signal });
 	await records.set(key, unmade(record));
 
@@ -178,6 +190,31 @@ export async function deleteMade(
 
 /** `record` once its Box is gone: kept, so the chat's next make takes its next key, as Cubicle keeps a used key 7 days. */
 export const unmade = (record: StoredMade): StoredMade => ({ ...record, boxId: "", org: "", thing: "" });
+
+/** Thing `box`'s Box as other plugins see it, from the store's record of it. */
+export const boxView = (box: CubicleBoxId, stored: StoredBox): BoxView => ({
+	box,
+	boxId: stored.boxId,
+	name: stored.boxName,
+	state: stored.boxState,
+	size: stored.size,
+});
+
+/** Tells each listener that `kind` happened to `box`; a listener's throw is only reported, as the Box is already there. */
+export async function told(listeners: readonly BoxEventListener[], kind: BoxEventKind, box: BoxView) {
+	for (const listener of listeners) {
+		await listener
+			.after?.({ kind, box })
+			.catch((error) => reportError(`cubicle: a listener of box ${box.boxId} being ${kind}`, error));
+	}
+}
+
+/** Asks each listener before `box` is deleted; the first throw stops the delete (R2.20). */
+export async function askedBeforeDelete(listeners: readonly BoxEventListener[], box: BoxView) {
+	for (const listener of listeners) {
+		await listener.beforeDelete?.(box);
+	}
+}
 
 /** The Box carrying all of `labels`, unless Cubicle is deleting it. */
 async function found(client: CubicleClient, labels: Labels, signal?: AbortSignal) {
