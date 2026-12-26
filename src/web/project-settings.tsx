@@ -20,6 +20,7 @@ import type { BaseImage, BoxSize, CubicleProject, ProjectChange, SnapshotQuota }
 import { messages } from "../messages.ts";
 import { useBoxOptions } from "./box-components.tsx";
 import styles from "./cubicle.module.css";
+import { SlotsLine } from "./snapshots.tsx";
 
 /** What the part reads: its registration's `read` (`web.tsx`). */
 export const PROJECT_READ = ["settings"] as const;
@@ -57,7 +58,6 @@ export function ProjectSettingsPart({
 	// A snapshot deleted at Cubicle is gone from its list, though this Pi still names it.
 	const missing = !building && settings.snapshot !== "" && slots?.holders.every(({ id }) => id !== settings.snapshot);
 	const recorded = building || phase === "setupFailed" || !settings.snapshot ? t(`build_${phase}`) : t("build_ready");
-	const used = slots?.holders.length ?? 0;
 
 	return (
 		<div className={styles.surface} data-cubicle-project-settings>
@@ -153,10 +153,7 @@ export function ProjectSettingsPart({
 				<>
 					<RowHeading>{t("quotaHeading")}</RowHeading>
 					<RowList>
-						<ValueRow
-							label={slots.max === undefined ? t("quotaUnlimited", used) : t("quotaUsed", used, slots.max)}
-							description={slots.max !== undefined && used >= slots.max ? t("quotaFull") : undefined}
-						/>
+						<SlotsLine slots={slots} />
 						{slots.holders.map(({ id, name, box, project }) => (
 							<ValueRow
 								key={id}

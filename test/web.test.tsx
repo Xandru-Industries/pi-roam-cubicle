@@ -20,6 +20,7 @@ import { PreviewTab } from "../src/web/preview-tab.tsx";
 import { PreviewHistory, PreviewZoom } from "../src/web/preview-view.tsx";
 import { Projects } from "../src/web/projects.tsx";
 import { BoxServices } from "../src/web/services.tsx";
+import { BoxSnapshots } from "../src/web/snapshots.tsx";
 import boxesWeb from "../src/web.tsx";
 
 const pi = ids.workspace("pi");
@@ -940,6 +941,33 @@ it("given web restarting 6 times in 10 minutes and api running, the Box page lis
 	assert.ok(await page.screen.findByText(webLog));
 	await page.user.click(within(webRow).getByRole("button", { name: "Restart" }));
 	await waitFor(() => assert.deepEqual(restarts, [{ name: "web" }]));
+});
+
+it("given a snapshot of this Box and one of another Box, the list counts 2 of 3 slots and restores only this Box's", async () => {
+	const restores: { snapshot: string }[] = [];
+	const thisBoxId = "chat-box-id";
+	const beforeChange = { id: "snapshot-before-change", name: "before-change", box: "chat-box", boxId: thisBoxId };
+	const workbenchBackup = { id: "snapshot-of-workbench", name: "backup", box: "workbench", boxId: "workbench-id" };
+	const twoOfThree = { max: 3, holders: [beforeChange, workbenchBackup].map((each) => ({ ...each, project: false })) };
+
+	const restoring = {
+		snapshots: async () => twoOfThree,
+		restore: async (args: { snapshot: string }) => {
+			restores.push(args);
+
+			return null;
+		},
+		deleteSnapshot: async () => null,
+	};
+
+	page.render(<BoxSnapshots restoring={restoring} boxId={thisBoxId} readOnly={false} />);
+
+	assert.ok(await page.screen.findByText("2 of 3 used across the organization"));
+	assert.ok(page.screen.getByText("Taken from workbench"));
+	// getByRole throws unless exactly one Restore shows, so the workbench's snapshot has none.
+	await page.user.click(page.screen.getByRole("button", { name: "Restore" }));
+
+	await waitFor(() => assert.deepEqual(restores, [{ snapshot: beforeChange.id }]));
 });
 
 it("given a Box of a chat deleted on 21 December, Global → Cubicle lists it with its dates, and Delete now deletes it", async () => {
