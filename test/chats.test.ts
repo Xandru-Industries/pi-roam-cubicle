@@ -399,3 +399,38 @@ test("given the chat's paused Box last used 8 days ago, the server's first tick 
 		[`chat-${chat.session}-2`],
 	);
 });
+
+test("given the chat's Box last used on 20 December, its page reads a delete date of 27 December, and Keep clears it", async () => {
+	const { chat, root, sendMessage, madeRecord, asOwner } = await chatInProject({
+		environmentsAtCubicle: [projectEnvironment],
+	});
+
+	await sendMessage();
+	const firstKey = `chat-${chat.session}-1`;
+	const record = await madeRecord(firstKey);
+	assert.ok(record);
+	const lastUsedAt = "2026-12-20T10:00:00.000Z";
+	await root(async (c) =>
+		(await c.get(CubicleStore, {})).setMade({ key: firstKey, made: { ...record, lastUsedAt } }, c),
+	);
+	const boxPage = { workspace: chat.session, thing: ids.thing(record.thing, CubicleBox) };
+
+	const [beforeKeep, afterKeep] = await asOwner(async (c) => {
+		const { deletion, keep } = await c.get(CubicleBox.contract, boxPage);
+		assert.ok(deletion && keep);
+		const before = await deletion({}, c);
+		await keep({ keep: true }, c);
+
+		return [before, await deletion({}, c)];
+	});
+
+	const sevenDaysAfterLastUse = "2026-12-27T10:00:00.000Z";
+	assert.deepEqual(
+		{ beforeKeep, afterKeep, keptInRecord: (await madeRecord(firstKey))?.keep },
+		{
+			beforeKeep: { keep: false, deleteAfter: sevenDaysAfterLastUse },
+			afterKeep: { keep: true, deleteAfter: "" },
+			keptInRecord: true,
+		},
+	);
+});

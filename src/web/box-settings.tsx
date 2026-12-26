@@ -19,7 +19,7 @@ import {
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
 import { MachineSettingsExtras } from "@earendil-works/pi-roam/v1/web/environments";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BoxSize, type CubicleBox, SIZES } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { fits } from "../shared/fits.ts";
@@ -51,6 +51,20 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 	const snapshotting = useAction(edit);
 	const resizing = useAction(edit);
 	const [nextSize, setNextSize] = useState<BoxSize>();
+	const keeping = useAction(edit);
+	// Its own action, so reading the date as the page opens disables no other control.
+	const readDeletion = useAction(edit).overlap;
+	const [deletion, setDeletion] = useState<{ keep: boolean; deleteAfter: string } | null>();
+
+	useEffect(() => {
+		if (!edit) {
+			return;
+		}
+
+		void readDeletion((ctx) => edit.deletion({}, ctx)).then(
+			(read) => read.kind === "done" && setDeletion(read.value),
+		);
+	}, [edit, readDeletion]);
 
 	const [snapshotName, setSnapshotName] = useState("");
 	const [snapshotNote, setSnapshotNote] = useState("");
@@ -113,6 +127,31 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 						</section>
 					)}
 
+					{deletion && (deletion.keep || deletion.deleteAfter) ? (
+						<div className={styles.actionsRow}>
+							<Text>
+								{deletion.keep
+									? t("kept")
+									: t("deletesOn", new Date(deletion.deleteAfter).toLocaleDateString())}
+							</Text>
+							{readOnly ? null : (
+								<Button
+									disabled={busy}
+									hierarchy="secondary"
+									onClick={() =>
+										void keeping.run(async (ctx) => {
+											await edit.keep({ keep: !deletion.keep }, ctx);
+											setDeletion(await edit.deletion({}, ctx));
+										})
+									}
+									pending={keeping.pending}
+								>
+									{t(deletion.keep ? "stopKeeping" : "keepBox")}
+								</Button>
+							)}
+						</div>
+					) : null}
+					<ErrorLine text={keeping.error} />
 					<ErrorLine
 						text={
 							problemText ? (problem?.details ? `${problemText} (${problem.details})` : problemText) : undefined

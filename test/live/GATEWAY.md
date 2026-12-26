@@ -51,6 +51,11 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 
 1. In the slice 8 project, start a chat and send a message, then delete the chat. Within 5 seconds `GET https://api.cubicle.sh/v1/boxes/{id}` reads `paused`, and **Global → Cubicle** still lists the Box.
 
+## Slice 15.1: Keep, and the delete date
+
+1. In the slice 8 project, start a chat, send a message and wait a minute. The chat Box's Settings read **Unused until** a date 7 days out, then **this Box is deleted with any work not pushed**.
+2. Choose **Keep this Box**. The page reads **Kept: this Box isn't deleted for being unused.**; reload it, and it still does.
+
 ## Slice R2: a sign-in runs the plugin's jobs over SSH through the wake gate
 
 1. On a Pi signed in with **Connect Cubicle** (slice 2.1), build the slice 20 project to **Ready**. The build log shows `Head: <sha>` and the services install, though the sign-in lacks `boxes:exec`.

@@ -1,6 +1,6 @@
 // `CubicleBox` kind on the server (`thingServer`): implements `pi.environments.machine`.
 
-import type { FacetHost, PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import {
 	MachineConnections,
@@ -12,6 +12,7 @@ import { CubicleBox } from "../contract.ts";
 import { CubicleAccess } from "./access.ts";
 import { cubicleApi, resize } from "./api.ts";
 import { listeningPorts } from "./listening-ports.ts";
+import { deleteAfter } from "./loop.ts";
 import { CubicleStore } from "./store.ts";
 
 /** Serves the `CubicleBox` kind on `host`. */
@@ -25,6 +26,26 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 			const api = cubicleApi(self);
 			const value = store.boxes.at(thing);
 			const problem = access.boxProblems.at(thing);
+
+			/** The make key and record of this thing's Box, when the plugin made it. */
+			const made = async (ctx: Ctx) => {
+				const boxId = (await store.boxes.get(thing, ctx))?.boxId;
+
+				if (!boxId) {
+					return undefined;
+				}
+
+				for (const key of await store.madeOf({ thing }, ctx)) {
+					const record = await store.made.get(key, ctx);
+
+					if (record?.boxId === boxId) {
+						return { key, record };
+					}
+				}
+
+				return undefined;
+			};
+
 			return {
 				status: machineStatus(self, thing),
 				desktopInfo: (_, ctx) => access.desktopInfo({ machine: thing }, ctx),
@@ -80,6 +101,22 @@ export function serveBox(host: FacetHost<PiRoamPrincipal>): void {
 				deleteRemote: async (_args, ctx) => {
 					await access.deleteRemoteBox({ machine: thing }, ctx);
 					await machineGone(thing, ctx);
+					return null;
+				},
+				deletion: async (_args, ctx) => {
+					const record = (await made(ctx))?.record;
+
+					return record ? { keep: record.keep, deleteAfter: deleteAfter(record) } : null;
+				},
+				keep: async ({ keep }, ctx) => {
+					const found = await made(ctx);
+
+					if (!found) {
+						throw invalid("args", "cubicle: only a Box the plugin made can be kept");
+					}
+
+					await store.setMade({ key: found.key, made: { ...found.record, keep } }, ctx);
+
 					return null;
 				},
 			};
