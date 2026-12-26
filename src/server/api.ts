@@ -3,6 +3,7 @@
 import { join } from "node:path";
 import { CubicleApiError } from "@cubicle-hq/sdk";
 import {
+	type Context,
 	type Ctx,
 	invalid,
 	obj,
@@ -36,7 +37,7 @@ export function cubicleApi(self: Self<PiRoamPrincipal>, factory: CubicleClientFa
 	const controllerUrl = apiEndpoint(join(self.registry(ServerRuntime).value.dataDir, "cubicle"));
 	const createClient: CubicleClientFactory = (options) => factory({ ...options, apiUrl: controllerUrl });
 
-	async function findAccountId(ctx: Ctx): Promise<CubicleAccountId> {
+	async function findAccountId(ctx: Context): Promise<CubicleAccountId> {
 		const meta = await store.meta.get("default", ctx);
 
 		if (meta === undefined || meta.activeAccount === "" || !fits(CubicleAccountId, meta.activeAccount)) {
@@ -48,12 +49,12 @@ export function cubicleApi(self: Self<PiRoamPrincipal>, factory: CubicleClientFa
 		return meta.activeAccount;
 	}
 
-	async function readAccount(accountId: CubicleAccountId, ctx: Ctx): Promise<StoredAccount> {
+	async function readAccount(accountId: CubicleAccountId, ctx: Context): Promise<StoredAccount> {
 		return (await store.accounts.get(accountId, ctx)) ?? emptyAccount();
 	}
 
 	/** Runs `use` with a client for `accountId`, the active account by default. */
-	async function withCubicle<T>(ctx: Ctx, use: UseCubicle<T>, accountId?: CubicleAccountId): Promise<T> {
+	async function withCubicle<T>(ctx: Context, use: UseCubicle<T>, accountId?: CubicleAccountId): Promise<T> {
 		const id = accountId ?? (await findAccountId(ctx));
 		const account = await readAccount(id, ctx);
 		const endpoint = account.managed?.endpoint ?? account.apiUrl;
