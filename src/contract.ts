@@ -255,6 +255,8 @@ export const CubicleBox = boxesPlugin.thing("box", {
 		pause: method(obj({ includeMemory: opt(bool()) }), nul()),
 		/** Takes a snapshot of the Box. */
 		snapshot: method(obj({ name: str({ min: 1, max: 128 }), includeMemory: opt(bool()) }), SnapshotResult),
+		/** Changes the Box's size in place; the Box reboots and loses its memory. */
+		resize: method(obj({ size: BoxSize }), nul()),
 		/** Permanently deletes the remote Box on Cubicle. */
 		deleteRemote: method(obj({}), nul()),
 	},
@@ -288,6 +290,7 @@ export const CubicleBox = boxesPlugin.thing("box", {
 				"start",
 				"pause",
 				"snapshot",
+				"resize",
 				"deleteRemote",
 			],
 		},
