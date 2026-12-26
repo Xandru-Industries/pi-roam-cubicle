@@ -1,9 +1,9 @@
-// Session worker's SSH connections for `CubicleBox` (`MachineEnvs`):
-// keeps one `pi-env` SSH connection per Box while its prepared target stays the same,
+// Session worker's connections for `CubicleBox` (`MachineEnvs`), each through the server's SSH relay (TDD D15):
+// keeps one `pi-env` connection per Box while its relay target stays the same,
 // and replaces it whenever the Box or account revision changes. A lost connection starts again only once the server's
 // wake gate lets it, so a reconnect can't wake a Box a person or the loop just paused.
 
-import { BACKGROUND_CONTEXT, type Context, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { Context, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import {
 	Connection,
 	type ConnectionFetch,
@@ -16,19 +16,20 @@ import {
 import type { MachineProcess, MachineProcessOptions } from "@earendil-works/pi-roam/v1/worker/environments";
 import type { HarnessLocation } from "@earendil-works/pi-roam/v1/worker/harness";
 import type { CubicleBoxId } from "../contract.ts";
-import type { CubicleTarget } from "../own.ts";
-import { type CubicleSshConnecting, connectToBox, filesOf } from "../shared/ssh-connection.ts";
+import type { CubicleRelayTarget } from "../own.ts";
+import { relayed } from "../shared/relayed.ts";
+import { filesOf } from "../shared/ssh-connection.ts";
 
 /** Runtime dependencies for `BoxConnections`. */
-export type BoxConnecting = CubicleSshConnecting & {
-	readonly lookup: (machine: CubicleBoxId, workspace: WorkspaceId, context: Context) => Promise<CubicleTarget>;
+export type BoxConnecting = {
+	readonly lookup: (machine: CubicleBoxId, workspace: WorkspaceId, context: Context) => Promise<CubicleRelayTarget>;
 	readonly RemoteExecutionEnv: typeof RemoteExecutionEnv;
 	readonly openProcess: typeof openProcess;
 	readonly connectionFetch: typeof connectionFetch;
 };
 
 type Kept = {
-	readonly target: CubicleTarget;
+	readonly target: CubicleRelayTarget;
 	readonly connection: Connection;
 	readonly http: ConnectionFetch;
 };
@@ -90,113 +91,17 @@ export class BoxConnections {
 		const target = await this.#connecting.lookup(machine, workspace, context);
 		if (this.#closed) throw new Error("cubicle: the worker's SSH connections closed");
 
-		return this.#connectionFor(machine, workspace, target);
+		return this.#connectionFor(machine, target);
 	}
 
-	#connectionFor(machine: CubicleBoxId, workspace: WorkspaceId, target: CubicleTarget): Kept {
+	#connectionFor(machine: CubicleBoxId, target: CubicleRelayTarget): Kept {
 		const kept = this.#kept.get(machine);
 		if (kept !== undefined && sameTarget(kept.target, target)) return kept;
 		if (kept !== undefined) closeKept(kept);
-		const admit = () => this.#connecting.lookup(machine, workspace, BACKGROUND_CONTEXT);
-		const connection = new GatedConnection(connectToBox(target, this.#connecting).connection, admit);
+		const connection = new Connection({ transport: relayed(target.socket, target.ticket) });
 		const next: Kept = { target, connection, http: this.#connecting.connectionFetch(connection) };
 		this.#kept.set(machine, next);
 		return next;
-	}
-}
-
-type Json = Parameters<Connection["request"]>[1];
-
-type RequestOptions = NonNullable<Parameters<Connection["request"]>[2]>;
-
-type Reply = ReturnType<Connection["request"]>;
-
-type Live = { readonly info: RemoteInfo; readonly session: number };
-
-/**
- * A pi-env connection that starts again only after `admit` lets it. pi-env's own `Connection` starts again by itself on
- * the next request after it is lost, which would reach a paused Box past the wake gate, since the gateway starts it.
- */
-class GatedConnection extends Connection {
-	readonly #inner: Connection;
-	readonly #admit: () => Promise<CubicleTarget>;
-	#live: Promise<Live> | undefined;
-
-	constructor(inner: Connection, admit: () => Promise<CubicleTarget>) {
-		// The base never connects: every member goes to `inner`, on the session `admit` let start.
-		super({ command: [] });
-		this.#inner = inner;
-		this.#admit = admit;
-	}
-
-	override async info(): Promise<RemoteInfo> {
-		return (await this.#admitted()).info;
-	}
-
-	override async session(): Promise<number> {
-		return (await this.#admitted()).session;
-	}
-
-	override request(op: string, json: Json, options: RequestOptions = {}): Reply {
-		if (options.session !== undefined) {
-			return this.#inner.request(op, json, options);
-		}
-
-		return this.#pinned(op, json, options, true);
-	}
-
-	override kill(id: number, session: number): void {
-		this.#inner.kill(id, session);
-	}
-
-	override close(): Promise<void> {
-		return this.#inner.close();
-	}
-
-	/** Sends on the session `admit` let start; if that session ended before the request left, asks `admit` once more. */
-	async #pinned(op: string, json: Json, options: RequestOptions, again: boolean): Reply {
-		const live = this.#admitted();
-		const { session } = await live;
-		let sent = false;
-
-		const onStart = (id: number, started: number) => {
-			sent = true;
-			options.onStart?.(id, started);
-		};
-
-		try {
-			return await this.#inner.request(op, json, { ...options, session, onStart });
-		} catch (error) {
-			if (sent || !again) {
-				throw error;
-			}
-
-			if (this.#live === live) {
-				this.#live = undefined;
-			}
-
-			return this.#pinned(op, json, options, false);
-		}
-	}
-
-	#admitted(): Promise<Live> {
-		if (this.#live !== undefined) {
-			return this.#live;
-		}
-
-		const live = this.#admit().then(async () => ({
-			info: await this.#inner.info(),
-			session: await this.#inner.session(),
-		}));
-
-		this.#live = live;
-		live.catch(() => {
-			if (this.#live === live) {
-				this.#live = undefined;
-			}
-		});
-
-		return live;
 	}
 }
 
@@ -205,14 +110,6 @@ function closeKept({ connection, http }: Kept): void {
 	connection.close();
 }
 
-function sameTarget(a: CubicleTarget, b: CubicleTarget): boolean {
-	return (
-		a.host === b.host &&
-		a.user === b.user &&
-		a.port === b.port &&
-		a.identityFile === b.identityFile &&
-		a.knownHostsFile === b.knownHostsFile &&
-		a.hostKeyAlias === b.hostKeyAlias &&
-		a.revision === b.revision
-	);
+function sameTarget(a: CubicleRelayTarget, b: CubicleRelayTarget): boolean {
+	return a.socket === b.socket && a.ticket === b.ticket && a.revision === b.revision;
 }

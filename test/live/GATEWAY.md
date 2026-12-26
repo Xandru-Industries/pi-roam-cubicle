@@ -131,3 +131,9 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 1. On a Pi signed in with **Connect Cubicle**, open a running chat Box's page with no chat open. **Files** lists `/home/cubicle/repo`, and a terminal there prints the Box's name for `hostname`.
 2. On the Pi, `ls -la "${TMPDIR:-/tmp}"/cubicle-relay-*` shows a `drwx------` folder holding `relay.sock`, and `ps -ef | grep -- "serve --token"` shows the server's `ssh` running pi-env.
 3. Still with no chat open, choose **Start**, then **Stop** 4 seconds later; do it three times. Each time `GET https://api.cubicle.sh/v1/boxes/{id}` with the org API key reads `paused` for 2 minutes. Before this slice, one try in three woke the Box again.
+
+## Slice 40: workers reach Boxes only through the relay
+
+1. On a Pi signed in with **Connect Cubicle**, start a chat in the slice 20 project and ask the agent to run `hostname`. It answers with the Box's name.
+2. On the Pi, `ps -eo pid,ppid,args | grep -- "serve --token"` lists one `ssh` per channel, each a child of the Pi Roam server, none of a session worker; no worker's arguments name the gateway key file.
+3. With the chat open, choose **Start** on the chat Box's Settings, then **Stop** 4 seconds later; do it three times. Each time `GET https://api.cubicle.sh/v1/boxes/{id}` with the org API key reads `paused` for 2 minutes. Before this slice, one try in three woke the Box again.
