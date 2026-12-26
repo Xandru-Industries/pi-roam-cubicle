@@ -1,6 +1,7 @@
 // Server-side `MachineConnector` for `CubicleBox` (`MachineHosts`):
 // connects over Cubicle's SSH Gateway (`ssh <box-id>@<sshHost>`) via `pi-env`,
-// automatically waking paused Boxes and providing Files, keptTerminals, and `pi-env http` fetch.
+// automatically waking paused Boxes and providing Files, keptTerminals, and `pi-env http` fetch. Kept terminals are
+// scoped to the Cubicle Box, so a copy, which keeps its source's terminal holders, lists none of its source's (PRD D18).
 
 import type { Context, FolderPath } from "@earendil-works/pi-roam/v1";
 import {
@@ -57,7 +58,7 @@ async function connectBox(
 	}
 	await access.reportBoxProblem({ machine, revision, problem: null }, context);
 	const { connection } = opened;
-	const terminals = keptTerminals(connection);
+	const terminals = boxTerminals(keptTerminals(connection), target.user);
 	const http = connectionFetch(connection);
 	return {
 		host: { env, hidden: [], platform: "posix", home, uploads, terminals, fetch: http.fetch },
@@ -65,5 +66,20 @@ async function connectBox(
 			http.close();
 			connection.close();
 		},
+	};
+}
+
+type KeptTerminals = ReturnType<typeof keptTerminals>;
+
+/** `terminals` with each scope suffixed with Cubicle Box `boxId`, the SSH user of its target. */
+export function boxTerminals(terminals: KeptTerminals, boxId: string): KeptTerminals {
+	const scoped = (scope: string) => `${scope}@${boxId}`;
+
+	return {
+		open: ({ keep, ...options }) =>
+			terminals.open(keep ? { ...options, keep: { ...keep, scope: scoped(keep.scope) } } : options),
+		attach: (options) => terminals.attach({ ...options, scope: scoped(options.scope) }),
+		list: (scope) => terminals.list(scoped(scope)),
+		close: (scope, id) => terminals.close(scoped(scope), id),
 	};
 }
