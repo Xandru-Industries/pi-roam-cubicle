@@ -111,6 +111,19 @@ async function agentRuns({
 
 const makeBox = 'const { box } = await tools.cubicle__boxes__box__create({ name: "Web box" });';
 
+test("given an agent that made three Boxes, its fourth create is refused with the limit", async () => {
+	const { fake, returned } = await agentRuns({
+		script:
+			"const refused = []; for (const name of ['Box 1', 'Box 2', 'Box 3', 'Box 4']) " +
+			"await tools.cubicle__boxes__box__create({ name }).catch((error) => refused.push(String(error))); " +
+			"return { refused };",
+	});
+
+	const limitRefusal = "Error: cubicle: a chat's agents make at most 3 Boxes; ask the person to delete one";
+
+	assert.deepEqual({ returned, boxes: fake.boxes.length }, { returned: { refused: [limitRefusal] }, boxes: 3 });
+});
+
 test("given a Box running web after 2 restarts, the agent lists it, restarts it and reads its logs", async () => {
 	const webLog = "2026-12-25T10:00:00+0000 box web.sh[401]: ready on 3000\n";
 	// What the services read prints per service: name, restarts, restarts in the last 10 minutes, systemd's state.
