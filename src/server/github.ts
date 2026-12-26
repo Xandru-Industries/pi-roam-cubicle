@@ -1,7 +1,9 @@
 // Git credentials for a project's Boxes (TDD D12): the Pi signs a JWT with the project's GitHub App key and trades it
 // for a one-hour installation token that reaches only the project's repo; `on-box.ts` hands it to the Box's git.
 
+import { execFile } from "node:child_process";
 import { createPrivateKey, createSign } from "node:crypto";
+import { promisify } from "node:util";
 import { type Ctx, invalid, obj, opt, type Reference, str } from "@earendil-works/pi-roam/v1";
 import { type Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import type { CubicleProjectId, ProjectSettings } from "../contract.ts";
@@ -91,4 +93,56 @@ export async function handProjectToken(
 	if (token !== undefined) {
 		await handToken(runner, boxId, token);
 	}
+}
+
+/** Where git reads GitHub's repos; tests point `GITHUB_GIT_URL` at a folder of local repos. */
+const githubGit = () => process.env.GITHUB_GIT_URL ?? "https://github.com";
+
+/** What a failed `git` run leaves on its error. */
+const GitFailure = obj({ stdout: str(), stderr: str() }, { open: true });
+
+/**
+ * The commit `branch` of `repo` points at, the default branch's when `branch` is "", read with `git ls-remote` on the
+ * Pi. `token` reads a private repo: it reaches git as an HTTP header in git's environment, never in argv or a file.
+ */
+export async function branchHead({ repo, branch }: Pick<ProjectSettings, "repo" | "branch">, token?: string) {
+	const ref = branch === "" ? "HEAD" : `refs/heads/${branch}`;
+	// No prompt for a password on a repo it can't read: the read fails instead.
+	const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
+
+	if (token !== undefined) {
+		const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+		env.GIT_CONFIG_COUNT = "1";
+		env.GIT_CONFIG_KEY_0 = "http.extraHeader";
+		env.GIT_CONFIG_VALUE_0 = `Authorization: Basic ${basic}`;
+	}
+
+	const argv = ["ls-remote", `${githubGit()}/${repo}.git`, ref];
+
+	let answer: { stdout: string; stderr: string };
+
+	try {
+		answer = await promisify(execFile)("git", argv, { env, timeout: 30_000 });
+	} catch (error) {
+		if (!fits(GitFailure, error)) {
+			throw error;
+		}
+
+		answer = error;
+	}
+
+	const { stdout, stderr } = answer;
+
+	const head = /^([0-9a-f]{40,64})\t/m.exec(stdout)?.[1];
+
+	if (head === undefined) {
+		throw new Error(`GitHub gave no head for ${repo}: ${stderr.trim() || `no ${ref}`}`);
+	}
+
+	return head;
+}
+
+/** The project's branch head, read with its GitHub App's token when it has one. */
+export async function projectHead(app: ProjectApp, ctx: Ctx) {
+	return branchHead(app.project, await projectToken(app, ctx));
 }
