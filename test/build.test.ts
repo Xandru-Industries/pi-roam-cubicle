@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { Cubicle } from "@cubicle-hq/sdk";
 import type { ProjectBuild } from "../src/contract.ts";
-import { buildProject } from "../src/server/project.ts";
+import { type BuildJob, buildProject } from "../src/server/project.ts";
 import { commandsRunner } from "../src/server/runner.ts";
 import { type FakeBox, type FakeSnapshot, fakeCubicle, setupUnit } from "./fake-cubicle.ts";
 
@@ -36,13 +36,13 @@ const clonesHelloWorldAtMaster = /set -- 'octocat\/Hello-World' 'master'\n/;
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
 afterEach(() => cubicle?.close());
 
-type BuildSetup = { build: ProjectBuild; snapshot?: string; setup?: ReturnType<typeof setupUnit> } & Omit<
-	Parameters<typeof fakeCubicle>[0],
-	"connection"
->;
+type FakeSetup = Omit<Parameters<typeof fakeCubicle>[0], "connection">;
+
+type BuildSetup = { build: ProjectBuild; snapshot?: string; setup?: ReturnType<typeof setupUnit> } & FakeSetup &
+	Pick<BuildJob, "prepare">;
 
 /** Runs Hello World's `build` against a fake holding the rest of the setup; returns the fake and what was saved. */
-async function built({ build, snapshot = "", setup = setupUnit(), ...fake }: BuildSetup) {
+async function built({ build, snapshot = "", prepare, setup = setupUnit(), ...fake }: BuildSetup) {
 	cubicle = await fakeCubicle({ connection, stdoutOf: setup.stdoutOf, ...fake });
 	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org, pollIntervalMs: fastMs });
 	const saved = { build, snapshot };
@@ -53,7 +53,7 @@ async function built({ build, snapshot = "", setup = setupUnit(), ...fake }: Bui
 
 	const project = helloWorld;
 	const sameForEveryBuild = { labels: {}, name: snapshotName, runner: commandsRunner(client), pollMs: fastMs };
-	await buildProject({ client, project, build, snapshot, save, ...sameForEveryBuild, retryMs: fastMs });
+	await buildProject({ client, project, build, snapshot, save, prepare, ...sameForEveryBuild, retryMs: fastMs });
 
 	return { fake: cubicle, saved, setup };
 }
@@ -83,6 +83,15 @@ test("given a build cut off after setup, the rerun makes no Box, runs nothing an
 	assert.deepEqual(fake.boxes, []);
 	assert.deepEqual(fake.snapshots, [{ id: saved.snapshot, name: snapshotName, includeMemory: false }]);
 	assert.equal(saved.build.phase, "ready");
+});
+
+test("given a prepare step, such as the git token's hand-off, it readies the builder before the clone runs", async () => {
+	const prepared: { builder: string; commandsBefore?: number }[] = [];
+	const prepare = async (builder: string) => void prepared.push({ builder, commandsBefore: cubicle?.commands.length });
+	const { fake, setup } = await built({ build: { ...notBuilt, phase: "making", id: buildId }, prepare });
+
+	assert.deepEqual(prepared, [{ builder: fake.made[0]?.id, commandsBefore: 0 }]);
+	assert.equal(setup.starts.length, 1);
 });
 test("given a rerun that finds the setup unit started before a restart, it reads that unit's journal and starts no second setup", async () => {
 	const setupOutput = "installed 12 packages\n";

@@ -62,6 +62,12 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 2. Choose **Delete now**. The row goes, and `GET https://api.cubicle.sh/v1/boxes/{id}` answers 404 once Cubicle finishes deleting.
 3. Keep Global → Cubicle open in one tab. Delete a chat in another: within a few seconds its Box reads **Paused** under Pi Roam Boxes and shows under **Boxes of deleted chats**, with no reload. Choose **Delete now**: the Box leaves both tables.
 
+## Slice 16: git on a chat's Box with the project's GitHub App
+
+1. In the slice 8 project's settings, under **GitHub App**, fill **App ID** and **Installation ID**, and paste the App's private key into **Private key**. The field empties and reads **Saved · paste a new key to replace it**.
+2. Set **Repository** to a private repo the App is installed on, choose **Build**, and wait for **Ready**.
+3. Start a chat and ask the agent to run `git -C /home/cubicle/repo push --dry-run origin HEAD:refs/heads/gateway-check` and `sudo grep -rlsF -D skip -f /run/cubicle-pi/git-token --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev --exclude-dir=run /`. The push succeeds, and the search prints nothing.
+
 ## Slice R2: a sign-in runs the plugin's jobs over SSH through the wake gate
 
 1. On a Pi signed in with **Connect Cubicle** (slice 2.1), build the slice 20 project to **Ready**. The build log shows `Head: <sha>` and the services install, though the sign-in lacks `boxes:exec`.

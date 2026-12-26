@@ -22,7 +22,7 @@ import { fits } from "../shared/fits.ts";
 import { CubicleAccess } from "./access.ts";
 import { cubicleApi } from "./api.ts";
 import type { CubicleClient } from "./client.ts";
-import { pemOf } from "./github.ts";
+import { handProjectToken, pemOf } from "./github.ts";
 import { setupState, startSetup } from "./on-box.ts";
 import type { BoxRunner } from "./runner.ts";
 import { CubicleStore } from "./store.ts";
@@ -75,6 +75,7 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 
 	host.serve(ProjectBuilds, (_params, self) => {
 		const store = self.get(CubicleStore, {});
+		const secrets = self.get(Secrets, {});
 		const api = cubicleApi(self);
 		// CubicleAccess holds the wake gate that admits a sign-in's build jobs over SSH, so it serves before a build resumes.
 		self.get(CubicleAccess, {});
@@ -108,19 +109,14 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 
 				const signal = ctx.abortSignal;
 				await api
-					.withRunner(ctx, (runner, client) =>
-						buildProject({
-							client,
-							runner,
-							project: saved,
-							build,
-							snapshot: saved.snapshot,
-							save,
-							labels,
-							name,
-							signal,
-						}),
-					)
+					.withRunner(ctx, (runner, client) => {
+						const prepare = (boxId: string) =>
+							handProjectToken({ runner, secrets, thing, project: saved }, boxId, ctx);
+
+						const job = { client, project: saved, build, snapshot: saved.snapshot, save, labels, name, prepare };
+
+						return buildProject({ ...job, runner, signal });
+					})
 					.catch(async (error: Error) => {
 						// The server stopping cuts the build off; the rerun after its start carries on.
 						if (signal?.aborted) {
@@ -178,6 +174,8 @@ export type BuildJob = {
 	save: (build: ProjectBuild, snapshot?: string) => Promise<void>;
 	labels: Record<string, string>;
 	name: string;
+	/** Readies the builder before the clone, such as handing it the git token. */
+	prepare?: (builderId: string) => Promise<void>;
 	/** How long to wait between tries to delete the builder while Cubicle still uploads its snapshot (R1.18). */
 	retryMs?: number;
 	/** How long to wait between reads of the running setup. */
@@ -188,7 +186,7 @@ export type BuildJob = {
 
 /** Runs `build` from its saved phase until it is ready or failed, so a build a restart cut off carries on. */
 export async function buildProject(job: BuildJob) {
-	const { client, runner, project, snapshot, save, labels, name, retryMs = 4000, signal } = job;
+	const { client, runner, project, snapshot, save, labels, name, prepare, retryMs = 4000, signal } = job;
 	const { pollMs = 5000 } = job;
 	let { build } = job;
 	const step = (change: Partial<ProjectBuild>, newSnapshot?: string) => {
@@ -204,6 +202,7 @@ export async function buildProject(job: BuildJob) {
 				const builder = await client.boxes.create(params, { idempotencyKey: `pi-roam-build-${build.id}` });
 				await step({ phase: "setup", builder: builder.id });
 			} else if (build.phase === "setup") {
+				await prepare?.(build.builder);
 				const unit = `cubicle-pi-setup-${build.id}.service`;
 				const read = () => setupState(runner, build.builder, unit);
 				let setup = await read();

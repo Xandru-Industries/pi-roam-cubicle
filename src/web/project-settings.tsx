@@ -73,6 +73,30 @@ export function ProjectSettingsPart({
 					onPick={save && ((image) => save({ image }))}
 				/>
 			</RowList>
+			<RowHeading>{t("githubHeading")}</RowHeading>
+			<RowList>
+				<TextSetting
+					label={t("githubAppId")}
+					placeholder="123456"
+					value={settings.githubAppId}
+					onSave={save && ((githubAppId) => save({ githubAppId }))}
+				/>
+				<TextSetting
+					label={t("githubInstallation")}
+					placeholder="12345678"
+					value={settings.githubInstallation}
+					onSave={save && ((githubInstallation) => save({ githubInstallation }))}
+				/>
+				{edit && (
+					<TextSetting
+						label={t("githubKey")}
+						placeholder={t(settings.githubKey ? "githubKeySaved" : "githubKeyPlaceholder")}
+						value=""
+						secret
+						onSave={(privateKey) => void action.overlap((ctx) => edit.setGithubKey({ privateKey }, ctx))}
+					/>
+				)}
+			</RowList>
 			<RowHeading>{t("projectSnapshotHeading")}</RowHeading>
 			<RowList>
 				<ValueRow
@@ -98,11 +122,14 @@ function TextSetting({
 	label,
 	placeholder,
 	value,
+	secret,
 	onSave,
 }: {
 	label: string;
 	placeholder: string;
 	value: string;
+	/** Hides what is typed, as for a key. */
+	secret?: boolean;
 	onSave: ((value: string) => void) | undefined;
 }) {
 	const { t } = useMessages(messages);
@@ -129,6 +156,7 @@ function TextSetting({
 				<Input
 					aria-label={label}
 					autoComplete="off"
+					type={secret ? "password" : "text"}
 					placeholder={placeholder}
 					value={draft ?? value}
 					onValueChange={setDraft}

@@ -148,3 +148,20 @@ it("given a build taking the snapshot, the status says so and Build is off", asy
 	assert.ok(await on.screen.findByText("Taking the snapshot…"));
 	assert.ok(on.screen.getByRole("button", { name: "Build" }).hasAttribute("disabled"));
 });
+
+it("given an editor, pasting the App's key sends it to the vault alone and leaves the field empty", async () => {
+	const appKey = "-----BEGIN PRIVATE KEY----- MIIEvQIBADANBg -----END PRIVATE KEY-----";
+	const on = await opened({ settings: newProject, ticks: editorTicks });
+	const keyField = await on.screen.findByLabelText("Private key");
+	await on.user.type(keyField, `${appKey}{Enter}`);
+
+	await waitFor(() =>
+		assert.deepEqual(
+			on.log.calls.filter(({ method }) => method === "setGithubKey").map(({ args }) => args),
+			[{ privateKey: appKey }],
+		),
+	);
+	assert.deepEqual(changesSent(on), []);
+	assert.ok("value" in keyField);
+	assert.equal(keyField.value, "");
+});
