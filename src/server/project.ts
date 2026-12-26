@@ -18,6 +18,7 @@ import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { CubicleProject, CubicleProjectId, type ProjectBuild, type ProjectSettings } from "../contract.ts";
 import { boxesPlugin } from "../plugin.ts";
 import { fits } from "../shared/fits.ts";
+import { CubicleAccess } from "./access.ts";
 import { cubicleApi } from "./api.ts";
 import type { CubicleClient } from "./client.ts";
 import { setupState, startSetup } from "./on-box.ts";
@@ -61,6 +62,9 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(ProjectBuilds, (_params, self) => {
 		const store = self.get(CubicleStore, {});
 		const api = cubicleApi(self);
+		// CubicleAccess holds the wake gate that admits a sign-in's build jobs over SSH, so it serves before a build resumes.
+		self.get(CubicleAccess, {});
+
 		const job = self.job(BuildRun, {
 			run: async ({ thing, id }, ctx) => {
 				const saved = await store.projects.get(thing, ctx);

@@ -82,10 +82,54 @@ export function cubicleApi(self: Self<PiRoamPrincipal>, factory: CubicleClientFa
 	}
 
 	/** Runs `use` with the runner for the plugin's jobs on Boxes, beside `withCubicle`'s client and account. */
-	const withRunner = <T>(ctx: Ctx, use: UseRunner<T>, accountId?: CubicleAccountId) =>
-		withCubicle(ctx, (client, account) => use(commandsRunner(client), client, account), accountId);
+	async function withRunner<T>(ctx: Ctx, use: UseRunner<T>, accountId?: CubicleAccountId) {
+		const id = accountId ?? (await findAccountId(ctx));
+		const ssh = sshRoutes.get(controllerUrl);
+
+		return withCubicle(
+			ctx,
+			async (client, account) => {
+				// Cubicle refuses boxes:exec to the pi-roam sign-in, so a person's sign-in runs its jobs over SSH.
+				const overSsh = ssh && account.managed && !(await canExec(client, account));
+
+				return use(overSsh ? ssh(client, id, ctx) : commandsRunner(client), client, account);
+			},
+			id,
+		);
+	}
 
 	return { controllerUrl, createClient, findAccountId, readAccount, withCubicle, withRunner };
+}
+
+type SshRunnerFor = (client: CubicleClient, account: CubicleAccountId, ctx: Ctx) => BoxRunner;
+
+/** Each Pi's SSH runner for an account, by its Controller URL; access.ts adds it, so every runner shares its gate. */
+const sshRoutes = new Map<string, SshRunnerFor>();
+
+/** Sends the jobs of a sign-in without boxes:exec on the Pi with `controllerUrl` through `route`. */
+export const routeSsh = (controllerUrl: string, route: SshRunnerFor) => void sshRoutes.set(controllerUrl, route);
+
+/** Each credential's canExec answer, by its vault token and the account's revision, which every reconnect moves on. */
+const execByRevision = new Map<string, boolean>();
+
+/**
+ * Whether `account`'s credential may use Cubicle's commands API: a write org API key, or a connection that lists
+ * boxes:exec. Cubicle refuses boxes:exec to the pi-roam sign-in, so a person's sign-in reads false.
+ */
+export async function canExec(client: CubicleClient, account: StoredAccount): Promise<boolean> {
+	const credential = `${account.apiKeyToken}@${account.revision}`;
+	const known = execByRevision.get(credential);
+
+	if (known !== undefined) {
+		return known;
+	}
+
+	const { apiKey } = await client.me();
+	const can = apiKey?.scope === "write" || apiKey?.connection?.permissions.includes("boxes:exec") === true;
+
+	execByRevision.set(credential, can);
+
+	return can;
 }
 
 /** A refusal's JSON: its code, message and reason, and any other field as its detail. */
