@@ -5,8 +5,11 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
-import { parseServices, type Service, serviceScript, serviceUnit } from "../src/server/services.ts";
+import { afterEach, test } from "node:test";
+import { Cubicle } from "@cubicle-hq/sdk";
+import { commandsRunner } from "../src/server/runner.ts";
+import { parseServices, type Service, serviceHealth, serviceScript, serviceUnit } from "../src/server/services.ts";
+import { fakeCubicle } from "./fake-cubicle.ts";
 
 const webService = { name: "web", command: "npm run dev", cwd: "app", port: undefined, env: {} };
 
@@ -81,5 +84,45 @@ const invalidFiles = [
 for (const { problem, file } of invalidFiles) {
 	test(`given a file with ${problem}, parsing refuses it`, () => {
 		assert.throws(() => parseServices(file), /^Error: \.amp\/services\.yaml: /);
+	});
+}
+
+let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
+
+afterEach(() => cubicle?.close());
+
+/** The health read from a Box whose restart command prints `printed`, as a Box with web installed would. */
+async function healthOfWeb({ printed }: { printed: string }) {
+	const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: "acme" }, permissions: [] };
+	// A UUID, since the SDK reads any other reference as a Box name in the org.
+	const box = { id: "11111111-1111-4111-8111-111111111111", name: "chat-box", size: "small", state: "running" };
+	const stdoutOf = (argv: string[]) => (argv.join(" ").includes("NRestarts") ? printed : "");
+	cubicle = await fakeCubicle({ connection, boxes: [box], stdoutOf });
+	const client = new Cubicle({ apiUrl: cubicle.url, apiKey: cubicle.apiKey, org: connection.org.name });
+
+	return serviceHealth(commandsRunner(client), box.id);
+}
+
+const restartCases = [
+	{
+		given: "web restarted 7 times, 6 in the last 10 minutes",
+		printed: "web 7 6\n",
+		expected: { name: "web", restarts: 7, recentRestarts: 6, healthy: false },
+	},
+	{
+		given: "web restarted 7 times, none in the last 10 minutes",
+		printed: "web 7 0\n",
+		expected: { name: "web", restarts: 7, recentRestarts: 0, healthy: true },
+	},
+	{
+		given: "web started by hand after 6 restarts in the last 10 minutes, and restarted once since",
+		printed: "web 1 7\n",
+		expected: { name: "web", restarts: 1, recentRestarts: 1, healthy: true },
+	},
+];
+
+for (const { given, printed, expected } of restartCases) {
+	test(`given ${given}, it reads as ${expected.healthy ? "healthy" : "unhealthy"}`, async () => {
+		assert.deepEqual(await healthOfWeb({ printed }), [expected]);
 	});
 }

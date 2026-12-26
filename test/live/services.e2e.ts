@@ -1,11 +1,12 @@
 // Live services: a service whose command holds `%T` and `;` is installed enabled, not started, as the build does. A
-// Stop and Start (a boot) starts it with the command as written, and a kill brings it back.
+// Stop and Start (a boot) starts it with the command as written, and a kill brings it back. A service's port gets a
+// private preview that answers, and a service that keeps exiting reads as unhealthy.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { installServices, run } from "../../src/server/on-box.ts";
-import { parseServices } from "../../src/server/services.ts";
+import { openServicePreviews, parseServices, serviceHealth } from "../../src/server/services.ts";
 import { cubicle, liveLabels, runner } from "./live.ts";
 
 const startsFile = "/home/cubicle/starts";
@@ -45,5 +46,58 @@ test("given a service with %T and ;, a boot starts it as written and a kill brin
 	assert.deepEqual(
 		{ beforeBoot, afterBoot, afterKill },
 		{ beforeBoot: "inactive", afterBoot: "%T started\n", afterKill: "%T started\n%T started\n" },
+	);
+});
+
+const webPort = 8080;
+
+const previewAndCrashFile = `services:
+  web:
+    command: exec python3 -m http.server "$PORT"
+    port: ${webPort}
+  crash:
+    command: exit 1
+`;
+
+test("given web on a port and crash exiting 1, web's preview answers 200 and crash reads as unhealthy", async (t) => {
+	const box = await cubicle.boxes.create({ size: "small", baseImage: "debian-cloud", labels: liveLabels });
+	await run(runner, box.id, ["mkdir", "-p", "/home/cubicle/repo/.amp"], 30);
+	await cubicle.boxes.files(box.id).write("/home/cubicle/repo/.amp/services.yaml", previewAndCrashFile);
+	await installServices(runner, box.id, parseServices(previewAndCrashFile).services);
+	await run(runner, box.id, ["sudo", "systemctl", "start", "cubicle-pi.target"], 30);
+
+	const [preview] = await openServicePreviews(runner, cubicle, box.id);
+	assert.ok(preview, "web's port has no preview");
+
+	// The preview answers 200 only once the server listens.
+	const fetchPreview = async () => {
+		const options = { headers: { "X-Cubicle-Preview-Token": preview.token }, signal: AbortSignal.timeout(pollMs) };
+
+		return (await fetch(preview.url, options)).status;
+	};
+
+	let status = await fetchPreview();
+
+	for (let poll = 0; poll < polls && status !== 200; poll++) {
+		status = await sleep(pollMs).then(fetchPreview);
+	}
+
+	const crashHealth = async () => (await serviceHealth(runner, box.id)).find(({ name }) => name === "crash");
+	let crash = await crashHealth();
+
+	for (let poll = 0; poll < polls && crash?.healthy !== false; poll++) {
+		crash = await sleep(pollMs).then(crashHealth);
+	}
+
+	t.diagnostic(`preview ${preview.port} answered ${status}; crash: ${JSON.stringify(crash)}`);
+
+	assert.deepEqual(
+		{
+			previewPort: preview.port,
+			status,
+			crashHealthy: crash?.healthy,
+			atLeastFiveRestarts: Number(crash?.restarts) >= 5,
+		},
+		{ previewPort: webPort, status: 200, crashHealthy: false, atLeastFiveRestarts: true },
 	);
 });

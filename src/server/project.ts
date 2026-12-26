@@ -25,7 +25,7 @@ import type { CubicleClient } from "./client.ts";
 import { handProjectToken, pemOf } from "./github.ts";
 import { installResume, installServices, run, setupState, startSetup } from "./on-box.ts";
 import type { BoxRunner } from "./runner.ts";
-import { parseServices } from "./services.ts";
+import { parseServices, readServicesFile } from "./services.ts";
 import { CubicleStore } from "./store.ts";
 
 const BuildArgs = obj({ thing: CubicleProjectId, id: str() });
@@ -158,7 +158,6 @@ rm -rf ${repoFolder}
 git clone --depth 1 \${2:+--branch "$2"} "https://github.com/$1.git" ${repoFolder}
 cd ${repoFolder}
 if [ -e .agents/setup ]; then chmod +x .agents/setup; ./.agents/setup; fi`;
-const readServicesFile = `test ! -e ${repoFolder}/.amp/services.yaml || cat ${repoFolder}/.amp/services.yaml`;
 
 /** `word` as one shell word, in single quotes. */
 const shellWord = (word: string) => `'${word.replaceAll("'", "'\\''")}'`;

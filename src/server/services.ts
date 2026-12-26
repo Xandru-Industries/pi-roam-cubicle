@@ -4,13 +4,15 @@
 import { map, str, unknown } from "@earendil-works/pi-roam/v1";
 import { parse } from "yaml";
 import { fits } from "../shared/fits.ts";
+import type { CubicleClient } from "./client.ts";
+import type { BoxRunner } from "./runner.ts";
 
 type Env = Record<string, string>;
 
 /** A service as a Box runs it. */
 export type Service = { name: string; command: string; cwd: string; port: number | undefined; env: Env };
 
-// Amp's fields this plugin reads; service previews will read health and portals. It names any other field as skipped.
+// Amp's fields this plugin reads, though it doesn't use health, portal or portals yet; it names any other as skipped.
 const readFields = new Set(["command", "cwd", "port", "env", "platforms", "health", "portal", "portals"]);
 
 /** A YAML mapping, and a YAML string. */
@@ -144,3 +146,56 @@ RuntimeDirectoryPreserve=yes
 [Install]
 WantedBy=cubicle-pi.target
 `;
+
+const servicesFile = "/home/cubicle/repo/.amp/services.yaml";
+
+/** Prints the repo's .amp/services.yaml, or nothing when the repo has none. */
+export const readServicesFile = `test ! -e ${servicesFile} || cat ${servicesFile}`;
+
+/**
+ * Gives each service port on Box `boxId` a private preview, which only org members and holders of its token reach. Reads
+ * the services file on the Box, which comes from the project snapshot. Returns the previews, tokens included.
+ */
+export async function openServicePreviews(runner: BoxRunner, client: CubicleClient, boxId: string) {
+	const { stdout } = await runner.run(boxId, { argv: ["sh", "-c", readServicesFile], timeoutSeconds: 30 });
+
+	if (stdout.trim() === "") {
+		return [];
+	}
+
+	const ports = parseServices(stdout).services.flatMap(({ port }) => (port === undefined ? [] : [port]));
+
+	return Promise.all(ports.map((port) => client.boxes.previews(boxId).create(port)));
+}
+
+/** A service shows as unhealthy once systemd restarts it this many times in 10 minutes (R1.23). */
+const unhealthyRestarts = 5;
+
+// Prints "name restarts recent" per installed service: systemd's count of restarts after an exit since the service was
+// last started by hand, and how many restarts systemd logged in the last 10 minutes.
+const readRestarts = `for script in /etc/cubicle-pi/svc/*.sh; do
+	[ -e "$script" ] || continue
+	name=$(basename "$script" .sh)
+	unit="cubicle-svc-$name.service"
+	recent=$(journalctl -q -o cat -u "$unit" --since=-10min | grep -c "Scheduled restart job")
+	echo "$name $(systemctl show -p NRestarts --value "$unit") $recent"
+done`;
+
+/** How often systemd restarted a service after it exited, and whether that makes it unhealthy. */
+export type ServiceHealth = { name: string; restarts: number; recentRestarts: number; healthy: boolean };
+
+/** The health of each service installed on Box `boxId`. A paused Box refuses, since commands never wake one. */
+export async function serviceHealth(runner: BoxRunner, boxId: string): Promise<ServiceHealth[]> {
+	const job = { argv: ["sh", "-c", readRestarts], timeoutSeconds: 30, root: true };
+	const { exitCode, stdout, stderr } = await runner.run(boxId, job);
+
+	if (exitCode !== 0) {
+		throw new Error(`Reading the services' restarts failed: ${stdout}${stderr}`);
+	}
+
+	return [...stdout.matchAll(/^(\S+) (\d+) (\d+)$/gm)].map(([, name = "", restarts, recent]) => {
+		// A start by hand resets systemd's count but not the log, so the count caps the log's.
+		const recentRestarts = Math.min(Number(recent), Number(restarts));
+		return { name, restarts: Number(restarts), recentRestarts, healthy: recentRestarts < unhealthyRestarts };
+	});
+}

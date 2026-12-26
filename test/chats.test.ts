@@ -83,9 +83,11 @@ type GithubSetup = { githubApp?: { repo: string; appId: string; installationId: 
 async function chatInProject({
 	environmentsAtCubicle,
 	githubApp,
+	stdoutOf,
 	pauseMs,
-}: { environmentsAtCubicle: string[] } & GithubSetup & Pick<Parameters<typeof fakeCubicle>[0], "pauseMs">) {
-	const fake = await fakeCubicle({ connection, environments: environmentsAtCubicle, pauseMs });
+}: { environmentsAtCubicle: string[] } & GithubSetup &
+	Pick<Parameters<typeof fakeCubicle>[0], "stdoutOf" | "pauseMs">) {
+	const fake = await fakeCubicle({ connection, environments: environmentsAtCubicle, stdoutOf, pauseMs });
 	opened.cubicle = fake;
 	process.env.CUBICLE_API_URL = fake.url;
 	opened.staged = await stagePlugin();
@@ -182,6 +184,17 @@ test("given a project with a GitHub App, the chat's first request leaves a token
 		[["Hello-World"]],
 	);
 	assert.deepEqual([...fake.files], [[`${fake.made[0]?.id}:/run/cubicle-pi/git-token`, tokenFromGithub]]);
+});
+
+test("given a snapshot whose services file gives web port 3000 and worker none, the chat's first request opens one preview, of port 3000", async () => {
+	const webPort = 3000;
+	const servicesFile = `services:\n  web:\n    command: npm run dev\n    port: ${webPort}\n  worker:\n    command: npm run jobs\n`;
+	const stdoutOf = (argv: string[]) => (argv.join(" ").includes(".amp/services.yaml") ? servicesFile : "");
+	const { fake, sendMessage } = await chatInProject({ environmentsAtCubicle: [projectEnvironment], stdoutOf });
+
+	await sendMessage();
+
+	assert.deepEqual(fake.previews, [{ boxId: fake.made[0]?.id, port: webPort }]);
 });
 
 test("given a make that failed on a missing Environment, the next request makes the chat's Box under its second key", async () => {

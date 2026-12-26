@@ -86,6 +86,7 @@ import {
 import { problemOf } from "./problems.ts";
 import { projectError, publishProject } from "./projects.ts";
 import { type BoxRunner, sshRunner } from "./runner.ts";
+import { openServicePreviews } from "./services.ts";
 import { type SshLaunch, sshLaunch } from "./ssh.ts";
 import { CubicleStore, emptyAccount, type StoredAccount, type StoredBox, type StoredMade } from "./store.ts";
 
@@ -925,7 +926,10 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 							const spec = { key: input.key, snapshot, size, environment, labels };
 							const records = madeRecords(ctx);
 							const hand = { runner, secrets, thing: input.project, project };
-							const prepare = (boxId: string) => handProjectToken(hand, boxId, ctx);
+							const prepare = async (boxId: string) => {
+								await handProjectToken(hand, boxId, ctx);
+								await openServicePreviews(runner, client, boxId);
+							};
 							info = await make({ client, records, record, spec, prepare, signal: ctx.abortSignal });
 						} else {
 							const options = { signal: ctx.abortSignal };

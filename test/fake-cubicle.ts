@@ -83,6 +83,8 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 	const files = new Map<string, string>();
 	/** The ID of each Box the plugin started, in order. */
 	const starts: string[] = [];
+	/** Each preview the plugin opened, in order. */
+	const previews: { boxId: string; port: number }[] = [];
 	const createsByIdempotencyKey = new Map<string, FakeBox>();
 	const deviceScopes: string[][] = []; // the scope of each sign-in the plugin started, in order
 	const pauseAsked = Promise.withResolvers<void>(); // settles at the first pause request, before the pause takes effect
@@ -245,6 +247,12 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 			return json(200, { id: randomUUID(), argv, state: "complete", exitCode: 0, stdout, stderr: "" });
 		}
 
+		if (box && method === "POST" && action === "previews") {
+			const { port } = JSON.parse(await text(req));
+			previews.push({ boxId: box.id, port });
+			return json(201, { port, url: `https://${box.id.replaceAll("-", "")}.cubiclebox.sh`, expiresAt: null });
+		}
+
 		if (box && method === "POST" && action === "snapshots") {
 			const { name, includeMemory } = JSON.parse(await text(req));
 			const snapshot = { id: randomUUID(), name, includeMemory };
@@ -291,6 +299,7 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 		commands,
 		files,
 		starts,
+		previews,
 		deviceScopes,
 		firstPauseAsked: pauseAsked.promise,
 		refuseDeletes(count: number) {
