@@ -129,3 +129,9 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 1. Open a project's settings as an Editor. Under **Network allow-list**, a warning says the list isn't enforced yet, and **Allowed by default** lists 24 hosts, from `registry.npmjs.org` to `gitlab.com`.
 2. Under **Added for this project**, type `api.example.com` and leave the field. Restart the Pi; the host is still there. Typing `https://example.com` instead names that line and saves nothing.
 3. Open the same settings as a Viewer: the warning, the 24 hosts and `api.example.com` show, with no field to change them.
+
+## Slice 39: the server's own connection goes through the relay
+
+1. On a Pi signed in with **Connect Cubicle**, open a running chat Box's page with no chat open. **Files** lists `/home/cubicle/repo`, and a terminal there prints the Box's name for `hostname`.
+2. On the Pi, `ls -la "${TMPDIR:-/tmp}"/cubicle-relay-*` shows a `drwx------` folder holding `relay.sock`, and `ps -ef | grep -- "serve --token"` shows the server's `ssh` running pi-env.
+3. Still with no chat open, choose **Start**, then **Stop** 4 seconds later; do it three times. Each time `GET https://api.cubicle.sh/v1/boxes/{id}` with the org API key reads `paused` for 2 minutes. Before this slice, one try in three woke the Box again.

@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as ctx, until, Workspace } from "@earendil-works/pi-roam/v1";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
-import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { Connection, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { ids, owner, type TestServer, testServer, within } from "@earendil-works/pi-roam/v1/testing";
 import {
 	CubicleAccount,
@@ -24,10 +24,14 @@ import {
 import { CubicleAccess } from "../src/server/access.ts";
 import { apiEndpoint, PROD_API_URL } from "../src/server/client.ts";
 import { CubicleStore } from "../src/server/store.ts";
+import { relayed } from "../src/shared/relayed.ts";
 
 const gatewayKey = `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${"A".repeat(43)}`;
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const BOX_ID = "11111111-2222-3333-4444-555555555555";
+
+/** A relay ticket's grace in the staged server, short so a test sees the revoke. */
+const relayGraceMs = 200;
 
 /** Starts a minimal local HTTP server implementing the Cubicle v1 endpoints used by `@cubicle-hq/sdk`. */
 async function startFakeCubicleApi() {
@@ -356,8 +360,11 @@ async function stagePluginDir(): Promise<string> {
 	await rename(join(dir, "src/server.ts"), join(dir, "src/fixture.ts"));
 	await writeFile(
 		join(dir, "src/server.ts"),
-		`import {cubicleServer} from "./fixture.ts";
-export default cubicleServer({scanHostKey:async target=>({lines:[target.hostKeyAlias+" ${gatewayKey}"],fingerprints:[]})});`,
+		`import {spawn} from "node:child_process";
+import {piEnvDaemons} from "@earendil-works/pi-roam/v1/server";
+import {cubicleServer} from "./fixture.ts";
+const connect=async(_target,token)=>spawn(piEnvDaemons().local,["serve","--token",token],{stdio:["pipe","pipe","ignore"]});
+export default cubicleServer({scanHostKey:async target=>({lines:[target.hostKeyAlias+" ${gatewayKey}"],fingerprints:[]}),connect,relayGraceMs:${relayGraceMs}});`,
 	);
 	return dir;
 }
@@ -601,6 +608,76 @@ describe("cubicle.boxes integration", () => {
 		);
 
 		assert.equal(target.user, BOX_ID);
+	});
+
+	/** The relay ticket the keeper takes for Box BOX_ID, attached to a configured account, and a drop of it. */
+	async function keeperTicket() {
+		const { me, pi } = await configureAccount();
+
+		const machine = await server.host.root(
+			async (c) => {
+				const { makeThing } = await c.get(Workspace, { workspace: pi });
+				const input = { mode: "attach", boxRef: BOX_ID } as const;
+
+				assert.ok(makeThing);
+
+				return ids.thing((await makeThing({ kind: CubicleBox.name, name: "Relayed", input }, c)).thing, CubicleBox);
+			},
+			ctx,
+			{ principal: me },
+		);
+
+		const { socket, ticket } = await server.host.root(async (c) => {
+			const access = await c.get(CubicleAccess, {});
+			const target = await access.prepareTarget({ machine }, c);
+
+			return access.relayTicket({ holder: "server", machine, target }, c);
+		}, ctx);
+
+		const drop = () => server.host.root(async (c) => (await c.get(CubicleAccess, {})).dropTicket({ ticket }, c), ctx);
+
+		return { socket, ticket, drop };
+	}
+
+	it("given an attached running Box, the keeper's relay ticket reaches pi-env on it", async () => {
+		const { socket, ticket } = await keeperTicket();
+		const keeperConnection = new Connection({ transport: relayed(socket, ticket) });
+		const piEnvProtocol = 1;
+
+		try {
+			assert.equal((await keeperConnection.info()).protocol, piEnvProtocol);
+		} finally {
+			await keeperConnection.close();
+		}
+	});
+	it("given the keeper's only ticket reference dropped, the relay closes its channel after the grace and refuses it", async () => {
+		const { socket, ticket, drop } = await keeperTicket();
+		const transport = relayed(socket, ticket);
+		const channelEnded = Promise.withResolvers<void>();
+
+		const keeperConnection = new Connection({
+			transport: (token, events, signal) =>
+				transport(
+					token,
+					{
+						...events,
+						end: (reason) => {
+							channelEnded.resolve();
+							events.end(reason);
+						},
+					},
+					signal,
+				),
+		});
+
+		try {
+			await keeperConnection.info();
+			await drop();
+			await channelEnded.promise;
+			await assert.rejects(keeperConnection.info(), /this relay ticket was revoked/);
+		} finally {
+			await keeperConnection.close();
+		}
 	});
 	it("requests Environment access only when selected and blocks direct secrets on managed creation", async () => {
 		const { me, pi, accountId } = await configureAccount();

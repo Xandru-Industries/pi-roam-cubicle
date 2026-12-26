@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { type BoxInfo, CubicleApiError, type CubicleBoxError } from "@cubicle-hq/sdk";
 import {
 	arr,
+	BACKGROUND_CONTEXT,
 	bool,
 	type Ctx,
 	constant,
@@ -90,9 +91,10 @@ import {
 import { clearSecrets, removePaths, writeSecrets, writeVariables } from "./on-box.ts";
 import { problemOf } from "./problems.ts";
 import { projectError, publishProject } from "./projects.ts";
+import { boxRelay, gatedOpen, type RelayOpen } from "./relay.ts";
 import { type BoxRunner, sshRunner } from "./runner.ts";
 import { openServicePreviews, restartIfInstalled } from "./services.ts";
-import { type SshLaunch, sshLaunch } from "./ssh.ts";
+import { relayToBox, type SshLaunch, sshLaunch } from "./ssh.ts";
 import { CubicleStore, emptyAccount, type StoredAccount, type StoredBox, type StoredMade } from "./store.ts";
 
 /** Injectable hooks for `serveAccess` (used by unit tests). */
@@ -103,6 +105,10 @@ export type AccessHooks = {
 	readonly forgetHostKey?: typeof forgetHostKey;
 	/** Runs the plugin's jobs on a Box over SSH, for a sign-in without boxes:exec; tests run them with a local `sh`. */
 	readonly ssh?: SshLaunch;
+	/** Starts pi-env on a Box for a relay channel; tests start a local pi-env. */
+	readonly connect?: RelayOpen;
+	/** How long a relay ticket outlives its last reference; 2 minutes unless a test shortens it. */
+	readonly relayGraceMs?: number;
 };
 
 /** One preview entry returned by `listPreviews` / `openPreview`. */
@@ -204,6 +210,13 @@ export const CubicleAccess = boxesPlugin.local("access", {
 
 		/** Prepares an SSH connection target for a Box (pins SSH Gateway host key on first use). */
 		prepareTarget: method(obj({ machine: CubicleBoxId }), CubicleTarget),
+		/** The relay ticket `holder` shares for `machine`'s Box at `target`, one reference more (TDD D15). */
+		relayTicket: method(
+			obj({ holder: str(), machine: CubicleBoxId, target: CubicleTarget }),
+			obj({ socket: str(), ticket: str() }),
+		),
+		/** Drops a reference to a relay ticket; the last one revokes it 2 minutes later. */
+		dropTicket: method(obj({ ticket: str() }), nul()),
 		/** Records a connection problem (or clears it with `null`) for a Box. */
 		reportBoxProblem: method(
 			obj({ machine: CubicleBoxId, revision: int(), problem: union([Problem, nul()]) }),
@@ -367,6 +380,13 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 
 			return sshRunner({ gate, client, targetOf, launch: hooks.ssh ?? sshLaunch });
 		});
+
+		const background = <T>(use: UseCubicle<T>) => api.withCubicle(BACKGROUND_CONTEXT, use);
+
+		const relay = self.open(
+			() => boxRelay(gatedOpen(gate, background, hooks.connect ?? relayToBox), hooks.relayGraceMs),
+			(opened) => opened.close(),
+		);
 
 		/** Hands Box `boxId` of `machine` each plugin's secrets for its service, unless `onlyIfMissing` and it has them. */
 		async function handSecrets(runner: BoxRunner, machine: CubicleBoxId, boxId: string, onlyIfMissing = false) {
@@ -1508,6 +1528,17 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 
 					return exclusive(prepared);
 				});
+			},
+
+			relayTicket: async ({ holder, machine, target }) => ({
+				socket: relay.value.socket,
+				ticket: relay.value.take(holder, machine, target),
+			}),
+
+			dropTicket: async ({ ticket }) => {
+				relay.value.drop(ticket);
+
+				return null;
 			},
 
 			reportBoxProblem: async ({ machine, revision, problem }, ctx) => {
