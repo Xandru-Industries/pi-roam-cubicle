@@ -58,7 +58,7 @@ import {
 import { messages } from "../messages.ts";
 import { CubicleTarget } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
-import { cubicleApi, routeSsh, type UseCubicle } from "./api.ts";
+import { cubicleApi, routeSsh, type UseCubicle, type UseRunner } from "./api.ts";
 import { make } from "./boxes.ts";
 import type { CubicleClient, CubicleClientFactory } from "./client.ts";
 import { desktopSocket } from "./desktop.ts";
@@ -261,6 +261,7 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 		const machines = new Set<CubicleBoxId>();
 		const gate = wakeGate();
 		const clocks = idleClocks(idleWindows());
+		const pauseRefusals = new Map<string, number>();
 		async function resetConnections(ctx: Ctx<PiRoamPrincipal>) {
 			await Promise.all([...machines].map((machine) => reconnectMachine(machine, ctx)));
 		}
@@ -289,6 +290,9 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 
 		const withClient = <T>(accountId: CubicleAccountId | undefined, use: UseCubicle<T>, ctx: Ctx) =>
 			api.withCubicle(ctx, use, accountId);
+
+		const withRunner = <T>(accountId: CubicleAccountId | undefined, use: UseRunner<T>, ctx: Ctx) =>
+			api.withRunner(ctx, use, accountId);
 
 		// A sign-in's jobs go over SSH through this gate, to the gateway whose host key the sign-in pinned.
 		routeSsh(api.controllerUrl, (client, id, ctx) => {
@@ -1030,8 +1034,8 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 					// The keeper reconnects, and the gate refuses it.
 					if (paused && machines.has(machine)) await reconnectMachine(machine, ctx);
 				};
-				const tick = { installId, clocks, gate, machineOf, saw, signal: ctx.abortSignal };
-				await withClient(undefined, (client) => pauseIdle({ ...tick, client }), ctx);
+				const tick = { installId, clocks, gate, machineOf, saw, refusals: pauseRefusals, signal: ctx.abortSignal };
+				await withRunner(undefined, (runner, client) => pauseIdle({ ...tick, client, runner }), ctx);
 				return null;
 			},
 

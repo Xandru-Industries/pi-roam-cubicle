@@ -7,7 +7,7 @@ import { CubicleBox } from "../../src/contract.ts";
 import { wakeGate } from "../../src/server/gate.ts";
 import { idleClocks } from "../../src/server/leases.ts";
 import { pauseIdle } from "../../src/server/loop.ts";
-import { cubicle, liveLabels, liveRun } from "./live.ts";
+import { cubicle, liveLabels, liveRun, runner } from "./live.ts";
 
 const minute = 60_000;
 
@@ -27,11 +27,13 @@ test("given a made Box idle past both windows, a tick pauses it with memory, and
 	const tick = () =>
 		pauseIdle({
 			client: cubicle,
+			runner,
 			installId: liveRun,
 			clocks,
 			gate: wakeGate(() => clock.now),
 			machineOf: async (key) => (key === madeKey ? chatMachine : undefined),
 			saw: async (_machine, seen) => void statesSeen.push(seen.state),
+			refusals: new Map(),
 		});
 
 	await tick();
