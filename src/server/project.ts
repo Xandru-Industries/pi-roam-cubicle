@@ -23,8 +23,9 @@ import { CubicleAccess } from "./access.ts";
 import { cubicleApi } from "./api.ts";
 import type { CubicleClient } from "./client.ts";
 import { handProjectToken, pemOf } from "./github.ts";
-import { installResume, setupState, startSetup } from "./on-box.ts";
+import { installResume, installServices, run, setupState, startSetup } from "./on-box.ts";
 import type { BoxRunner } from "./runner.ts";
+import { parseServices, readServicesFile } from "./services.ts";
 import { CubicleStore } from "./store.ts";
 
 const BuildArgs = obj({ thing: CubicleProjectId, id: str() });
@@ -239,6 +240,17 @@ export async function buildProject(job: BuildJob) {
 
 				// The snapshot keeps the unit, so every Box made from it runs .agents/resume when it boots.
 				await installResume(runner, build.builder);
+				// Enabled, not started: every Box made from the snapshot starts them when it boots.
+				const servicesFile = await run(runner, build.builder, ["sh", "-c", readServicesFile], 30);
+
+				if (servicesFile.log.trim() !== "") {
+					const { services, skipped } = parseServices(servicesFile.log);
+					await installServices(runner, build.builder, services);
+					const names = services.map(({ name }) => name).join(", ") || "none for Linux";
+					const notes = `Services from .amp/services.yaml: ${names}.\n${skipped.map((line) => `Skipped ${line}.\n`).join("")}`;
+					await step({ log: `${build.log}\n${notes}`.slice(-logLimit) });
+				}
+
 				await step({ phase: "snapshotting" });
 			} else if (build.phase === "snapshotting") {
 				const options = { includeMemory: false, idempotencyKey: `pi-roam-snapshot-${build.id}` };

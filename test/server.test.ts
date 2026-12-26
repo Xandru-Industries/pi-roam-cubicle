@@ -352,6 +352,7 @@ async function stagePluginDir(): Promise<string> {
 	// Expose runtime dependency `@cubicle-hq/sdk` without `@earendil-works/pi-roam` (which the server provides).
 	await mkdir(join(dir, "node_modules"), { recursive: true });
 	await cp(join(ROOT, "node_modules", "@cubicle-hq"), join(dir, "node_modules", "@cubicle-hq"), { recursive: true });
+	await cp(join(ROOT, "node_modules", "yaml"), join(dir, "node_modules", "yaml"), { recursive: true });
 	await rename(join(dir, "src/server.ts"), join(dir, "src/fixture.ts"));
 	await writeFile(
 		join(dir, "src/server.ts"),
