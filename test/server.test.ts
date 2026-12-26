@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as ctx, until, Workspace } from "@earendil-works/pi-roam/v1";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
-import { owner, type TestServer, testServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { ids, owner, type TestServer, testServer, within } from "@earendil-works/pi-roam/v1/testing";
 import {
 	CubicleAccount,
 	type CubicleAccountId,
@@ -461,7 +461,8 @@ describe("cubicle.boxes integration", () => {
 				const account = await c.get(CubicleAccount.contract, { workspace: pi, thing: accountId });
 				await account.disconnect!({}, c);
 				const approve = async () => {
-					const result = await account.beginConnect!({ allowDelete: false }, c);
+					assert.ok(account.beginConnect);
+					const result = await account.beginConnect({}, c);
 					assert.equal("deviceCode" in result, false);
 					await new Promise((resolve) => setTimeout(resolve, result.interval + 50));
 					return account.pollConnect!({ userCode: result.userCode }, c);
@@ -529,7 +530,8 @@ describe("cubicle.boxes integration", () => {
 			async (c) => {
 				const account = await c.get(CubicleAccount.contract, { workspace: pi, thing: accountId });
 				await account.disconnect!({}, c);
-				const approval = await account.beginConnect!({ allowDelete: false }, c);
+				assert.ok(account.beginConnect);
+				const approval = await account.beginConnect({}, c);
 				await new Promise((resolve) => setTimeout(resolve, approval.interval + 50));
 				assert.equal(await account.pollConnect!({ userCode: approval.userCode }, c), true);
 				const key = [...api.keys.values()][0]!;
@@ -548,6 +550,57 @@ describe("cubicle.boxes integration", () => {
 			{ principal: me },
 		);
 	});
+	it("given a grant without deletion, the account asks to reconnect and its Boxes stay reachable", async () => {
+		const { me, pi, accountId } = await configureAccount();
+		const grantAt761511e = ["boxes:read", "boxes:write", "boxes:connect"];
+		const pollMargin = 50;
+
+		const machine = await server.host.root(
+			async (c) => {
+				const account = await c.get(CubicleAccount.contract, { workspace: pi, thing: accountId });
+
+				const {
+					disconnect,
+					beginConnect,
+					pollConnect,
+					checkConnection,
+					listRemoteBoxes,
+					problem: problems,
+				} = account;
+
+				assert.ok(disconnect && beginConnect && pollConnect && checkConnection && listRemoteBoxes && problems);
+				await disconnect({}, c);
+				const approval = await beginConnect({}, c);
+				await new Promise((resolve) => {
+					setTimeout(resolve, approval.interval + pollMargin);
+				});
+				assert.equal(await pollConnect({ userCode: approval.userCode }, c), true);
+				api.connection.permissions = grantAt761511e;
+
+				assert.equal(await checkConnection({}, c), null);
+				await listRemoteBoxes({}, c);
+				const problem = await until(problems, (value) => value !== null, within("reconnect problem", c));
+				assert.equal(problem?.message.key, "reconnectForPermissions");
+				assert.equal(problem?.details, "boxes:delete");
+
+				const { makeThing } = await c.get(Workspace, { workspace: pi });
+				const input = { mode: "attach", boxRef: BOX_ID } as const;
+				assert.ok(makeThing);
+				const made = await makeThing({ kind: CubicleBox.name, name: "Old grant", input }, c);
+
+				return ids.thing(made.thing, CubicleBox);
+			},
+			ctx,
+			{ principal: me },
+		);
+
+		const target = await server.host.root(
+			async (c) => (await c.get(CubicleAccess, {})).prepareTarget({ machine }, c),
+			ctx,
+		);
+
+		assert.equal(target.user, BOX_ID);
+	});
 	it("requests Environment access only when selected and blocks direct secrets on managed creation", async () => {
 		const { me, pi, accountId } = await configureAccount();
 		await server.host.root(
@@ -555,7 +608,8 @@ describe("cubicle.boxes integration", () => {
 				const account = await c.get(CubicleAccount.contract, { workspace: pi, thing: accountId });
 				await account.disconnect!({}, c);
 				api.connection.permissions.push("environments:read", "environments:use");
-				const result = await account.beginConnect!({ allowDelete: false, allowEnvironments: true }, c);
+				assert.ok(account.beginConnect);
+				const result = await account.beginConnect({ allowEnvironments: true }, c);
 				await new Promise((resolve) => setTimeout(resolve, result.interval + 50));
 				assert.equal(await account.pollConnect!({ userCode: result.userCode }, c), true);
 				const ws = await c.get(Workspace, { workspace: pi });
