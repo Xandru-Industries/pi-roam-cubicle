@@ -1,7 +1,8 @@
 // The plugin's own work on a Box, through a `BoxRunner` (TDD D4). It never wakes a Box: a paused one refuses.
 
+import type { ProjectVariable } from "../contract.ts";
 import type { BoxRunner } from "./runner.ts";
-import { type Service, serviceScript, servicesTarget, serviceUnit } from "./services.ts";
+import { quoted, type Service, serviceScript, servicesTarget, serviceUnit } from "./services.ts";
 
 /** Runs `argv` on Box `boxId` as `cubicle` and waits for it to end; the log holds stdout, then stderr. */
 export async function run(runner: BoxRunner, boxId: string, argv: string[], timeoutSeconds: number) {
@@ -10,15 +11,39 @@ export async function run(runner: BoxRunner, boxId: string, argv: string[], time
 	return { exitCode, log: stdout + stderr };
 }
 
-/** How long Try it lets a person's command run, on the Box. */
-const tryItSeconds = 30;
+/** How long Try it lets a person's command run, on the Box, and writing variables may take. */
+const commandLimitSeconds = 30;
 
 /** How long the runner waits past Try it's own limit, so `timeout` on the Box ends the command first on either transport. */
 const tryItMarginSeconds = 10;
 
 /** Runs a person's `command` in a login shell on Box `boxId`, stopped after 30 seconds with exit code 124. */
 export const tryIt = (runner: BoxRunner, boxId: string, command: string) =>
-	run(runner, boxId, ["timeout", `${tryItSeconds}s`, "bash", "-lc", command], tryItSeconds + tryItMarginSeconds);
+	run(
+		runner,
+		boxId,
+		["timeout", `${commandLimitSeconds}s`, "bash", "-lc", command],
+		commandLimitSeconds + tryItMarginSeconds,
+	);
+
+// Run as root, with the plain variables in shell syntax on stdin: the variables file, a profile script that exports them
+// to every login shell, and so to every service's script (`#!/bin/bash -l`), then a restart of the services, which
+// started at boot before the Box got its variables and its Environment.
+const installVariables = `mkdir -p /etc/cubicle-pi
+cat > /etc/cubicle-pi/env
+echo "set -a; . /etc/cubicle-pi/env; set +a" > /etc/profile.d/cubicle-pi.sh
+[ ! -e /etc/systemd/system/cubicle-pi.target ] || systemctl restart cubicle-pi.target`;
+
+/** Writes `variables` to Box `boxId` for every shell and service, and restarts its services so they read them. */
+export async function writeVariables(runner: BoxRunner, boxId: string, variables: ProjectVariable[]) {
+	const file = variables.map(({ name, value }) => `${name}=${quoted(value)}\n`).join("");
+	const job = { argv: ["sh", "-ec", installVariables], timeoutSeconds: commandLimitSeconds, root: true, stdin: file };
+	const { exitCode, stdout, stderr } = await runner.run(boxId, job);
+
+	if (exitCode !== 0) {
+		throw new Error(`Writing the project's variables failed: ${stdout}${stderr}`);
+	}
+}
 
 /** Where a Box keeps its git token: `/run` is tmpfs, so the token never reaches the disk or a disk snapshot. */
 export const gitTokenPath = "/run/cubicle-pi/git-token";

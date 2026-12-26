@@ -22,7 +22,7 @@ import {
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import { CubicleAccount, CubicleBox, CubicleProject } from "../src/contract.ts";
+import { CubicleAccount, CubicleBox, CubicleProject, type ProjectVariable } from "../src/contract.ts";
 import { type ChatStep, CubicleChatBox, CubicleChats } from "../src/own.ts";
 import { CubicleAccess } from "../src/server/access.ts";
 import { CubicleStore, type StoredMade } from "../src/server/store.ts";
@@ -86,7 +86,8 @@ async function chatInProject({
 	stdoutOf,
 	pauseMs,
 	pausesRefusedAsStarting,
-}: { environmentsAtCubicle: string[] } & GithubSetup &
+	variables = [],
+}: { environmentsAtCubicle: string[]; variables?: ProjectVariable[] } & GithubSetup &
 	Pick<Parameters<typeof fakeCubicle>[0], "stdoutOf" | "pauseMs" | "pausesRefusedAsStarting">) {
 	const environments = environmentsAtCubicle;
 	const fake = await fakeCubicle({ connection, environments, stdoutOf, pauseMs, pausesRefusedAsStarting });
@@ -112,7 +113,7 @@ async function chatInProject({
 			const thing = ids.thing((await makeThing(input, c)).thing, CubicleProject);
 			const settings = await c.get(CubicleProject.contract, { workspace: pi, thing });
 			assert.ok(settings.change && settings.setGithubKey);
-			await settings.change({ perChat: true, environment: projectEnvironment }, c);
+			await settings.change({ perChat: true, environment: projectEnvironment, variables }, c);
 
 			if (githubApp) {
 				const { repo, appId: githubAppId, installationId: githubInstallation, privateKey } = githubApp;
@@ -167,6 +168,21 @@ test("given a chat's first two requests, Cubicle holds one Box from the project 
 	const record = await madeRecord(firstKey);
 	assert.equal(record?.boxId, fake.made[0]?.id);
 	assert.notEqual(record?.thing, "");
+});
+
+test("given a project with variable GREETING, the chat's first request writes it to its Box's variables file", async () => {
+	const greeting = { name: "GREETING", value: "hello world" };
+
+	const { fake, sendMessage } = await chatInProject({
+		environmentsAtCubicle: [projectEnvironment],
+		variables: [greeting],
+	});
+
+	await sendMessage();
+
+	// The variables file reaches the Box through the files API, and the command that installs it reads it as stdin.
+	const stdinFiles = [...fake.files].flatMap(([path, bytes]) => (path.includes("/cubicle-pi-stdin-") ? [bytes] : []));
+	assert.deepEqual(stdinFiles, ["GREETING='hello world'\n"]);
 });
 
 const tokenFromGithub = "ghs_token_for_hello_world";

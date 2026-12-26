@@ -112,3 +112,8 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 
 1. On a Pi signed in with **Connect Cubicle**, open a running chat Box's Settings and run **Try it** with `echo early; sleep 40; echo late`. After about 30 seconds it shows **Exited with 124** and `early`, never `late`.
 2. `GET https://api.cubicle.sh/v1/boxes/{id}/commands` with the org API key lists none of these jobs.
+
+## Slice 28.2: plain variables on a sign-in
+
+1. On a Pi signed in with **Connect Cubicle**, in the slice 20 project's settings, add the variable `GREETING=hello from 28.2`, then start a new chat and ask the agent to run `echo $GREETING` and `cat /etc/cubicle-pi/env`. Both show `hello from 28.2`.
+2. `GET https://api.cubicle.sh/v1/boxes/{id}/commands` with the org API key lists no command holding `hello from 28.2`.
