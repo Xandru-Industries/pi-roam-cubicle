@@ -31,6 +31,11 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 1. In the slice 8 project, delete the project snapshot at Cubicle (`DELETE https://api.cubicle.sh/v1/snapshots/{id}`), start a new chat and ask it to run `touch ~/slice-9-ran-here`. The agent says its tool call was refused because making its Box failed, and names the reason. No `~/slice-9-ran-here` exists on the Pi.
 2. Build the snapshot again, start a new chat and ask it to run `hostname`. Then ask which Box it works on, and to refresh that Box. The answer names the chat's Box, and the refresh runs without being given a Box.
 
+## Slice 10.2: the composer shows each step
+
+1. In the slice 8 project, start a new chat and send a message. Within 2 seconds the Box badge beside the location button reads **Making this chat's Box…**, then **Moving to the Box…**, then the Box's name.
+2. Delete the project snapshot at Cubicle as in slice 9 and start another chat. The badge reads **The chat's Box failed**; hovering it shows the reason.
+
 ## Slice 6.3: setup runs in its own unit, and a restart re-attaches
 
 1. On a Pi signed in with **Connect Cubicle**, point a project at a repo whose `.agents/setup` is `echo run >> /home/cubicle/setup-runs; sleep 90`, and choose **Build**. The page reads **Cloning and running .agents/setup…**.

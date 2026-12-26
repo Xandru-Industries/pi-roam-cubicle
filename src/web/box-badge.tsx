@@ -16,9 +16,9 @@ export function useBoxName(workspace: WorkspaceId, machine: MachineId | undefine
 	return row ? remoteName || row.name : undefined;
 }
 
-export function BoxBadge({ name }: { name: string }) {
+export function BoxBadge({ name, title = name }: { name: string; title?: string | undefined }) {
 	return (
-		<bdi className={styles.badge} title={name}>
+		<bdi className={styles.badge} title={title}>
 			<CubicleLogo />
 			<span className={styles.name}>{name}</span>
 		</bdi>
