@@ -236,6 +236,13 @@ export const SnapshotResult = obj({
 });
 export type SnapshotResult = Static<typeof SnapshotResult>;
 
+/** A service from the repo's .amp/services.yaml on a Box: systemd's state for it, and its restarts after an exit. */
+export const BoxService = obj({ name: str(), state: str(), restarts: int(), recentRestarts: int(), healthy: bool() });
+
+export type BoxService = Static<typeof BoxService>;
+
+const ServiceName = obj({ name: str({ min: 1, max: 32 }) });
+
 export const DesktopInfo = obj({ managed: bool(), id: str(), image: str(), state: str(), name: str() });
 export type DesktopInfo = Static<typeof DesktopInfo>;
 /**
@@ -278,6 +285,12 @@ export const CubicleBox = boxesPlugin.thing("box", {
 		deletion: method(obj({}), union([obj({ keep: bool(), deleteAfter: str() }), nul()])),
 		/** Spares a Box the plugin made from the sweep, or stops sparing it (PRD D7). */
 		keep: method(obj({ keep: bool() }), nul()),
+		/** The Box's services; null while it doesn't run, since reading them never wakes it. */
+		services: method(obj({}), union([arr(BoxService), nul()])),
+		/** Wakes the Box if paused, then restarts one of its services. */
+		restartService: method(ServiceName, nul()),
+		/** Wakes the Box if paused, then reads a service's last 100 log lines. */
+		serviceLogs: method(ServiceName, str()),
 	},
 	ticks: {
 		desktop: {
@@ -313,6 +326,9 @@ export const CubicleBox = boxesPlugin.thing("box", {
 				"deleteRemote",
 				"deletion",
 				"keep",
+				"services",
+				"restartService",
+				"serviceLogs",
 			],
 		},
 	},
