@@ -884,6 +884,31 @@ it("given a Box named chat-box, Delete asks for its name and deletes it only onc
 	assert.equal(disabledWithPartOfTheName, true);
 });
 
+it("given a Box made from the project snapshot, Reset says the ID and links change and resets only once confirmed", async () => {
+	const resets: unknown[] = [];
+	const unusedUntil27December = { keep: false, deleteAfter: "2026-12-27T10:00:00.000Z" };
+
+	const edit = {
+		boxId: constant("chat-box-id"),
+		boxState: constant("running"),
+		deletion: async () => unusedUntil27December,
+		services: async () => null,
+	};
+
+	const restoring = { snapshots: async () => ({ holders: [] }), reset: async <T,>(args: T) => resets.push(args) };
+	const props = { held: { can: { edit, restoring } }, readOnly: false, workspace: pi, thing: ids.thing("box") };
+	// SAFETY: BoxSettings reads only the edit and restoring members given here.
+	page.render(<BoxSettings {...(props as unknown as Parameters<typeof BoxSettings>[0])} />);
+
+	await page.user.click(await page.screen.findByRole("button", { name: "Reset…" }));
+	const resetsBeforeConfirming = resets.length;
+	assert.ok(page.screen.getByText(/The new Box has a new ID, preview links and SSH address/));
+	await page.user.click(page.screen.getByRole("button", { name: "Reset Box" }));
+
+	await waitFor(() => assert.deepEqual(resets, [{}]));
+	assert.equal(resetsBeforeConfirming, 0);
+});
+
 it("given a Box unused until 27 December, its page says when it's deleted, and Keep this Box keeps it", async () => {
 	const keeps: { keep: boolean }[] = [];
 	const unusedUntil27December = { keep: false, deleteAfter: "2026-12-27T10:00:00.000Z" };
