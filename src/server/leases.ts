@@ -18,16 +18,41 @@ export function idleClocks(windows: IdleWindows, now = Date.now) {
 	const agent = new Map<string, number>();
 	const person = new Map<string, number>();
 	const states = new Map<string, string>();
-	/** Each lease's Box and end time, by lease ID. */
-	const leases = new Map<string, { boxId: string; until: number }>();
+	/** Each lease's Box, end time, length and holder (a plugin's name, "" for a chat's tool call), by lease ID. */
+	const leases = new Map<string, { boxId: string; until: number; ms: number; holder: string }>();
 
 	return {
 		agentWorked: (boxId: string) => void agent.set(boxId, now()),
 		personSpoke: (boxId: string) => void person.set(boxId, now()),
 		/** Holds Box `boxId` awake for `ms` under `lease`; taking or renewing it is the agent's work. */
-		hold(boxId: string, lease: string, ms: number) {
-			leases.set(lease, { boxId, until: now() + ms });
+		hold(boxId: string, lease: string, ms: number, holder = "") {
+			leases.set(lease, { boxId, until: now() + ms, ms, holder });
 			agent.set(boxId, now());
+		},
+		/** Holds `lease` for its length again from now; false once it ended or lapsed. */
+		renew(lease: string) {
+			const held = leases.get(lease);
+
+			if (!held || held.until <= now()) {
+				return false;
+			}
+
+			leases.set(lease, { ...held, until: now() + held.ms });
+			agent.set(held.boxId, now());
+
+			return true;
+		},
+		/** Who holds Box `boxId` awake, each holder once with its latest end time. */
+		holders(boxId: string) {
+			const untils = new Map<string, number>();
+
+			for (const { boxId: heldBox, until, holder } of leases.values()) {
+				if (heldBox === boxId && until > now()) {
+					untils.set(holder, Math.max(until, untils.get(holder) ?? 0));
+				}
+			}
+
+			return [...untils].map(([holder, until]) => ({ holder, until: new Date(until).toISOString() }));
 		},
 		/** Ends `lease`, if held; its end is the agent's work. */
 		drop(lease: string) {
