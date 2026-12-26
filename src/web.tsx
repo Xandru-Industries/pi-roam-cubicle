@@ -15,6 +15,7 @@ import { registerDevicePicker } from "./web/device-picker.tsx";
 import { PreviewIcon } from "./web/preview-icon.tsx";
 import { PreviewMake } from "./web/preview-make.tsx";
 import { PREVIEW_READ, PreviewScreen } from "./web/preview-view.tsx";
+import { PROJECT_READ, ProjectSettingsPart } from "./web/project-settings.tsx";
 
 export default defineFacet((_host, self) => {
 	thingPage(self, CubicleAccount, {
@@ -37,6 +38,7 @@ export default defineFacet((_host, self) => {
 		icon: CubicleLogo,
 		views: [],
 		configuration: true,
+		settings: { component: ProjectSettingsPart, read: PROJECT_READ },
 	});
 	thingPage(self, CubiclePreview, {
 		title: messages.message("previewTitle"),

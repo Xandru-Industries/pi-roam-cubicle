@@ -913,3 +913,13 @@ fieldset.policy label:has(select) {
 .desktopDisplay[data-live="false"] {
 	block-size: 0;
 }
+
+[data-cubicle-project-settings] {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+[data-cubicle-project-settings] input {
+	box-sizing: border-box;
+	inline-size: min(18rem, 100%);
+	font-family: var(--cubicle-font-mono);
+}
