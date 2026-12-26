@@ -39,6 +39,8 @@ export type Make = {
 	/** What the record names besides the Box. */
 	record: Pick<StoredMade, "project" | "thing">;
 	spec: MakeSpec;
+	/** Readies the running Box, such as handing it the git token; a throw deletes it. */
+	prepare?: (boxId: string) => Promise<void>;
 	signal?: AbortSignal | undefined;
 };
 
@@ -47,7 +49,7 @@ export type Make = {
  * the Box and retires the record, so nothing is left behind (R1.9). Cubicle keeps a key 7 days, so a failed key can't
  * make another Box.
  */
-export async function make({ client, records, record, spec, signal }: Make): Promise<BoxInfo> {
+export async function make({ client, records, record, spec, prepare, signal }: Make): Promise<BoxInfo> {
 	const { key, snapshot, size, environment } = spec;
 	const labels = { ...spec.labels, "pi-roam-key": key };
 	// Reserved before Cubicle answers, so a lost answer still names a Box of ours.
@@ -62,6 +64,7 @@ export async function make({ client, records, record, spec, signal }: Make): Pro
 	await records.set(key, madeRecord({ ...record, boxId: box.id, org: box.org.name }));
 
 	try {
+		await prepare?.(box.id);
 		// A Box from a snapshot starts with no Environment (R1.20).
 		return environment === "" ? box : await client.boxes.update(box.id, { environment }, { signal });
 	} catch (error) {

@@ -396,6 +396,11 @@ export const ProjectSettings = obj({
 	/** Give each chat its own Box. */
 	perChat: bool(),
 	environment: str({ max: 128 }),
+	/** The GitHub App installation whose one-hour tokens git uses on the project's Boxes (TDD D12). */
+	githubAppId: str({ max: 32 }),
+	githubInstallation: str({ max: 32 }),
+	/** The vault token of the App's private key, "" when none; the key itself stays in `pi.secrets`. */
+	githubKey: str(),
 	/** The project snapshot every chat Box starts from; "" until a build is ready. */
 	snapshot: str(),
 	build: ProjectBuild,
@@ -411,6 +416,8 @@ export const ProjectChange = obj({
 	image: opt(BaseImage),
 	perChat: opt(bool()),
 	environment: opt(str({ max: 128 })),
+	githubAppId: opt(str({ max: 32 })),
+	githubInstallation: opt(str({ max: 32 })),
 });
 
 export type ProjectChange = Static<typeof ProjectChange>;
@@ -421,7 +428,12 @@ export const CubicleProject = boxesPlugin.thing("project", {
 	override: true,
 	make: { atLeast: editor, for: "people" },
 	state: { settings: ProjectSettings },
-	methods: { change: method(ProjectChange, nul()), build: method(obj({}), nul()) },
+	methods: {
+		change: method(ProjectChange, nul()),
+		build: method(obj({}), nul()),
+		/** Keeps the GitHub App's private key, in PEM, in the vault. */
+		setGithubKey: method(obj({ privateKey: str({ max: 8192 }) }), nul()),
+	},
 	ticks: {
 		chat: { label: messages.message("tickProjectChat"), for: "agents", atLeast: participant, gives: ["settings"] },
 		read: { label: messages.message("tickProjectRead"), for: "people", atLeast: viewer, gives: ["settings"] },
@@ -429,7 +441,7 @@ export const CubicleProject = boxesPlugin.thing("project", {
 			label: messages.message("tickProjectEdit"),
 			for: "people",
 			atLeast: editor,
-			gives: ["read", "change", "build"],
+			gives: ["read", "change", "build", "setGithubKey"],
 		},
 	},
 });

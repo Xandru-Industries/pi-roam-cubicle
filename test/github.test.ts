@@ -3,9 +3,13 @@
 import assert from "node:assert/strict";
 import { createVerify, generateKeyPairSync } from "node:crypto";
 import { afterEach, test } from "node:test";
+import { Cubicle } from "@cubicle-hq/sdk";
 import { int, obj, str } from "@earendil-works/pi-roam/v1";
 import { appJwt, pemOf, repoToken } from "../src/server/github.ts";
+import { handToken } from "../src/server/on-box.ts";
+import { commandsRunner } from "../src/server/runner.ts";
 import { fits } from "../src/shared/fits.ts";
+import { fakeCubicle } from "./fake-cubicle.ts";
 import { fakeGithub } from "./fake-github.ts";
 
 /** A JWT's claims. */
@@ -18,6 +22,8 @@ const appKey = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 const app = { appId: "1234567", installationId: "89012345", privateKey: appKey };
 
 const tokenFromGithub = "ghs_token_for_hello_world";
+
+const connection = { id: "connection-1", applicationId: "pi-roam", org: { name: "acme" }, permissions: ["boxes:exec"] };
 
 const opened: { close(): Promise<void> }[] = [];
 
@@ -62,4 +68,23 @@ test("given octocat/Hello-World, the token request goes to the App's installatio
 	assert.equal(request?.path, `POST /app/installations/${app.installationId}/access_tokens`);
 	assert.deepEqual(request?.body, { repositories: ["Hello-World"], permissions: { contents: "write" } });
 	assert.equal(verifiedClaims(request?.authorization.replace("Bearer ", "") ?? "").iss, app.appId);
+});
+
+test("given a token, the Box gets it at /run/cubicle-pi/git-token, and git's helper is set up as root without it", async () => {
+	const boxId = "11111111-1111-4111-8111-111111111111";
+
+	const fake = await fakeCubicle({
+		connection,
+		boxes: [{ id: boxId, name: "chat", size: "small", state: "running" }],
+	});
+
+	opened.push(fake);
+	const client = new Cubicle({ apiUrl: fake.url, apiKey: fake.apiKey, org: connection.org.name });
+
+	await handToken(commandsRunner(client), boxId, tokenFromGithub);
+
+	assert.deepEqual([...fake.files], [[`${boxId}:/run/cubicle-pi/git-token`, tokenFromGithub]]);
+	const [helperSetup] = fake.commands;
+	assert.deepEqual(helperSetup?.slice(0, 2), ["sudo", "sh"]);
+	assert.ok(!helperSetup?.join(" ").includes(tokenFromGithub), "the command's argv holds no token");
 });

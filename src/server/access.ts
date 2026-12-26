@@ -65,6 +65,7 @@ import type { CubicleClient, CubicleClientFactory } from "./client.ts";
 import { desktopSocket } from "./desktop.ts";
 import { checkProxyEnvironment, describeEnvironment, readEnvironments } from "./environments.ts";
 import { wakeGate } from "./gate.ts";
+import { handProjectToken } from "./github.ts";
 import { idleClocks, idleWindows, toolLeaseMs } from "./leases.ts";
 import { pauseIdle, sweepEveryMs } from "./loop.ts";
 import {
@@ -884,9 +885,9 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 			},
 
 			makeBox: async ({ machine, input }, ctx) => {
-				await withClient(
+				await withRunner(
 					undefined,
-					async (client, account) => {
+					async (runner, client, account) => {
 						let info: BoxInfo;
 						if (input.mode === "create") {
 							const environment = input.environment?.trim();
@@ -920,7 +921,9 @@ export function serveAccess(host: FacetHost<PiRoamPrincipal>, hooks: AccessHooks
 							const record = { project: input.project, thing: machine };
 							const spec = { key: input.key, snapshot, size, environment, labels };
 							const records = madeRecords(ctx);
-							info = await make({ client, records, record, spec, signal: ctx.abortSignal });
+							const hand = { runner, secrets, thing: input.project, project };
+							const prepare = (boxId: string) => handProjectToken(hand, boxId, ctx);
+							info = await make({ client, records, record, spec, prepare, signal: ctx.abortSignal });
 						} else {
 							const options = { signal: ctx.abortSignal };
 							info = await client.boxes.get(input.boxRef.trim(), options);

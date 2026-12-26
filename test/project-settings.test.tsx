@@ -32,6 +32,9 @@ const newProject: ProjectSettings = {
 	image: "debian-cloud",
 	perChat: false,
 	environment: "",
+	githubAppId: "",
+	githubInstallation: "",
+	githubKey: "",
 	snapshot: "",
 	build: { phase: "idle", id: "", builder: "", snapshot: "", log: "" },
 };
@@ -61,6 +64,7 @@ async function opened({ settings, ticks }: { settings: ProjectSettings; ticks: s
 						return null;
 					},
 					build: async () => null,
+					setGithubKey: async () => null,
 				})),
 			],
 		},

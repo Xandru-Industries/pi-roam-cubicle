@@ -79,12 +79,12 @@ export async function fakeCubicle({ connection, boxes = [], snapshots = [], ...o
 	let pausesToRefuse = options.pausesRefusedAsStarting ?? 0;
 	const made: FakeBox[] = [];
 	const commands: string[][] = [];
+	/** What the plugin wrote through the files API, by `<box id>:<path>`. */
+	const files = new Map<string, string>();
 	/** The ID of each Box the plugin started, in order. */
 	const starts: string[] = [];
 	const createsByIdempotencyKey = new Map<string, FakeBox>();
 	const deviceScopes: string[][] = []; // the scope of each sign-in the plugin started, in order
-	/** What the plugin wrote through the files API, by `<box id>:<path>`. */
-	const files = new Map<string, string>();
 	const pauseAsked = Promise.withResolvers<void>(); // settles at the first pause request, before the pause takes effect
 
 	const answer = async (req: IncomingMessage, res: ServerResponse) => {

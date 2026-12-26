@@ -2,8 +2,12 @@
 // for a one-hour installation token that reaches only the project's repo; `on-box.ts` hands it to the Box's git.
 
 import { createPrivateKey, createSign } from "node:crypto";
-import { invalid, obj, opt, str } from "@earendil-works/pi-roam/v1";
+import { type Ctx, invalid, obj, opt, type Reference, str } from "@earendil-works/pi-roam/v1";
+import { type Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
+import type { CubicleProjectId, ProjectSettings } from "../contract.ts";
 import { fits } from "../shared/fits.ts";
+import { handToken } from "./on-box.ts";
+import type { BoxRunner } from "./runner.ts";
 
 type GithubApp = { appId: string; installationId: string; privateKey: string };
 
@@ -56,4 +60,35 @@ export async function repoToken(app: GithubApp, repo: string) {
 	}
 
 	return answer.token;
+}
+
+type ProjectApp = { secrets: Reference<typeof Secrets>; thing: CubicleProjectId; project: ProjectSettings };
+
+/** A one-hour token for the project's repo from its GitHub App, or undefined when the project has no App. */
+async function projectToken({ secrets, thing, project }: ProjectApp, ctx: Ctx) {
+	const { githubAppId: appId, githubInstallation: installationId, githubKey, repo } = project;
+
+	if (githubKey === "") {
+		return undefined;
+	}
+
+	return withSecret(
+		secrets,
+		{ thing, token: githubKey },
+		(key) => repoToken({ appId, installationId, privateKey: new TextDecoder().decode(key) }, repo),
+		ctx,
+	);
+}
+
+/** Hands Box `boxId` a token for the project's repo, when the project has a GitHub App; otherwise does nothing. */
+export async function handProjectToken(
+	{ runner, ...app }: ProjectApp & { runner: BoxRunner },
+	boxId: string,
+	ctx: Ctx,
+): Promise<void> {
+	const token = await projectToken(app, ctx);
+
+	if (token !== undefined) {
+		await handToken(runner, boxId, token);
+	}
 }

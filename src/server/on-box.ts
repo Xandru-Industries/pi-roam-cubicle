@@ -9,6 +9,27 @@ export async function run(runner: BoxRunner, boxId: string, argv: string[], time
 	return { exitCode, log: stdout + stderr };
 }
 
+/** Where a Box keeps its git token: `/run` is tmpfs, so the token never reaches the disk or a disk snapshot. */
+const gitTokenPath = "/run/cubicle-pi/git-token";
+
+// What git runs for github.com credentials: it answers with GitHub's App user and the token in `gitTokenPath`.
+const credentialHelper = `!f() { test "$1" = get && echo username=x-access-token && echo "password=$(cat ${gitTokenPath})"; }; f`;
+
+// Run as root: the token folder, owned by `cubicle`, who the files API writes as; the helper in /etc/gitconfig.
+const installHelper = `install -d -o cubicle -g cubicle -m 0700 /run/cubicle-pi
+git config --system --replace-all credential.https://github.com.helper "$1"`;
+
+/** Hands `token` to Box `boxId` for git. It goes as a file, since a command's argv is listed with it. */
+export async function handToken(runner: BoxRunner, boxId: string, token: string) {
+	const { exitCode, log } = await run(runner, boxId, ["sudo", "sh", "-ec", installHelper, "sh", credentialHelper], 30);
+
+	if (exitCode !== 0) {
+		throw new Error(`Setting up git's credential helper failed: ${log}`);
+	}
+
+	await runner.write(boxId, gitTokenPath, token);
+}
+
 // Run as root: the setup script goes in /run, which no disk snapshot keeps, and runs as `cubicle` in its own unit. The
 // unit outlives this command and any SSH connection, and stays once it ends, so its result can still be read (TDD D10).
 const startSetupUnit = `printf %s "$2" > "/run/$1.sh"

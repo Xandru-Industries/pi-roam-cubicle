@@ -173,14 +173,17 @@ const notBuilt = (): Pick<ProjectSettings, "snapshot" | "build"> => ({
 	build: { phase: "idle", id: "", builder: "", snapshot: "", log: "" },
 });
 
+const noGithub = { githubAppId: "", githubInstallation: "", githubKey: "" };
+
 const Projects = boxesPlugin.document("projects", {
 	schema: ProjectSettings,
-	version: 2,
+	version: 3,
 	migrate(old, from) {
-		if (from !== 1) throw new Error("Unsupported Cubicle project version");
+		if (from !== 1 && from !== 2) throw new Error("Unsupported Cubicle project version");
 
-		// SAFETY: v1 held the settings without a snapshot or build; Chord checks the result against v2.
-		return { ...(old as Omit<ProjectSettings, "snapshot" | "build">), ...notBuilt() };
+		// SAFETY: v1 held the settings without a snapshot or build, v2 without a GitHub App; Chord checks the result.
+		const settings = old as ProjectSettings;
+		return from === 1 ? { ...settings, ...notBuilt(), ...noGithub } : { ...settings, ...noGithub };
 	},
 	keyed: true,
 	persist: true,
@@ -191,6 +194,7 @@ const Projects = boxesPlugin.document("projects", {
 		image: "debian-cloud",
 		perChat: false,
 		environment: "",
+		...noGithub,
 		...notBuilt(),
 	}),
 	checkpointWhen: () => true,
@@ -276,7 +280,7 @@ export const CubicleStore = boxesPlugin.local("store", {
 		clearBox: method(obj({ thing: CubicleBoxId }), nul()),
 		setPreview: method(obj({ thing: CubiclePreviewId, preview: StoredPreview }), nul()),
 		clearPreview: method(obj({ thing: CubiclePreviewId }), nul()),
-		setProject: method(obj({ thing: CubicleProjectId, change: ProjectChange }), nul()),
+		setProject: method(obj({ thing: CubicleProjectId, change: ProjectChange, githubKey: opt(str()) }), nul()),
 		clearProject: method(obj({ thing: CubicleProjectId }), nul()),
 		setBuild: method(obj({ thing: CubicleProjectId, build: ProjectBuild, snapshot: opt(str()) }), nul()),
 		setMade: method(obj({ key: str(), made: StoredMade }), nul()),
@@ -416,8 +420,10 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				await previews.retire(thing, ctx);
 				return null;
 			},
-			setProject: async ({ thing, change }, ctx) => {
-				await projects.change(thing, (draft) => Object.assign(draft, change), ctx);
+			setProject: async ({ thing, change, githubKey }, ctx) => {
+				const key = githubKey === undefined ? null : { githubKey };
+				await projects.change(thing, (draft) => Object.assign(draft, change, key), ctx);
+
 				return null;
 			},
 			clearProject: async ({ thing }, ctx) => {
