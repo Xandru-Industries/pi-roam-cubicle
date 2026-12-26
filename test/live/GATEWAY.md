@@ -68,6 +68,12 @@ Run `npm run test:live` with `CUBICLE_LIVE_API_KEY` set as well; it covers every
 2. Set **Repository** to a private repo the App is installed on, choose **Build**, and wait for **Ready**.
 3. Start a chat and ask the agent to run `git -C /home/cubicle/repo push --dry-run origin HEAD:refs/heads/gateway-check` and `sudo grep -rlsF -D skip -f /run/cubicle-pi/git-token --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev --exclude-dir=run /`. The push succeeds, and the search prints nothing.
 
+## Slice 20: the services page
+
+1. In a project whose repo has a `.amp/services.yaml` with a `web` service, rebuild the snapshot, start a chat and send a message. The chat Box's Settings list `web` under **Services**, `active`, with its restarts.
+2. Choose **Restart** on `web`, then **Logs**. **Last 100 log lines of web** shows the service's output, ending with its new start.
+3. Choose **Pause**. **Services** reads **The Box's services show while it runs.**, and a minute later, with the page still open, Cubicle still lists the Box as paused.
+
 ## Slice R2: a sign-in runs the plugin's jobs over SSH through the wake gate
 
 1. On a Pi signed in with **Connect Cubicle** (slice 2.1), build the slice 20 project to **Ready**. The build log shows `Head: <sha>` and the services install, though the sign-in lacks `boxes:exec`.
