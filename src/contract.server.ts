@@ -2,9 +2,11 @@
 // use would, waits until the caller's own readiness check passes, and holds a Box awake with a lease; `BoxReadiness` is
 // where a plugin registers that check. `BoxServices` and `BoxSecrets` run a plugin's services on chat Boxes with secrets
 // kept in tmpfs; `BoxSetupSteps`, `BoxCleanupPaths` and `BoxEgressHosts` shape the project snapshot and its allow-list.
+// `BoxEvents` hears of each Box made, restored or reset, and may stop a Box's delete. A plugin may run on or delete only a
+// Box it made, and keeps its own data per Box.
 // Hook names avoid the five names Pi Roam reserves: then, release, granted, state and retry (R2.11).
 
-import { int, method, nul, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
+import { arr, int, method, nul, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
 import { CubicleBoxId } from "./contract.ts";
 import { boxesPlugin } from "./plugin.ts";
 
@@ -13,8 +15,10 @@ export const BoxView = obj({ box: CubicleBoxId, boxId: str(), name: str(), state
 
 export type BoxView = Static<typeof BoxView>;
 
-/** What a readiness check's command printed and exited with. */
-export type BoxCommandResult = { exitCode: number; stdout: string; stderr: string };
+/** What a command on a Box printed and exited with. */
+export const BoxCommandResult = obj({ exitCode: int(), stdout: str(), stderr: str() });
+
+export type BoxCommandResult = Static<typeof BoxCommandResult>;
 
 /** A plugin's check that its part of a Box is ready, by `name`; `run` runs a command on the Box as `cubicle`. */
 export type BoxReadinessCheck = {
@@ -75,6 +79,21 @@ export const BoxEgressHosts = boxesPlugin.registry<
 	readonly { plugin: string; hosts: readonly string[] }[]
 >("box-egress-hosts", { version: 1 });
 
+/** What happened to a Box: made, made from one of its snapshots, restored onto one, or swapped for a new one by Reset. */
+export type BoxEventKind = "made" | "fromSnapshot" | "restored" | "reset";
+
+/** A plugin's listener for Box events. A throw from `after` is only reported; a throw from `beforeDelete` stops the
+ * delete, whoever asked for it (R2.20). */
+export type BoxEventListener = {
+	after?(event: { kind: BoxEventKind; box: BoxView }): Promise<void>;
+	beforeDelete?(box: BoxView): Promise<void>;
+};
+
+/** Box event listeners other plugins' server facets contribute. */
+export const BoxEvents = boxesPlugin.registry<readonly BoxEventListener[], readonly BoxEventListener[]>("box-events", {
+	version: 1,
+});
+
 /** Box hooks for other plugins' server code; `caller` is the calling plugin's manifest name. */
 export const CubicleBoxHooks = boxesPlugin.local("hooks", {
 	version: 1,
@@ -93,5 +112,16 @@ export const CubicleBoxHooks = boxesPlugin.local("hooks", {
 		releaseLease: method(obj({ lease: str() }), nul()),
 		/** The Box as Cubicle reports it now; never wakes it. */
 		boxView: method(obj({ box: CubicleBoxId }), BoxView),
+		/** Runs `argv` as `cubicle` on a Box the caller made, waking it as `wake` does; refuses any other Box (R2.23). */
+		run: method(
+			obj({ box: CubicleBoxId, argv: arr(str()), timeoutSeconds: opt(int({ min: 1, max: 1800 })) }),
+			BoxCommandResult,
+		),
+		/** Deletes a Box the caller made, at Cubicle and in Pi Roam, once every `beforeDelete` passes; refuses any other. */
+		deleteBox: method(obj({ box: CubicleBoxId }), nul()),
+		/** The caller's own data for the Box, "" until it sets some; deleted with the Box's thing. */
+		boxData: method(obj({ box: CubicleBoxId }), str()),
+		/** Sets the caller's own data for the Box; "" deletes it. */
+		setBoxData: method(obj({ box: CubicleBoxId, value: str() }), nul()),
 	},
 });

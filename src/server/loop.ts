@@ -15,6 +15,7 @@ import {
 	type PiRoamPrincipal,
 	reportError,
 } from "@earendil-works/pi-roam/v1";
+import type { BoxEventListener } from "../contract.server.ts";
 import { CubicleBoxId } from "../contract.ts";
 import { boxesPlugin } from "../plugin.ts";
 import { fits } from "../shared/fits.ts";
@@ -61,6 +62,8 @@ export type PauseTick = {
 	records: MadeRecords;
 	/** Whether this tick also deletes paused Boxes unused for 7 days and not kept. */
 	sweep?: boolean;
+	/** Other plugins' listeners, asked before the sweep deletes a Box. */
+	listeners?: readonly BoxEventListener[];
 	/** Keeps what the loop saw of `machine`'s Box, `paused` once the loop paused it. */
 	saw: (machine: CubicleBoxId, box: BoxInfo, paused: boolean) => Promise<void>;
 	/** Runs under the Box's lock just before the loop pauses `machine`'s Box. */
@@ -114,7 +117,7 @@ export async function pauseIdle(tick: PauseTick) {
 
 		// `lastUsed` predates this tick's write, so only a paused Box may be swept.
 		if (tick.sweep && box.state === "paused" && !record.keep && now() - lastUsed >= unusedMs) {
-			await deleteMade({ client, records, installId }, box, signal)
+			await deleteMade({ client, records, installId, listeners: tick.listeners }, box, signal)
 				.then(async (deleted) => {
 					if (deleted) {
 						await saw(machine, { ...box, state: "deleting" }, false);
