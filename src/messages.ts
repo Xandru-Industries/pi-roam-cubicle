@@ -267,6 +267,8 @@ export const messages = boxesPlugin.messages({
 		build_ready: "Ready",
 		build_setupFailed: "Setup failed",
 		build_failed: "Build failed",
+		checkBranch: "Check branch",
+		branchUnmoved: "The branch hasn't moved since the last build.",
 		setupFailedKept: ".agents/setup exited with an error. New chat Boxes keep the last good snapshot.",
 		setupFailedNone: ".agents/setup exited with an error, so there is no snapshot yet.",
 		setupLog: "Setup log",

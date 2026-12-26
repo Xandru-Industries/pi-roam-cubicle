@@ -408,6 +408,8 @@ export const ProjectBuild = obj({
 	/** Until ready, the snapshot the build made; once ready, the snapshot it replaced, until that is deleted. */
 	snapshot: str(),
 	log: str(),
+	/** The commit the build cloned; Check branch builds again once the branch points elsewhere. */
+	head: opt(str()),
 });
 
 export type ProjectBuild = Static<typeof ProjectBuild>;
@@ -456,6 +458,8 @@ export const CubicleProject = boxesPlugin.thing("project", {
 	methods: {
 		change: method(ProjectChange, nul()),
 		build: method(obj({}), nul()),
+		/** Builds again in the background if the branch head moved since the last build. */
+		checkBranch: method(obj({}), obj({ moved: bool() })),
 		/** Keeps the GitHub App's private key, in PEM, in the vault. */
 		setGithubKey: method(obj({ privateKey: str({ max: 8192 }) }), nul()),
 	},
@@ -466,7 +470,7 @@ export const CubicleProject = boxesPlugin.thing("project", {
 			label: messages.message("tickProjectEdit"),
 			for: "people",
 			atLeast: editor,
-			gives: ["read", "change", "build", "setGithubKey"],
+			gives: ["read", "change", "build", "checkBranch", "setGithubKey"],
 		},
 	},
 });

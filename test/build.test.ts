@@ -4,9 +4,11 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { Cubicle } from "@cubicle-hq/sdk";
 import type { ProjectBuild } from "../src/contract.ts";
-import { type BuildJob, buildProject } from "../src/server/project.ts";
+import { branchHead } from "../src/server/github.ts";
+import { type BuildJob, buildProject, checkBranch } from "../src/server/project.ts";
 import { commandsRunner } from "../src/server/runner.ts";
 import { type FakeBox, type FakeSnapshot, fakeCubicle, setupUnit } from "./fake-cubicle.ts";
+import { bareRepo, firstCommit } from "./git-repo.ts";
 
 const org = "acme";
 
@@ -33,10 +35,22 @@ const runningBuilder = (): FakeBox => ({
 
 const previous: FakeSnapshot = { id: "snapshot-before", name: snapshotName, includeMemory: false };
 
+const masterHead = "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d";
+
+const olderHead = "553c2077f0edc3d5dc5d17262f6aa498e69d6f8e";
+
+/** The top of the setup script, which clones Hello World at master. */
 const clonesHelloWorldAtMaster = /set -- 'octocat\/Hello-World' 'master'\n/;
 
 let cubicle: Awaited<ReturnType<typeof fakeCubicle>> | undefined;
-afterEach(() => cubicle?.close());
+
+let removeRepo: (() => Promise<void>) | undefined;
+
+afterEach(async () => {
+	await cubicle?.close();
+	await removeRepo?.();
+	delete process.env.GITHUB_GIT_URL;
+});
 
 type FakeSetup = Omit<Parameters<typeof fakeCubicle>[0], "connection">;
 
@@ -149,6 +163,14 @@ test("given Cubicle refuses to delete the replaced snapshot, the build stays rea
 		[previous.id, saved.snapshot],
 	);
 });
+
+test("given a clone of master, the build records master's head as the commit it cloned", async () => {
+	const setup = setupUnit({ head: masterHead });
+	const { saved } = await built({ build: { ...notBuilt, phase: "making", id: buildId }, setup });
+
+	assert.equal(saved.build.head, masterHead);
+});
+
 test("given a rerun that finds the setup unit started before a restart, it reads that unit's journal and starts no second setup", async () => {
 	const setupOutput = "installed 12 packages\n";
 	const setup = setupUnit({ startedBefore: true, log: setupOutput });
@@ -169,4 +191,29 @@ test("given a setup still running after two reads, the build takes no snapshot u
 	assert.deepEqual(cubicle?.snapshots, []);
 	setup.end();
 	assert.equal((await building).saved.build.phase, "ready");
+});
+
+/** Check branch for Hello World at master against a local repo where master points at `firstCommit`. */
+async function checkedAgainst({ lastBuildHead }: { lastBuildHead: string }) {
+	const repo = await bareRepo(helloWorld.repo);
+	removeRepo = repo.remove;
+	process.env.GITHUB_GIT_URL = repo.url;
+	const lastBuild: ProjectBuild = { ...notBuilt, phase: "ready", id: buildId, head: lastBuildHead };
+	let buildsStarted = 0;
+
+	const start = async () => {
+		buildsStarted++;
+	};
+
+	const { moved } = await checkBranch({ build: lastBuild, readHead: () => branchHead(helloWorld), start });
+
+	return { moved, buildsStarted };
+}
+
+test("given master still at the head the last build cloned, Check branch starts no build", async () => {
+	assert.deepEqual(await checkedAgainst({ lastBuildHead: firstCommit }), { moved: false, buildsStarted: 0 });
+});
+
+test("given master moved past the head the last build cloned, Check branch starts one build", async () => {
+	assert.deepEqual(await checkedAgainst({ lastBuildHead: olderHead }), { moved: true, buildsStarted: 1 });
 });

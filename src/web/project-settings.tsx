@@ -39,6 +39,8 @@ export function ProjectSettingsPart({
 	const edit = readOnly ? undefined : held.can.edit;
 	const action = useAction(held);
 	const save = edit && ((change: ProjectChange) => void action.overlap((ctx) => edit.change(change, ctx)));
+	// Whether the last Check branch found the commit the last build cloned.
+	const [unmoved, setUnmoved] = useState(false);
 
 	return (
 		<div className={styles.surface} data-cubicle-project-settings>
@@ -114,6 +116,16 @@ export function ProjectSettingsPart({
 						onChoose={() => void action.overlap((ctx) => edit.build({}, ctx))}
 					/>
 				)}
+				{edit && (
+					<ActionRow
+						label={t("checkBranch")}
+						disabled={building || !settings.repo}
+						onChoose={() =>
+							void action.overlap(async (ctx) => setUnmoved(!(await edit.checkBranch({}, ctx)).moved))
+						}
+					/>
+				)}
+				{unmoved && !building && <RowNote>{t("branchUnmoved")}</RowNote>}
 			</RowList>
 			{phase === "setupFailed" && (
 				<>

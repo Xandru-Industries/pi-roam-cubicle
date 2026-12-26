@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+	type Ctx,
 	contribute,
 	type FacetHost,
 	invalid,
@@ -18,14 +19,14 @@ import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { Secrets } from "@earendil-works/pi-roam/v1/server/secrets";
 import { CubicleProject, CubicleProjectId, type ProjectBuild, type ProjectSettings } from "../contract.ts";
 import { boxesPlugin } from "../plugin.ts";
-import { fits } from "../shared/fits.ts";
+import { fits, messageOf } from "../shared/fits.ts";
 import { CubicleAccess } from "./access.ts";
 import { cubicleApi } from "./api.ts";
 import type { CubicleClient } from "./client.ts";
-import { handProjectToken, pemOf } from "./github.ts";
+import { handProjectToken, pemOf, projectHead } from "./github.ts";
 import { installResume, installServices, run, setupState, startSetup } from "./on-box.ts";
 import type { BoxRunner } from "./runner.ts";
-import { parseServices, readServicesFile } from "./services.ts";
+import { parseServices, quoted, readServicesFile } from "./services.ts";
 import { CubicleStore } from "./store.ts";
 
 const BuildArgs = obj({ thing: CubicleProjectId, id: str() });
@@ -48,6 +49,18 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 			const builds = self.get(ProjectBuilds, {});
 			const secrets = self.get(Secrets, {});
 			const value = store.projects.at(thing);
+			const withRepo = async (ctx: Ctx) => {
+				const project = await store.projects.get(thing, ctx);
+
+				if (!project?.repo) {
+					throw invalid("args", "cubicle: set the project's repository first");
+				}
+
+				return project;
+			};
+
+			const startBuild = (ctx: Ctx) => builds.start({ thing, id: randomUUID() }, ctx);
+
 			return {
 				settings: () => value,
 				change: (change, ctx) => store.setProject({ thing, change }, ctx),
@@ -63,9 +76,19 @@ export function serveProject(host: FacetHost<PiRoamPrincipal>): void {
 					return null;
 				},
 				build: async (_args, ctx) => {
-					if (!(await store.projects.get(thing, ctx))?.repo)
-						throw invalid("args", "cubicle: set the project's repository first");
-					return builds.start({ thing, id: randomUUID() }, ctx);
+					await withRepo(ctx);
+
+					return startBuild(ctx);
+				},
+				checkBranch: async (_args, ctx) => {
+					const project = await withRepo(ctx);
+					const readHead = () => projectHead({ secrets, thing, project }, ctx);
+
+					const start = async () => {
+						await startBuild(ctx);
+					};
+
+					return checkBranch({ build: project.build, readHead, start });
 				},
 			};
 		},
@@ -152,15 +175,14 @@ const builderDeleteLimitMs = 2 * 60_000;
 
 const logLimit = 8000;
 
-// Clones github.com/$1 at branch $2, or its default branch when $2 is "", then runs .agents/setup if the repo has one.
+// Clones github.com/$1 at branch $2, or its default branch when $2 is "", prints the commit it got, then runs
+// .agents/setup if the repo has one. The build sets $1 and $2 at its top.
 const cloneAndSetup = `set -e
 rm -rf ${repoFolder}
 git clone --depth 1 \${2:+--branch "$2"} "https://github.com/$1.git" ${repoFolder}
 cd ${repoFolder}
+echo "Head: $(git rev-parse HEAD)"
 if [ -e .agents/setup ]; then chmod +x .agents/setup; ./.agents/setup; fi`;
-
-/** `word` as one shell word, in single quotes. */
-const shellWord = (word: string) => `'${word.replaceAll("'", "'\\''")}'`;
 
 /** What a build needs: what to build, the build so far, where to save each phase, and how to label and name. */
 export type BuildJob = {
@@ -213,9 +235,7 @@ export async function buildProject(job: BuildJob) {
 
 				// A rerun after a Pi restart finds the unit it started, and reads it instead of running setup twice.
 				if (!setup.started) {
-					const script = [`set -- ${shellWord(project.repo)} ${shellWord(project.branch)}`, cloneAndSetup].join(
-						"\n",
-					);
+					const script = `set -- ${quoted(project.repo)} ${quoted(project.branch)}\n${cloneAndSetup}`;
 					await startSetup(runner, build.builder, unit, script, setupLimitSeconds);
 					setup = await read();
 				}
@@ -224,8 +244,8 @@ export async function buildProject(job: BuildJob) {
 				for (;;) {
 					const log = setup.log.slice(-logLimit);
 
-					if (log !== build.log) {
-						await step({ log });
+					if (log !== build.log || setup.head !== build.head) {
+						await step({ log, head: setup.head });
 					}
 
 					if (!setup.running) {
@@ -296,7 +316,18 @@ export async function buildProject(job: BuildJob) {
 	}
 }
 
-const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+type CheckBranch = { build: ProjectBuild; readHead: () => Promise<string>; start: () => Promise<void> };
+
+/** Starts a build if the branch head isn't the commit the last build cloned; answers whether it did. */
+export async function checkBranch({ build, readHead, start }: CheckBranch) {
+	const moved = (await readHead()) !== build.head;
+
+	if (moved) {
+		await start();
+	}
+
+	return { moved };
+}
 
 /** Deletes the builder, trying again every `retryMs` for up to 2 minutes while Cubicle refuses. */
 async function deleteBuilder(client: CubicleClient, builder: string, retryMs: number, signal?: AbortSignal) {
