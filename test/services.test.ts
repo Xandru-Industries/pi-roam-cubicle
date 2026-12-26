@@ -106,18 +106,18 @@ async function healthOfWeb({ printed }: { printed: string }) {
 const restartCases = [
 	{
 		given: "web restarted 7 times, 6 in the last 10 minutes",
-		printed: "web 7 6\n",
-		expected: { name: "web", restarts: 7, recentRestarts: 6, healthy: false },
+		printed: "web 7 6 activating\n",
+		expected: { name: "web", state: "activating", restarts: 7, recentRestarts: 6, healthy: false },
 	},
 	{
 		given: "web restarted 7 times, none in the last 10 minutes",
-		printed: "web 7 0\n",
-		expected: { name: "web", restarts: 7, recentRestarts: 0, healthy: true },
+		printed: "web 7 0 active\n",
+		expected: { name: "web", state: "active", restarts: 7, recentRestarts: 0, healthy: true },
 	},
 	{
 		given: "web started by hand after 6 restarts in the last 10 minutes, and restarted once since",
-		printed: "web 1 7\n",
-		expected: { name: "web", restarts: 1, recentRestarts: 1, healthy: true },
+		printed: "web 1 7 active\n",
+		expected: { name: "web", state: "active", restarts: 1, recentRestarts: 1, healthy: true },
 	},
 ];
 

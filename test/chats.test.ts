@@ -320,6 +320,46 @@ test("given a person's Pause still under way at Cubicle, a reconnect waits for i
 	assert.deepEqual({ state: fake.made[0]?.state, starts: fake.starts }, { state: "paused", starts: [] });
 });
 
+test("given the chat's Box paused, its services read as none without waking it, and Restart and Logs wake it first", async () => {
+	const webLog = "2026-12-25T10:00:00+0000 box web.sh[401]: ready on 3000\n";
+	const stdoutOf = (argv: string[]) => (argv.includes("journalctl") ? webLog : "");
+
+	const { fake, chat, sendMessage, madeRecord, asOwner } = await chatInProject({
+		environmentsAtCubicle: [projectEnvironment],
+		stdoutOf,
+	});
+
+	await sendMessage();
+	const [chatBox] = fake.made;
+	assert.ok(chatBox);
+	chatBox.state = "paused";
+
+	// SAFETY: the chat's made record names its CubicleBox thing.
+	const boxPage = {
+		workspace: chat.session,
+		thing: ids.thing((await madeRecord(`chat-${chat.session}-1`))?.thing ?? "", CubicleBox),
+	};
+
+	const [listedWhilePaused, logs] = await asOwner(async (c) => {
+		const { services, restartService, serviceLogs } = await c.get(CubicleBox.contract, boxPage);
+		assert.ok(services && restartService && serviceLogs);
+		const listed = await services({}, c);
+		await restartService({ name: "web" }, c);
+
+		return [listed, await serviceLogs({ name: "web" }, c)];
+	});
+
+	assert.deepEqual(
+		{ listedWhilePaused, starts: fake.starts, restart: fake.commands.at(-2), logs },
+		{
+			listedWhilePaused: null,
+			starts: [chatBox.id],
+			restart: ["sudo", "systemctl", "restart", "cubicle-svc-web.service"],
+			logs: webLog,
+		},
+	);
+});
+
 test("given windows of no time, the loop's tick pauses the chat's Box and stores paused, so the composer offers Wake", async () => {
 	process.env.CUBICLE_AGENT_IDLE_SECONDS = "0";
 	process.env.CUBICLE_PERSON_IDLE_SECONDS = "0";

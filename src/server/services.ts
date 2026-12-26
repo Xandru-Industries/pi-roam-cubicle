@@ -28,6 +28,8 @@ const isPlatforms = (value: unknown): value is ("linux" | "darwin")[] =>
 
 const invalid = (reason: string) => new Error(`.amp/services.yaml: ${reason}.`);
 
+const serviceName = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
 /** The Linux services in `text`, and what of the file they leave out, one line each. Throws if the file is invalid. */
 export function parseServices(text: string) {
 	const file: unknown = parse(text);
@@ -40,7 +42,7 @@ export function parseServices(text: string) {
 	const skipped: string[] = [];
 
 	for (const [name, fields] of Object.entries(file.services)) {
-		if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(name)) {
+		if (!serviceName.test(name)) {
 			throw invalid(`"${name}" isn't a service name: lowercase letters, numbers and hyphens, up to 32`);
 		}
 
@@ -171,18 +173,19 @@ export async function openServicePreviews(runner: BoxRunner, client: CubicleClie
 /** A service shows as unhealthy once systemd restarts it this many times in 10 minutes (R1.23). */
 const unhealthyRestarts = 5;
 
-// Prints "name restarts recent" per installed service: systemd's count of restarts after an exit since the service was
-// last started by hand, and how many restarts systemd logged in the last 10 minutes.
+// Prints "name restarts recent state" per installed service: systemd's count of restarts after an exit since the service
+// was last started by hand, how many restarts systemd logged in the last 10 minutes, and whether it runs now. Each
+// property has its own `systemctl show`, since several `-p` print in systemd's order, not the order asked.
 const readRestarts = `for script in /etc/cubicle-pi/svc/*.sh; do
 	[ -e "$script" ] || continue
 	name=$(basename "$script" .sh)
 	unit="cubicle-svc-$name.service"
 	recent=$(journalctl -q -o cat -u "$unit" --since=-10min | grep -c "Scheduled restart job")
-	echo "$name $(systemctl show -p NRestarts --value "$unit") $recent"
+	echo "$name $(systemctl show -p NRestarts --value "$unit") $recent $(systemctl show -p ActiveState --value "$unit")"
 done`;
 
-/** How often systemd restarted a service after it exited, and whether that makes it unhealthy. */
-export type ServiceHealth = { name: string; restarts: number; recentRestarts: number; healthy: boolean };
+/** Whether a service runs (systemd's ActiveState), how often systemd restarted it, and whether that makes it unhealthy. */
+export type ServiceHealth = { name: string; state: string; restarts: number; recentRestarts: number; healthy: boolean };
 
 /** The health of each service installed on Box `boxId`. A paused Box refuses, since commands never wake one. */
 export async function serviceHealth(runner: BoxRunner, boxId: string): Promise<ServiceHealth[]> {
@@ -193,9 +196,37 @@ export async function serviceHealth(runner: BoxRunner, boxId: string): Promise<S
 		throw new Error(`Reading the services' restarts failed: ${stdout}${stderr}`);
 	}
 
-	return [...stdout.matchAll(/^(\S+) (\d+) (\d+)$/gm)].map(([, name = "", restarts, recent]) => {
+	return [...stdout.matchAll(/^(\S+) (\d+) (\d+) (\S+)$/gm)].map(([, name = "", restarts, recent, state = ""]) => {
 		// A start by hand resets systemd's count but not the log, so the count caps the log's.
 		const recentRestarts = Math.min(Number(recent), Number(restarts));
-		return { name, restarts: Number(restarts), recentRestarts, healthy: recentRestarts < unhealthyRestarts };
+
+		return { name, state, restarts: Number(restarts), recentRestarts, healthy: recentRestarts < unhealthyRestarts };
 	});
 }
+
+/** Runs `argv` as root on Box `boxId`, ending with service `name`'s unit, and returns its output; throws if it fails. */
+async function onUnit(runner: BoxRunner, boxId: string, name: string, argv: string[], failure: string) {
+	if (!serviceName.test(name)) {
+		throw new Error(`"${name}" isn't a service name`);
+	}
+
+	const unit = `cubicle-svc-${name}.service`;
+	const job = { argv: [...argv, unit], timeoutSeconds: 60, root: true };
+	const { exitCode, stdout, stderr } = await runner.run(boxId, job);
+
+	if (exitCode !== 0) {
+		throw new Error(`${failure} ${name} failed: ${stdout}${stderr}`);
+	}
+
+	return stdout;
+}
+
+/** Restarts service `name` on Box `boxId`. A paused Box refuses, so the caller wakes it first. */
+export const restartService = (runner: BoxRunner, boxId: string, name: string) =>
+	onUnit(runner, boxId, name, ["systemctl", "restart"], "Restarting");
+
+const lastLogLines = ["journalctl", "-q", "--no-pager", "-o", "short-iso", "-n", "100", "-u"];
+
+/** Service `name`'s last 100 log lines on Box `boxId`, oldest first. A paused Box refuses, so the caller wakes it first. */
+export const serviceLogs = (runner: BoxRunner, boxId: string, name: string) =>
+	onUnit(runner, boxId, name, lastLogLines, "Reading the logs of");
