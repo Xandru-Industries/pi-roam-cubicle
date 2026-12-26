@@ -14,6 +14,7 @@ import { messages } from "../src/messages.ts";
 import { AccountSettings } from "../src/web/account-settings.tsx";
 import { CopyField, Resources } from "../src/web/box-components.tsx";
 import { BoxMake } from "../src/web/box-make.tsx";
+import { BoxSettings } from "../src/web/box-settings.tsx";
 import { PreviewIcon } from "../src/web/preview-icon.tsx";
 import { PreviewTab } from "../src/web/preview-tab.tsx";
 import { PreviewHistory, PreviewZoom } from "../src/web/preview-view.tsx";
@@ -783,4 +784,25 @@ it("navigates preview paths locally and discards forward history after a new vis
 	assert.ok(button("Forward").disabled);
 	await page.user.click(button("Back"));
 	assert.equal(page.screen.getByRole("status", { name: "Path" }).textContent, "/");
+});
+
+it("given a small Box, choosing Medium and Change size resizes it to default and says it reboots", async () => {
+	const resizes: { size: string }[] = [];
+
+	const edit = {
+		boxId: constant("small-box-id"),
+		size: constant("small"),
+		boxState: constant("running"),
+		resize: async (args: { size: string }) => resizes.push(args),
+	};
+
+	const props = { held: { can: { edit } }, readOnly: false, workspace: pi, thing: ids.thing("box") };
+	// SAFETY: BoxSettings reads only the edit members given here.
+	page.render(<BoxSettings {...(props as unknown as Parameters<typeof BoxSettings>[0])} />);
+
+	assert.ok(await page.screen.findByText(/restarts at the new size and loses what was in memory/));
+	await page.user.selectOptions(page.screen.getByDisplayValue("Small"), "Medium");
+	await page.user.click(page.screen.getByRole("button", { name: "Change size" }));
+
+	await waitFor(() => assert.deepEqual(resizes, [{ size: "default" }]));
 });
