@@ -1,5 +1,5 @@
 // Settings UI for `CubicleBox`: shows Box metadata, SSH Gateway target, lifecycle controls
-// (Refresh, Start, Pause, Restart, Stop, Try it, Snapshot, Change size, Delete), and `<MachineSettingsExtras>` (terminals).
+// (Refresh, Start, Pause, Restart, Stop, Try it, Snapshot, Change size, Reset, Delete), and `<MachineSettingsExtras>` (terminals).
 
 import { Button, Field, Input, Stack, Text } from "@earendil-works/elanor-react";
 import {
@@ -60,6 +60,9 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 	const [command, setCommand] = useState("");
 	const [tried, setTried] = useState<{ exitCode: number; log: string }>();
 	const [nextSize, setNextSize] = useState<BoxSize>();
+	const restoring = held.can.restoring;
+	const resetting = useAction(restoring);
+	const [resetAsked, setResetAsked] = useState(false);
 	const deleting = useAction(edit);
 	// The name typed to confirm Delete; undefined until Delete is pressed.
 	const [typedName, setTypedName] = useState<string>();
@@ -82,7 +85,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 	const [snapshotNote, setSnapshotNote] = useState("");
 
 	const actions = [changing, refreshing, starting, pausing, snapshotting, resizing, restarting, stopping, trying];
-	const busy = deleting.pending || actions.some((action) => action.pending);
+	const busy = deleting.pending || resetting.pending || actions.some((action) => action.pending);
 	const resolvedState = boxState ?? "unknown";
 
 	const sshCommand = sshHost && boxId ? `ssh ${boxId}@${sshHost}` : undefined;
@@ -326,6 +329,37 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 								</div>
 								<Text>{t("changeSizeHint")}</Text>
 							</Field.Root>
+							{/* Only a Box the plugin made has a deletion answer; the server refuses one with no project. */}
+							{restoring && deletion ? (
+								<div className={styles.actionsRow}>
+									{resetAsked ? <Text>{t("resetBoxWarning")}</Text> : null}
+									<Button
+										disabled={busy}
+										hierarchy={resetAsked ? "primary" : "secondary"}
+										onClick={() => {
+											if (!resetAsked) {
+												setResetAsked(true);
+
+												return;
+											}
+
+											void resetting.run(async (ctx) => {
+												await restoring.reset({}, ctx);
+												setResetAsked(false);
+											});
+										}}
+										pending={resetting.pending}
+										semantic="negative"
+									>
+										{t(resetAsked ? "resetBoxForGood" : "resetBox")}
+									</Button>
+									{resetAsked ? (
+										<Button disabled={busy} hierarchy="secondary" onClick={() => setResetAsked(false)}>
+											{t("cancel")}
+										</Button>
+									) : null}
+								</div>
+							) : null}
 							{typedName === undefined ? (
 								<div className={styles.actionsRow}>
 									<Button
@@ -378,6 +412,7 @@ export function BoxSettings({ workspace, thing, readOnly, held }: ThingSettingsP
 							<ErrorLine text={restarting.error} />
 							<ErrorLine text={stopping.error} />
 							<ErrorLine text={trying.error} />
+							<ErrorLine text={resetting.error} />
 							<ErrorLine text={deleting.error} />
 						</Stack>
 					)}
