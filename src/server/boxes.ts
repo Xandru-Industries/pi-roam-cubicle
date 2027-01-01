@@ -2,9 +2,10 @@
 // sweep deletes a made Box only once its label and the plugin's record agree (TDD D6).
 
 import type { BoxInfo } from "@cubicle-hq/sdk";
+import type { Ctx, Reference } from "@earendil-works/pi-roam/v1";
 import type { ProjectSettings } from "../contract.ts";
 import type { CubicleClient } from "./client.ts";
-import { madeRecord, type StoredMade } from "./store.ts";
+import { type CubicleStore, madeRecord, type StoredMade } from "./store.ts";
 
 /** Cubicle pauses a made Box after this long without activity, in case the Pi stops (TDD D9). */
 const backstopSeconds = 1800;
@@ -17,6 +18,17 @@ export type MadeRecords = {
 	set(key: string, made: StoredMade): Promise<void>;
 	retire(key: string): Promise<void>;
 };
+
+/** The store's made records, read and written under `ctx`. */
+export const storedRecords = (store: Reference<typeof CubicleStore>, ctx: Ctx): MadeRecords => ({
+	get: (key) => store.made.get(key, ctx),
+	set: async (key, made) => {
+		await store.setMade({ key, made }, ctx);
+	},
+	retire: async (key) => {
+		await store.clearMade({ key }, ctx);
+	},
+});
 
 /** What to make: from which snapshot, at which size, with which Environment and labels. */
 export type MakeSpec = Pick<ProjectSettings, "snapshot" | "size" | "environment"> & { key: string; labels: Labels };
