@@ -248,6 +248,8 @@ export const messages = boxesPlugin.messages({
 		deletesOn: (date: string) =>
 			`Unused until ${date}, this Box is deleted with any work not pushed. A new message makes the chat a new Box.`,
 		kept: "Kept: this Box isn't deleted for being unused.",
+		heldAwakeBy: (holder: string, time: string) => `Kept awake by ${holder} until ${time}`,
+		aChatsToolCall: "a chat's tool call",
 		servicesHeading: "Services",
 		servicesWhenRunning: "The Box's services show while it runs.",
 		serviceColumn: "Service",

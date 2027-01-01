@@ -1,0 +1,49 @@
+// The Cubicle Boxes plugin's API for other plugins' server code (TDD D14): `CubicleBoxHooks` wakes a Box as an agent's
+// use would, waits until the caller's own readiness check passes, and holds a Box awake with a lease; `BoxReadiness` is
+// where a plugin registers that check. Hook names avoid the five names Pi Roam reserves: then, release, granted, state
+// and retry (R2.11).
+
+import { int, method, nul, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
+import { CubicleBoxId } from "./contract.ts";
+import { boxesPlugin } from "./plugin.ts";
+
+/** A Box as other plugins see it: its machine, its ID and name at Cubicle, and its state there. */
+export const BoxView = obj({ box: CubicleBoxId, boxId: str(), name: str(), state: str(), size: str() });
+
+export type BoxView = Static<typeof BoxView>;
+
+/** What a readiness check's command printed and exited with. */
+export type BoxCommandResult = { exitCode: number; stdout: string; stderr: string };
+
+/** A plugin's check that its part of a Box is ready, by `name`; `run` runs a command on the Box as `cubicle`. */
+export type BoxReadinessCheck = {
+	name: string;
+	check(box: BoxView, run: (argv: string[]) => Promise<BoxCommandResult>): Promise<boolean>;
+};
+
+/** Readiness checks other plugins' server facets contribute; the first check of a name wins. */
+export const BoxReadiness = boxesPlugin.registry<readonly BoxReadinessCheck[], ReadonlyMap<string, BoxReadinessCheck>>(
+	"box-readiness",
+	{ version: 1 },
+);
+
+/** Box hooks for other plugins' server code; `caller` is the calling plugin's manifest name. */
+export const CubicleBoxHooks = boxesPlugin.local("hooks", {
+	version: 1,
+	params: { caller: str() },
+	members: {
+		/** Wakes the Box as an agent's use would, through the wake gate, then waits until the `ready` check passes. */
+		wake: method(obj({ box: CubicleBoxId, ready: opt(str()) }), BoxView),
+		/**
+		 * Holds the Box awake for `seconds`, without waking it. The lease ends at `releaseLease`, or `seconds` after its
+		 * last `renewLease`, since nothing tells this plugin when its caller stops (R2.12).
+		 */
+		keepAwake: method(obj({ box: CubicleBoxId, seconds: int({ min: 30, max: 900 }) }), obj({ lease: str() })),
+		/** Holds the lease for its `seconds` again from now; refuses once it ended, so take a new one. */
+		renewLease: method(obj({ lease: str() }), nul()),
+		/** Ends the lease; ending one that already ended does nothing. */
+		releaseLease: method(obj({ lease: str() }), nul()),
+		/** The Box as Cubicle reports it now; never wakes it. */
+		boxView: method(obj({ box: CubicleBoxId }), BoxView),
+	},
+});
