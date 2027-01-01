@@ -6,7 +6,7 @@ import { messages } from "../messages.ts";
 import styles from "./cubicle.module.css";
 
 // Cubicle SDK size IDs and published sandbox-v2 active compute rates (USD/hour).
-const specs = {
+export const specs = {
 	small: { name: "Small", cpu: 2, memory: 4, hourly: 0.012 },
 	default: { name: "Medium", cpu: 4, memory: 8, hourly: 0.024 },
 	large: { name: "Large", cpu: 8, memory: 16, hourly: 0.048 },
