@@ -19,11 +19,14 @@ import { CubicleAccountId } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { fits } from "../shared/fits.ts";
 import { apiEndpoint, type CubicleClient, type CubicleClientFactory, defaultClientFactory } from "./client.ts";
+import { type BoxRunner, commandsRunner } from "./runner.ts";
 import { CubicleStore, emptyAccount, type StoredAccount } from "./store.ts";
 
 export type CubicleKey = { apiUrl: string; apiKey: string };
 
 export type UseCubicle<T> = (client: CubicleClient, account: StoredAccount, apiKey: string) => Promise<T>;
+
+export type UseRunner<T> = (runner: BoxRunner, client: CubicleClient, account: StoredAccount) => Promise<T>;
 
 /** Builds the Cubicle client of a server object; call it in the object's factory. */
 export function cubicleApi(self: Self<PiRoamPrincipal>, factory: CubicleClientFactory = defaultClientFactory) {
@@ -78,7 +81,11 @@ export function cubicleApi(self: Self<PiRoamPrincipal>, factory: CubicleClientFa
 		);
 	}
 
-	return { controllerUrl, createClient, findAccountId, readAccount, withCubicle };
+	/** Runs `use` with the runner for the plugin's jobs on Boxes, beside `withCubicle`'s client and account. */
+	const withRunner = <T>(ctx: Ctx, use: UseRunner<T>, accountId?: CubicleAccountId) =>
+		withCubicle(ctx, (client, account) => use(commandsRunner(client), client, account), accountId);
+
+	return { controllerUrl, createClient, findAccountId, readAccount, withCubicle, withRunner };
 }
 
 /** A refusal's JSON: its code, message and reason, and any other field as its detail. */
