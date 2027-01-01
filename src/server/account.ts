@@ -4,7 +4,7 @@ import { callerKeyOf, type FacetHost, type PiRoamPrincipal } from "@earendil-wor
 import { OwnerAccess, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { CubicleAccount } from "../contract.ts";
 import { CubicleAccess, gatewayFingerprintOf } from "./access.ts";
-import { cubicleApi } from "./api.ts";
+import { boxOptions, cubicleApi } from "./api.ts";
 import { deleteChatBox, deletedChatBoxes } from "./deleted-chats.ts";
 import { CubicleStore } from "./store.ts";
 
@@ -62,6 +62,8 @@ export function serveAccount(host: FacetHost<PiRoamPrincipal>): void {
 				listRemoteBoxes: (_args, ctx) => access.listRemoteBoxes({ account: thing }, ctx),
 				deletedChatBoxes: (_args, ctx) =>
 					api.withCubicle(ctx, (client) => deletedChatBoxes(client, store, ctx), thing),
+				boxOptions: (_args, ctx) =>
+					api.withCubicle(ctx, (client, account) => boxOptions(client, account.org), thing),
 				deleteChatBox: async ({ id }, ctx) => {
 					await api.withCubicle(ctx, (client) => deleteChatBox(client, store, id, ctx), thing);
 
