@@ -7,10 +7,13 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import {
+	BoxCleanupPaths,
+	BoxEgressHosts,
 	BoxReadiness,
 	type BoxReadinessCheck,
 	BoxSecrets,
 	BoxServices,
+	BoxSetupSteps,
 	type BoxView,
 	CubicleBoxHooks,
 } from "../contract.server.ts";
@@ -28,9 +31,12 @@ const retryMs = 500;
 /** Each readiness command's limit on the Box. */
 const commandSeconds = 30;
 
-/** Serves `BoxReadiness`, `BoxServices`, `BoxSecrets` and `CubicleBoxHooks` on `host`. */
+/** Serves `CubicleBoxHooks` and the registries other plugins contribute to on `host`. */
 export function serveHooks(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(BoxServices, { compose: (table) => table.map(({ plugin, value }) => ({ plugin, services: value })) });
+	host.serve(BoxSetupSteps, { compose: (table) => table.map(({ plugin, value }) => ({ plugin, steps: value })) });
+	host.serve(BoxCleanupPaths, { compose: (table) => table.map(({ plugin, value }) => ({ plugin, paths: value })) });
+	host.serve(BoxEgressHosts, { compose: (table) => table.map(({ plugin, value }) => ({ plugin, hosts: value })) });
 	// Reversed, so the first secret for a service is the one the map keeps.
 	host.serve(BoxSecrets, {
 		compose: (table) =>
