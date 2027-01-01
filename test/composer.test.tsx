@@ -84,6 +84,8 @@ it("shows the remote Cubicle name and keeps the location picker when the chat mo
 					pause: unexpected,
 					snapshot: unexpected,
 					resize: unexpected,
+					deletion: unexpected,
+					keep: unexpected,
 					deleteRemote: unexpected,
 				})),
 			],
