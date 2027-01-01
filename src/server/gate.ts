@@ -34,3 +34,5 @@ export function wakeGate(now = Date.now) {
 		},
 	};
 }
+
+export type WakeGate = ReturnType<typeof wakeGate>;
