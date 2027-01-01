@@ -37,7 +37,7 @@ async function startFakeCubicleApi() {
 		id: "app1",
 		applicationId: "pi-roam",
 		org: { name: "acme" },
-		permissions: ["boxes:read", "boxes:write", "boxes:connect"],
+		permissions: ["boxes:read", "boxes:write", "boxes:connect", "boxes:delete"],
 	};
 	const logouts: string[] = [];
 	let environment: string | null = null;
@@ -461,7 +461,7 @@ describe("cubicle.boxes integration", () => {
 				const account = await c.get(CubicleAccount.contract, { workspace: pi, thing: accountId });
 				await account.disconnect!({}, c);
 				const approve = async () => {
-					const result = await account.beginConnect!({ allowDelete: false }, c);
+					const result = await account.beginConnect!({}, c);
 					assert.equal("deviceCode" in result, false);
 					await new Promise((resolve) => setTimeout(resolve, result.interval + 50));
 					return account.pollConnect!({ userCode: result.userCode }, c);
@@ -529,7 +529,7 @@ describe("cubicle.boxes integration", () => {
 			async (c) => {
 				const account = await c.get(CubicleAccount.contract, { workspace: pi, thing: accountId });
 				await account.disconnect!({}, c);
-				const approval = await account.beginConnect!({ allowDelete: false }, c);
+				const approval = await account.beginConnect!({}, c);
 				await new Promise((resolve) => setTimeout(resolve, approval.interval + 50));
 				assert.equal(await account.pollConnect!({ userCode: approval.userCode }, c), true);
 				const key = [...api.keys.values()][0]!;
@@ -555,7 +555,7 @@ describe("cubicle.boxes integration", () => {
 				const account = await c.get(CubicleAccount.contract, { workspace: pi, thing: accountId });
 				await account.disconnect!({}, c);
 				api.connection.permissions.push("environments:read", "environments:use");
-				const result = await account.beginConnect!({ allowDelete: false, allowEnvironments: true }, c);
+				const result = await account.beginConnect!({ allowEnvironments: true }, c);
 				await new Promise((resolve) => setTimeout(resolve, result.interval + 50));
 				assert.equal(await account.pollConnect!({ userCode: result.userCode }, c), true);
 				const ws = await c.get(Workspace, { workspace: pi });
