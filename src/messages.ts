@@ -233,7 +233,14 @@ export const messages = boxesPlugin.messages({
 		projectSnapshotHeading: "Project snapshot",
 		projectSnapshotStatus: "Status",
 		projectSnapshotHint: "The repo after .agents/setup ran; every chat Box starts from it.",
-		notBuilt: "Not built yet",
+		buildSnapshot: "Build",
+		build_idle: "Not built yet",
+		build_making: "Making the builder Box…",
+		build_setup: "Cloning and running .agents/setup…",
+		build_snapshotting: "Taking the snapshot…",
+		build_deleting: "Deleting the builder Box…",
+		build_ready: "Ready",
+		build_failed: "Build failed",
 
 		// Live preview view
 		previewPath: "Preview path",
