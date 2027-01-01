@@ -1,7 +1,7 @@
 import { Button } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { ErrorLine, useAction, useComponent, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, useAction, useComponent, useHeld, useMessages, useWatch } from "@earendil-works/pi-roam/v1/web";
 import { useOpenCommandMenu } from "@earendil-works/pi-roam/v1/web/commands";
 import {
 	LocationPage,
@@ -16,7 +16,7 @@ import { CubicleProjectId } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { CubicleChatBox, CubicleChats } from "../own.ts";
 import { fits, messageOf } from "../shared/fits.ts";
-import { BoxBadge, useBoxName } from "./box-badge.tsx";
+import { BoxBadge, useBox } from "./box-badge.tsx";
 import styles from "./composer-footer.module.css";
 import { ThreadLocation } from "./thread-location.tsx";
 
@@ -38,7 +38,8 @@ export function ComposerFooter(props: ComposerFooterViewProps) {
 function BoxLocation({ session, conversation, children }: LocationProps & { children: ReactNode }) {
 	const where = useConversationLocation(session, conversation);
 	const machine = where.kind === "ready" ? where.chosen?.machine : undefined;
-	const name = useBoxName(session, machine);
+	const { name, edit } = useBox(session, machine);
+	const boxState = useWatch(edit?.boxState);
 	const agent = useSessionAgent(session, []);
 	const configure = agent.kind === "ready" ? agent.held.can.configure : undefined;
 	const open = useOpenCommandMenu();
@@ -60,8 +61,13 @@ function BoxLocation({ session, conversation, children }: LocationProps & { chil
 			children
 		);
 
-	// Until the chat is on its Box, the badge shows the step it is at.
-	const at = chatBox.kind === "ready" && !name ? chatBox.held.data.step : undefined;
+	const chatStep = chatBox.kind === "ready" ? chatBox.held.data.step : undefined;
+	// Until the chat is on its Box, the badge shows the step it is at; a Box gone at Cubicle doesn't count.
+	const gone = boxState === "deleted" || boxState === "deleting" || boxState === "failed";
+	const at = name && !gone ? undefined : chatStep;
+	// Wake while the chat sits on its paused Box; otherwise a failed step offers Try again, as the tool refusal says.
+	const wake = name && boxState === "paused" ? edit : undefined;
+	const failed = wake ? undefined : chatStep;
 	const step = at?.step === "making" || at?.step === "moving" || at?.step === "failed" ? at.step : undefined;
 	const label = step ? t(`chatBox_${step}`) : name;
 
@@ -76,10 +82,33 @@ function BoxLocation({ session, conversation, children }: LocationProps & { chil
 					<BoxBadge name={label} title={at?.step === "failed" ? at.reason : undefined} />
 				</span>
 			</span>
-			{at?.step === "failed" && configure && where.kind === "ready" && fits(CubicleProjectId, at.project) && (
-				// A step names the CubicleProject thing its chat's ensure came from.
-				<TryAgain chat={session} project={at.project} conversation={where.key} configure={configure} />
-			)}
+			{failed?.step === "failed" &&
+				configure &&
+				where.kind === "ready" &&
+				fits(CubicleProjectId, failed.project) && (
+					// A step names the CubicleProject thing its chat's ensure came from.
+					<TryAgain chat={session} project={failed.project} conversation={where.key} configure={configure} />
+				)}
+			{wake && <Wake edit={wake} />}
+		</>
+	);
+}
+
+/** Starts the chat's paused Box: opening the chat leaves it paused (PRD D6, state 3). */
+function Wake({ edit }: { edit: NonNullable<ReturnType<typeof useBox>["edit"]> }) {
+	const { t } = useMessages(messages);
+	const action = useAction(edit);
+
+	return (
+		<>
+			<Button
+				hierarchy="tertiary"
+				disabled={action.pending}
+				onClick={() => void action.run((ctx) => edit.start({}, ctx))}
+			>
+				{t("wakeBox")}
+			</Button>
+			<ErrorLine text={action.error} />
 		</>
 	);
 }

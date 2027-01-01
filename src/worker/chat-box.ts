@@ -9,10 +9,12 @@ import { againWhen, SessionHarness, thingHarness } from "@earendil-works/pi-roam
 import { type CubicleBoxId, CubicleProject } from "../contract.ts";
 import { CubicleChats, chatFolder } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
-import { messageOf } from "../shared/fits.ts";
+import { BoxGone, fits, messageOf } from "../shared/fits.ts";
 
-/** Where a conversation stands with its chat's Box: moved there, or the step that failed and why. */
-export type ChatBoxStep = { step: "ready"; machine: CubicleBoxId } | { step: "making" | "moving"; reason: string };
+/** Where a conversation stands with its chat's Box: moved there, or the step that failed, why, and its Box if known. */
+export type ChatBoxStep =
+	| { step: "ready"; machine: CubicleBoxId }
+	| { step: "making" | "moving"; reason: string; machine?: CubicleBoxId };
 
 /** Why a tool call must not run, given the conversation's step and where it works now; `undefined` lets it run. */
 export function refusal({ at, location }: { at: ChatBoxStep | undefined; location: { machine: string } | undefined }) {
@@ -21,7 +23,10 @@ export function refusal({ at, location }: { at: ChatBoxStep | undefined; locatio
 	}
 
 	if (at.step !== "ready") {
-		return `This chat's Box isn't ready: ${at.step} failed (${at.reason}). Nothing ran. The person can press Try again.`;
+		// While the chat sits on its Box, the composer offers Wake (a failed wake, as with no room), not Try again.
+		const press = at.machine !== undefined && location?.machine === at.machine ? "Wake" : "Try again";
+
+		return `This chat's Box isn't ready: ${at.step} failed (${at.reason}). Nothing ran. The person can press ${press}.`;
 	}
 
 	if (location?.machine !== at.machine) {
@@ -29,6 +34,27 @@ export function refusal({ at, location }: { at: ChatBoxStep | undefined; locatio
 	}
 
 	return undefined;
+}
+
+/**
+ * The step of a conversation whose request failed at `failing` with `error`. It keeps the Box the conversation sat on,
+ * whose Wake the composer offers, unless that Box is gone at Cubicle, when the composer offers Try again.
+ */
+export function failedStep({
+	failing,
+	error,
+	onBox,
+}: {
+	failing: "making" | "moving";
+	error: unknown;
+	onBox?: CubicleBoxId;
+}) {
+	const reason = messageOf(error);
+	const step: ChatBoxStep =
+		onBox === undefined || fits(BoxGone, error)
+			? { step: failing, reason }
+			: { step: failing, reason, machine: onBox };
+	return step;
 }
 
 /**
@@ -111,7 +137,7 @@ export function chatBoxPart(
 					}, context).catch((error): ChatBoxStep => {
 						reportError("cubicle: the chat's Box", error, context);
 
-						return { step: failing, reason: messageOf(error) };
+						return failedStep({ failing, error, onBox: steps.get(conversation)?.machine });
 					});
 
 					steps.set(conversation, at);

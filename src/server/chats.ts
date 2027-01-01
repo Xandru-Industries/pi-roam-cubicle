@@ -9,6 +9,7 @@ import {
 	constant,
 	deny,
 	type FacetHost,
+	invalid,
 	keyed,
 	method,
 	nul,
@@ -31,7 +32,7 @@ import { CubicleBox, CubicleBoxId, CubicleProject, type CubicleProjectId } from 
 import { messages } from "../messages.ts";
 import { ChatStep, CubicleChatBox, CubicleChats, chatFolder } from "../own.ts";
 import { boxesPlugin } from "../plugin.ts";
-import { fits, messageOf } from "../shared/fits.ts";
+import { BoxGone, fits, messageOf } from "../shared/fits.ts";
 import { CubicleAccess } from "./access.ts";
 import { CubicleStore } from "./store.ts";
 
@@ -82,7 +83,7 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 			const setStep = (at: Partial<ChatStep>, ctx: Ctx) =>
 				steps.set({ session, at: { ...noStep(), project, ...at } }, ctx);
 
-			async function ensure(ctx: Ctx<PiRoamPrincipal>) {
+			async function ensure(ctx: Ctx<PiRoamPrincipal>): Promise<{ machine: CubicleBoxId; folder: string }> {
 				// Every attempt keeps its record, a failed one too, so the latest is the last before a gap.
 				const recordOf = (attempt: number) => store.made.get(`chat-${session}-${attempt}`, ctx);
 				let attempt = 0;
@@ -99,10 +100,27 @@ export function serveChats(host: FacetHost<PiRoamPrincipal>): void {
 					throw new Error(`cubicle: chat ${session}'s made record names no CubicleBox thing`);
 				}
 
-				if (machine !== "" && (await store.boxes.get(machine, ctx))?.boxId) {
-					// The move connects first, so a paused Box wakes before it (R2.6).
+				if (record && machine !== "" && (await store.boxes.get(machine, ctx))?.boxId) {
+					// The move connects first, so a paused Box wakes before it (R2.6); the chat's request is the wake intent.
 					if (!(await access.isRunning({ machine }, ctx))) {
-						await access.startBox({ machine }, ctx);
+						const gone = await access.startBox({ machine }, ctx).then(
+							() => undefined,
+							(error) => (fits(BoxGone, error) ? messageOf(error) : Promise.reject(error)),
+						);
+
+						if (gone !== undefined) {
+							// A Box gone at Cubicle frees its record, and the chat makes its next Box now, as on a first
+							// message. A failed make still refuses as gone, so the agent and the composer say Try again.
+							const made = { ...record, boxId: "", org: "", thing: "" };
+							await store.setMade({ key: `chat-${session}-${attempt}`, made }, ctx);
+
+							return ensure(ctx).catch((error) => {
+								throw invalid("args", `${gone}, and making its next Box failed: ${messageOf(error)}`, {
+									message: messages.message("boxGone"),
+								});
+							});
+						}
+
 						await reconnectMachine(machine, ctx);
 					}
 
