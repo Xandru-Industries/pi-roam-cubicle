@@ -3,7 +3,7 @@
 import type { BoxInfo } from "@cubicle-hq/sdk";
 import type { ProjectSettings } from "../contract.ts";
 import type { CubicleClient } from "./client.ts";
-import type { StoredMade } from "./store.ts";
+import { madeRecord, type StoredMade } from "./store.ts";
 
 /** Cubicle pauses a made Box after this long without activity, in case the Pi stops (TDD D9). */
 const backstopSeconds = 1800;
@@ -12,6 +12,7 @@ type Labels = Record<string, string>;
 
 /** The plugin's record of the Boxes it made, keyed by make key. */
 export type MadeRecords = {
+	get(key: string): Promise<StoredMade | undefined>;
 	set(key: string, made: StoredMade): Promise<void>;
 	retire(key: string): Promise<void>;
 };
@@ -40,7 +41,7 @@ export async function make({ client, records, record, spec, signal }: Make): Pro
 	const { key, snapshot, size, environment } = spec;
 	const labels = { ...spec.labels, "pi-roam-key": key };
 	// Reserved before Cubicle answers, so a lost answer still names a Box of ours.
-	await records.set(key, { ...record, boxId: "", org: "" });
+	await records.set(key, madeRecord({ ...record, boxId: "", org: "" }));
 	let box = await found(client, labels, signal);
 
 	if (!box) {
@@ -48,7 +49,8 @@ export async function make({ client, records, record, spec, signal }: Make): Pro
 		const options = { idempotencyKey: key, signal, wait: false };
 		box = await (await client.boxes.create(params, options)).info({ signal });
 	}
-	await records.set(key, { ...record, boxId: box.id, org: box.org.name });
+
+	await records.set(key, madeRecord({ ...record, boxId: box.id, org: box.org.name }));
 
 	try {
 		// Awaited here, not in create, so a Box that ends failed or never runs is deleted below with its record.
