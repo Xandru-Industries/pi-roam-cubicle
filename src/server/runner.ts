@@ -5,10 +5,8 @@
 import type { BoxInfo } from "@cubicle-hq/sdk";
 import type { CubicleClient } from "./client.ts";
 import type { WakeGate } from "./gate.ts";
+import { quoted } from "./services.ts";
 import type { SshLaunch, SshTarget } from "./ssh.ts";
-
-/** `text` as one word in a shell. */
-const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 
 /** A program and its arguments, run with no shell, ended after `timeoutSeconds`; `root` runs it under sudo. */
 export type Job = { argv: string[]; timeoutSeconds: number; root?: boolean };

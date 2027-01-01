@@ -43,7 +43,8 @@
 	},
 	"dependencies": {
 		"@cubicle-hq/sdk": "0.5.1",
-		"@novnc/novnc": "1.5.0"
+		"@novnc/novnc": "1.5.0",
+		"yaml": "2.9.1"
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-roam": "^1.11.0"
