@@ -1,0 +1,135 @@
+// Settings part for `CubicleProject`: how a Box-per-chat project makes its chats' Boxes, and its snapshot's status.
+// Not the Environments page in `projects.tsx`. Each row saves on its own; a text field saves when left or on Enter.
+
+import { Input } from "@earendil-works/elanor-react";
+import {
+	ErrorLine,
+	PickRow,
+	RowHeading,
+	RowList,
+	SwitchRow,
+	type ThingSettingsProps,
+	useAction,
+	useMessages,
+	ValueRow,
+} from "@earendil-works/pi-roam/v1/web";
+import { useState } from "react";
+import { type BaseImage, type BoxSize, type CubicleProject, IMAGES, type ProjectChange, SIZES } from "../contract.ts";
+import { messages } from "../messages.ts";
+import { imageNames, specs } from "./box-components.tsx";
+import styles from "./cubicle.module.css";
+
+/** What the part reads: its registration's `read` (`web.tsx`). */
+export const PROJECT_READ = ["settings"] as const;
+
+const sizeOptions = SIZES.map((size) => ({ value: size, label: specs[size].name }));
+const imageOptions = IMAGES.flatMap((image) => (image ? [{ value: image, label: imageNames[image] }] : []));
+
+/** The project's rows: controls for Edit, unless shown read only; values for a reader. */
+export function ProjectSettingsPart({
+	held,
+	readOnly,
+}: ThingSettingsProps<typeof CubicleProject, typeof PROJECT_READ>) {
+	const { t } = useMessages(messages);
+	const { settings } = held.data;
+	const edit = readOnly ? undefined : held.can.edit;
+	const action = useAction(held);
+	const save = edit && ((change: ProjectChange) => void action.overlap((ctx) => edit.change(change, ctx)));
+
+	return (
+		<div className={styles.surface} data-cubicle-project-settings>
+			<RowList>
+				<SwitchRow
+					label={t("perChat")}
+					description={t("perChatHint")}
+					checked={settings.perChat}
+					onChange={save && ((perChat) => save({ perChat }))}
+				/>
+				<TextSetting
+					label={t("repoLabel")}
+					placeholder={t("repoPlaceholder")}
+					value={settings.repo}
+					onSave={save && ((repo) => save({ repo }))}
+				/>
+				<TextSetting
+					label={t("branchLabel")}
+					placeholder={t("branchPlaceholder")}
+					value={settings.branch}
+					onSave={save && ((branch) => save({ branch }))}
+				/>
+				<PickRow<BoxSize>
+					label={t("sizeLabel")}
+					options={sizeOptions}
+					value={settings.size}
+					onPick={save && ((size) => save({ size }))}
+				/>
+				<PickRow<BaseImage>
+					label={t("baseImageLabel")}
+					options={imageOptions}
+					value={settings.image}
+					onPick={save && ((image) => save({ image }))}
+				/>
+			</RowList>
+			<RowHeading>{t("projectSnapshotHeading")}</RowHeading>
+			<RowList>
+				<ValueRow label={t("projectSnapshotStatus")} description={t("projectSnapshotHint")} value={t("notBuilt")} />
+			</RowList>
+			<ErrorLine text={action.error} />
+		</div>
+	);
+}
+
+/** A text setting's field, saved when left or on Enter if changed; Escape takes the edit back. Without `onSave`, only its value. */
+function TextSetting({
+	label,
+	placeholder,
+	value,
+	onSave,
+}: {
+	label: string;
+	placeholder: string;
+	value: string;
+	onSave: ((value: string) => void) | undefined;
+}) {
+	const { t } = useMessages(messages);
+	// What the person typed and hasn't left yet; none: the field shows the saved value.
+	const [draft, setDraft] = useState<string>();
+
+	if (onSave === undefined) {
+		return <ValueRow label={label} value={value || t("notSet")} />;
+	}
+
+	const commit = () => {
+		const typed = draft?.trim();
+		setDraft(undefined);
+
+		if (typed !== undefined && typed !== value) {
+			onSave(typed);
+		}
+	};
+
+	return (
+		<ValueRow
+			label={label}
+			control={
+				<Input
+					aria-label={label}
+					autoComplete="off"
+					placeholder={placeholder}
+					value={draft ?? value}
+					onValueChange={setDraft}
+					onBlur={commit}
+					onKeyDown={(event) => {
+						if (event.key === "Enter") {
+							commit();
+						}
+
+						if (event.key === "Escape") {
+							setDraft(undefined);
+						}
+					}}
+				/>
+			}
+		/>
+	);
+}
