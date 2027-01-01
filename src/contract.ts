@@ -241,6 +241,8 @@ export const CubicleBoxInput = union([
 	obj({ mode: lit("snapshot"), project: str<CubicleProjectId>(), key: str({ min: 1, max: 200 }) }),
 	/** From one of the org's snapshots, at its size, with its source Box's Environment and project. */
 	obj({ mode: lit("copy"), snapshot: str({ min: 1, max: 256 }), key: str({ min: 1, max: 200 }) }),
+	/** A fork of Cubicle Box `box`, without the labels that tie it to a chat, agent or owner; people only. */
+	obj({ mode: lit("fork"), box: str({ min: 1, max: 256 }), key: str({ min: 1, max: 200 }) }),
 ]);
 export type CubicleBoxInput = Static<typeof CubicleBoxInput>;
 
