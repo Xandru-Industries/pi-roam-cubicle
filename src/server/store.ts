@@ -1,4 +1,5 @@
-// Durable Chord document store for Cubicle accounts, registered and made Boxes, and Box-per-chat projects.
+// Durable Chord document store for Cubicle accounts, registered and made Boxes, Box-per-chat projects, and other
+// plugins' data per Box.
 // Never stores the Cubicle API key itself—only its opaque `pi.secrets` token.
 
 import { randomUUID } from "node:crypto";
@@ -82,6 +83,7 @@ export type StoredPreview = Static<typeof StoredPreview>;
 /**
  * Persisted record of a Box the plugin made, keyed by its make key; `boxId` is "" while the make is reserved, and after
  * it failed or was swept. `lastUsedAt` and `chatDeletedAt` are ISO times, "" before the first; `keep` spares the Box from the sweep.
+ * `owner` names the plugin, by manifest name, that made the Box for itself and alone may run on or delete it.
  */
 export const StoredMade = obj({
 	boxId: str(),
@@ -91,6 +93,7 @@ export const StoredMade = obj({
 	lastUsedAt: str(),
 	chatDeletedAt: str(),
 	keep: bool(),
+	owner: opt(str()),
 });
 
 export type StoredMade = Static<typeof StoredMade>;
@@ -224,8 +227,13 @@ const MadeV1 = obj({ boxId: str(), org: str(), project: str(), thing: str() });
 
 const Made = boxesPlugin.document("made", {
 	schema: StoredMade,
-	version: 2,
+	version: 3,
 	migrate(old, from) {
+		// v3 adds only the optional owner.
+		if (from === 2 && fits(StoredMade, old)) {
+			return old;
+		}
+
 		if (from !== 1 || !fits(MadeV1, old)) {
 			throw new Error("Unsupported Cubicle made version");
 		}
@@ -246,6 +254,18 @@ const MadeChanges = boxesPlugin.document("made-changes", {
 	version: 1,
 	keyed: true,
 	initial: () => ({ count: 0 }),
+});
+
+/** A plugin's data for a Box, keyed by `<CubicleBox thing>/<plugin manifest name>`. */
+const BoxDatum = obj({ value: str() });
+
+const BoxData = boxesPlugin.document("box-data", {
+	schema: BoxDatum,
+	version: 1,
+	keyed: true,
+	persist: true,
+	initial: () => ({ value: "" }),
+	checkpointWhen: () => true,
 });
 
 /** `installId` names this Pi on the Boxes it makes; "" until `CubicleStore.installId` first reads it. */
@@ -272,7 +292,7 @@ const Meta = boxesPlugin.document("meta", {
 
 /** Local store contract served on the Pi Roam server. */
 export const CubicleStore = boxesPlugin.local("store", {
-	version: 6,
+	version: 7,
 	params: {},
 	members: {
 		meta: keyed(StoredMeta),
@@ -282,6 +302,7 @@ export const CubicleStore = boxesPlugin.local("store", {
 		projects: keyed(ProjectSettings),
 		made: keyed(StoredMade),
 		madeChanges: keyed(MadeCount),
+		boxData: keyed(BoxDatum),
 		installId: method(obj({}), str()),
 		setActiveAccount: method(obj({ account: str() }), nul()),
 		setAccount: method(obj({ thing: CubicleAccountId, account: StoredAccount }), nul()),
@@ -298,6 +319,10 @@ export const CubicleStore = boxesPlugin.local("store", {
 		clearMade: method(obj({ key: str() }), nul()),
 		/** The make keys of the records naming CubicleBox thing `thing`; without `thing`, every record's. */
 		madeOf: method(obj({ thing: opt(str()) }), arr(str())),
+		/** Sets `key`'s data (see `BoxData`); "" deletes it. */
+		setBoxData: method(obj({ key: str(), value: str() }), nul()),
+		/** Deletes every plugin's data for CubicleBox thing `thing`. */
+		clearBoxData: method(obj({ thing: CubicleBoxId }), nul()),
 	},
 });
 
@@ -311,6 +336,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const projects = self.document(Projects);
 		const made = self.document(Made);
 		const madeChanges = self.document(MadeChanges);
+		const boxData = self.document(BoxData);
 
 		const changed = (ctx: Ctx) =>
 			madeChanges.change(
@@ -329,6 +355,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			projects,
 			made,
 			madeChanges,
+			boxData,
 			installId: (_args, ctx) =>
 				meta.change(
 					"default",
@@ -479,6 +506,24 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				}
 
 				return keys;
+			},
+			setBoxData: async ({ key, value }, ctx) => {
+				if (value === "") {
+					await boxData.retire(key, ctx);
+				} else {
+					await boxData.change(key, (draft) => Object.assign(draft, { value }), ctx);
+				}
+
+				return null;
+			},
+			clearBoxData: async ({ thing }, ctx) => {
+				for await (const key of boxData.keys(ctx)) {
+					if (key.startsWith(`${thing}/`)) {
+						await boxData.retire(key, ctx);
+					}
+				}
+
+				return null;
 			},
 		};
 	});
