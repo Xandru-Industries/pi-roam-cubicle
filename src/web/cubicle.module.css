@@ -935,3 +935,10 @@ fieldset.policy label:has(select) {
 	font-family: var(--cubicle-font-mono);
 	white-space: pre-wrap;
 }
+
+.hostList {
+	margin: 0;
+	padding-inline-start: 1.25rem;
+	columns: 14rem;
+	font-family: var(--cubicle-font-mono);
+}
